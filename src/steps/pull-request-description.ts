@@ -24,7 +24,7 @@ export const DEFAULT_PR_TEMPLATE = [
   '',
   '## How',
   '',
-  '<!-- For reviewers, from the actual diff and commits. Where to look: the changed areas, grouped, with the files to read. Then one subsection per idea: what happened before and what happens now, in a few lines, with a short real diff excerpt showing the benefit and the cost. Then decisions and limits: alternatives considered, non-goals, deferred work, assumptions, and any inconsistency a reviewer will notice, explained. Then the deciding sources: the request, design, plan or code that settled each decision. -->',
+  '<!-- For reviewers, from the actual diff and commits. Where to look: the core files that carry the change, each with what to read in it; then the mechanical ripple, summarized in a line with the reason it follows; then the docs and rules updates. Then one subsection per idea: concise before/after pseudocode, a concrete example of the benefit, and the cost. Then decisions and limits, lifted from the design because it stays collapsed: alternatives considered, non-goals, deferred work, assumptions, and any inconsistency a reviewer will notice, explained. Then the deciding sources: the request, design, plan or code that settled each decision, with a link to the spec section or follow-up issue the change depends on. -->',
   '',
   '## Verification',
   '',

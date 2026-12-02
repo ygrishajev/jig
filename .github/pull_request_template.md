@@ -10,13 +10,13 @@
 
 <!-- For reviewers, from the actual diff and commits, in this order. -->
 
-<!-- Where to look: the changed areas, grouped, each with the files or modules to read. -->
+<!-- Where to look: the core files that carry the change, each with what to read in it; then the mechanical ripple (renames, call-site and fixture updates), summarized in a line with the reason it follows; then the docs and rules updates. -->
 
-<!-- One subsection per idea: what happened before and what happens now, in a few lines, with a short real diff excerpt that shows the benefit, and the cost it adds. -->
+<!-- One subsection per idea: concise before/after pseudocode of what happened before and what happens now, a concrete example of the benefit, and the cost it adds. -->
 
-<!-- Decisions and limits: alternatives considered and why this one won, non-goals, deferred work, assumptions, and an explanation of any inconsistency a reviewer will notice. -->
+<!-- Decisions and limits: alternatives considered and why this one won, non-goals, deferred work, assumptions, and an explanation of any inconsistency a reviewer will notice. Lift these from the design: it stays collapsed, so a reviewer reads them here. -->
 
-<!-- Deciding sources: the request, design, plan or code that settled each decision. -->
+<!-- Deciding sources: the request, design, plan or code that settled each decision. When the change depends on a spec section or a follow-up issue, link it. -->
 
 <!-- When this changes where something lives (a module owner, schema, default, failure class, port or wiring): name the owner from docs/ownership.md in one line, and link the issue. -->
 

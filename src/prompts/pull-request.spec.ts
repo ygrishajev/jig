@@ -118,11 +118,19 @@ describe('pullRequestPrompt', () => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(promptText).toContain('`git diff`');
     for (const part of [
+      'core files',
+      'mechanical ripple',
+      'docs and rules updates',
+      'before/after pseudocode',
+      'example of the benefit',
+      'cost',
       'alternatives',
       'out of scope',
       'deferred',
       'assumptions',
       'inconsistency',
+      'lift its alternatives, non-goals, deferred work and',
+      'link it',
     ]) {
       expect(promptText).toContain(part);
     }
