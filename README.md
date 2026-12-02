@@ -77,7 +77,8 @@ At a design checkpoint, read the generated documents and continue with
 
 By default, jig waits for you to merge `jig/run/first-run`. Read
 `.jig/first-run/state/PR_DESCRIPTION.md`, inspect the branch, and merge through your
-normal workflow. jig generates the description but does not open a pull request.
+normal workflow. jig generates the description but does not open a pull request; see
+[what the description contains](docs/operations.md#pull-request-description).
 After merging, run `jig run --id first-run` to record completion.
 
 If a run stops early, use [outcomes and recovery](docs/commands.md#outcomes-and-recovery)

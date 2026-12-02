@@ -101,7 +101,8 @@ The first invocation uses the issue title and body as the request. Rerun the sam
 to resume that request and reuse its open pull request. See [resuming issue runs](operations.md#github-issue-implementation)
 for repository requirements after an interruption.
 
-- A completed run with changes opens a ready PR. Review and merge it on GitHub.
+- A completed run with changes opens a ready PR. Review and merge it on GitHub. The PR body is
+  the run's [pull request description](operations.md#pull-request-description).
 - A stuck run with commits opens a draft PR with a conversation comment containing the
   findings, including any outstanding verification failure.
 - A completed run without changes, a stuck run without commits, or a halted or blocked run

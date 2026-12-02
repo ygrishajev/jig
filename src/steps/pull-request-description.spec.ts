@@ -7,6 +7,9 @@ import {
   aRunStateIn,
   aSlice,
   aVerification,
+  designDocs,
+  implementingPlanSteps,
+  planWithSteps,
   workObservations,
 } from '../../tests/support/builders.js';
 import type { RunState } from '../domain/run-state.js';
@@ -121,7 +124,7 @@ describe('renderPullRequest', () => {
     expect(body).not.toContain('passed in the sandbox on every slice');
   });
 
-  it('puts the verification report before the collapsed agent run', () => {
+  it('puts the verification report before the collapsed documents', () => {
     const stuck = aSlice({ order: 1, status: 'stuck' });
     const { render } = setup({
       slices: [aSlice({ order: 0, status: 'approved' }), stuck],
@@ -346,10 +349,82 @@ describe('renderPullRequest', () => {
     expect(deviations).toBeLessThan(body.indexOf('<details>'));
   });
 
+  it('marks each plan step from the recorded slices and repeats the evidence of unfinished ones', () => {
+    const { render, state, plan, done, stuck, sharedApproved, pending, feedback } = setupMixedRun();
+
+    const body = render();
+
+    expect(body).not.toContain('Agent run');
+    expect(body).not.toMatch(/^- \[[ x]\] /m);
+    expect(state.docs.plan).toBe(plan);
+    expect(body).toContain(plan.split('\n')[0]);
+    expect(stepHeading(body, 1)).toMatch(/✅ done$/);
+    for (const step of [2, 3, 4]) expect(stepHeading(body, step)).toMatch(/❌ not done$/);
+    const stuckEvidence = [
+      `- \`${stuck.id}\` (stuck) — ${stuck.title}`,
+      `  Stopped: ${sliceStopReason(stuck)}.`,
+      '  Reviewer feedback:',
+      ...feedback.map((line) => `  > ${line}`),
+    ].join('\n');
+    const pendingEvidence = [
+      `- \`${pending.id}\` (pending) — ${pending.title}`,
+      '  No stop reason is recorded: jig records one only for a stuck slice, and this one is pending.',
+      '  No reviewer feedback is recorded.',
+    ].join('\n');
+    const deviations = between(body, '### Deviations by jig', '<details>');
+    expect(deviations).toContain(stuckEvidence);
+    expect(deviations).toContain(pendingEvidence);
+    expect(deviations).not.toContain(done.id);
+    expect(deviations).not.toContain(sharedApproved.id);
+    expect(stepSection(body, 1)).not.toContain(done.id);
+    expect(stepSection(body, 2)).toContain(stuckEvidence);
+    expect(stepSection(body, 3)).toContain(stuckEvidence);
+    expect(stepSection(body, 3)).not.toContain(sharedApproved.id);
+    expect(stepSection(body, 4)).toContain(pendingEvidence);
+  });
+
+  it('keeps the design and the annotated plan collapsed after the evidence jig owns', () => {
+    const { render, state } = setupMixedRun();
+
+    const body = render();
+
+    const design = body.indexOf(
+      `<details>\n<summary>Design</summary>\n\n${state.docs.design.trim()}`,
+    );
+    const plan = body.indexOf('<details>\n<summary>Plan</summary>');
+    expect(body.indexOf('### Deviations by jig')).toBeLessThan(design);
+    expect(design).toBeLessThan(plan);
+    expect(body.endsWith('</details>')).toBe(true);
+  });
+
+  function setupMixedRun() {
+    const plan = `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}\n\n${planWithSteps(1, 2, 3, 4)}`;
+    const feedback = [faker.lorem.sentence(), faker.lorem.sentence()];
+    const done = aSlice({ order: 0, status: 'approved', description: implementingPlanSteps(1) });
+    const stuck = aSlice({
+      order: 1,
+      status: 'stuck',
+      reviewCycles: 3,
+      description: implementingPlanSteps(2, 3),
+      lastFeedback: feedback.join('\n'),
+    });
+    const sharedApproved = aSlice({
+      order: 2,
+      status: 'approved',
+      description: implementingPlanSteps(3),
+    });
+    const pending = aSlice({ order: 3, status: 'pending', description: implementingPlanSteps(4) });
+    const { render, state } = setup({
+      slices: [done, stuck, sharedApproved, pending],
+      docs: designDocs({ plan }),
+    });
+    return { render, state, plan, done, stuck, sharedApproved, pending, feedback };
+  }
+
   function setup(
     input: Pick<
       Partial<RunState>,
-      'slices' | 'finalCheck' | 'completionReuse' | 'completionReuseAuthorized'
+      'slices' | 'finalCheck' | 'completionReuse' | 'completionReuseAuthorized' | 'docs'
     > = {},
   ) {
     const state = aRunStateIn('describing', input);
@@ -358,3 +433,18 @@ describe('renderPullRequest', () => {
     return { render, state };
   }
 });
+
+function between(body: string, start: string, end: string): string {
+  const from = body.indexOf(start);
+  return body.slice(from, body.indexOf(end, from));
+}
+
+function stepHeading(body: string, step: number): string {
+  return stepSection(body, step).split('\n')[0];
+}
+
+function stepSection(body: string, step: number): string {
+  const from = body.indexOf(`## Step ${step} `);
+  const next = body.indexOf('\n## Step ', from + 1);
+  return body.slice(from, next === -1 ? undefined : next);
+}

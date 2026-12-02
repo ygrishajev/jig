@@ -97,9 +97,57 @@ describe('pullRequestPrompt', () => {
     expect(prompt()).toContain('The whole-run final check did not run.');
   });
 
+  it('carries the supplied design into the prompt and leaves the section out without one', () => {
+    const design = `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraphs(2)}`;
+
+    expect(setup({ design }).prompt()).toContain(`--- DESIGN ---\n${design}`);
+    expect(setup().prompt()).not.toContain('--- DESIGN ---');
+  });
+
+  it('asks for a how section built from the inspected diff, in the order reviewers read it', () => {
+    const promptText = setup({ design: faker.lorem.paragraphs() }).prompt();
+
+    const order = [
+      'Where to look',
+      'One subsection per idea',
+      'Decisions and limits',
+      'Deciding sources',
+    ];
+    const positions = order.map((part) => promptText.indexOf(part));
+    expect(positions.every((position) => position > -1)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(promptText).toContain('`git diff`');
+    for (const part of [
+      'core files',
+      'mechanical ripple',
+      'docs and rules updates',
+      'before/after pseudocode',
+      'example of the benefit',
+      'cost',
+      'alternatives',
+      'out of scope',
+      'deferred',
+      'assumptions',
+      'inconsistency',
+      'lift its alternatives, non-goals, deferred work and',
+      'link it',
+    ]) {
+      expect(promptText).toContain(part);
+    }
+  });
+
+  it('forbids closing lines, pasted planning documents and claims beyond the recorded checks', () => {
+    const promptText = setup().prompt();
+
+    expect(promptText).toContain('Never write a line that closes an issue');
+    expect(promptText).toContain('Do not paste the design or plan');
+    expect(promptText).toContain('do not claim any check passed beyond what jig recorded');
+  });
+
   function setup(
     input: {
       slices?: Slice[];
+      design?: string;
       verifyCommand?: string;
       finalCheck?: FinalCheckResult;
       reusedCompletion?: CompletionEvidence;
@@ -110,6 +158,7 @@ describe('pullRequestPrompt', () => {
         template: `## ${faker.word.noun()}\n\n<!-- ${faker.lorem.sentence()} -->`,
         plan: aFeaturePlan(),
         slices: input.slices ?? [],
+        design: input.design,
         verifyCommand: input.verifyCommand,
         finalCheck: input.finalCheck,
         reusedCompletion: input.reusedCompletion,

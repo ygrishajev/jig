@@ -12,6 +12,12 @@ base=$(git merge-base main HEAD)
 node --import tsx scripts/dependency-diff.ts "$base" HEAD --pr
 ```
 
-Paste the generated legend and Mermaid block under **How**. Empty output means there are no changed imports, so omit the diagram. If the base cannot be determined or the generator fails, state briefly under **How** that the diagram could not be generated. Use the installed project dependencies and the sandbox's Node version.
+With `--pr`, the diagram shows production imports only: an edge with a spec (`*.spec.ts`) or a `tests/` file at either end is left out. Below the diagram, one line counts the distinct specs whose internal imports were added or removed. Paste the output at the end of **How**, where the template asks for the diagram:
 
-To render a standalone SVG locally with Graphviz installed, pass an output path in place of `--pr`.
+- A legend, a Mermaid block and the count line: paste all three.
+- Only the count line: every changed import belongs to specs. Paste the line alone.
+- Empty output: no internal import changed. Omit the diagram.
+
+If the base cannot be determined or the generator fails, state briefly under **How** that the diagram could not be generated. Use the installed project dependencies and the sandbox's Node version.
+
+To render a standalone SVG of every changed edge, specs included, locally with Graphviz installed, pass an output path in place of `--pr`.
