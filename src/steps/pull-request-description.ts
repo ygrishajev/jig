@@ -152,7 +152,7 @@ function deviationsBlock(state: RunStateIn<'describing'>): string[] {
  */
 function sliceEvidence(slice: Slice): string[] {
   return [
-    `- \`${slice.id}\` (${slice.status})`,
+    `- \`${slice.id}\` (${slice.status}) — ${slice.title}`,
     slice.status === 'stuck'
       ? `  Stopped: ${sliceStopReason(slice)}.`
       : `  No stop reason is recorded: jig records one only for a stuck slice, and this one is ${slice.status}.`,
