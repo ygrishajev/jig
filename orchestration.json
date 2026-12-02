@@ -166,10 +166,5 @@
     "findings:ygrishajev/jig#67:refactor-domain-assign-error-ownership-8ba14cb6:stuck:d0b3398d0e2f4b82d49a1e2e2adbb7219eabcf0b": "https://github.com/ygrishajev/jig/pull/67#issuecomment-7103011596",
     "findings:ygrishajev/jig#67:refactor-domain-assign-error-ownership-8ba14cb6:stuck:0e28ddd8a63abececacc0189259c896b6b4767a8": "https://github.com/ygrishajev/jig/pull/67#issuecomment-7104919343"
   },
-  "owners": {
-    "ygrishajev/jig#63": {
-      "token": "3496c1bf-e1f1-45a0-b785-c54a9b51ade7",
-      "expiresAt": 1796225450186
-    }
-  }
+  "owners": {}
 }
