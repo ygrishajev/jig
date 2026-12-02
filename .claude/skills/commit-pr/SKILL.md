@@ -42,8 +42,8 @@ description: jig's conventions for committing, naming a branch and opening a pul
 4. When the change decides where something lives — a module owner, a schema, a default, a failure
    class, a port, wiring — **How** names the owner, says why the concept belongs there, and says
    whether it sets a pattern agents should copy or is a one-off they should not. Dependency lint
-   checks import directions; reviewers judge ownership from what you write here. Name the owner in
-   the target layout of `docs/specs/application-boundaries.md`, and say so when today's layout
-   keeps the code elsewhere.
+   checks import directions; reviewers judge ownership from what you write here. Name the owner
+   from `docs/ownership.md`, and link the issue that records the reasoning instead of restating it.
+   A change to an owner or an edge between owners updates that guide in the same PR.
 5. **Verification** lists the commands actually run and what they reported, and says what was not
    run. Don't tick a box you didn't run.
