@@ -8,6 +8,7 @@ import {
   wholeRunFulfillment,
   wholeRunVerification,
 } from '../domain/final-check.js';
+import { type PlanStepOutcome, planStepOutcomes } from '../domain/plan-coverage.js';
 import type { FinalCheckResult, RunStateIn } from '../domain/run-state.js';
 import { sliceStopReason } from '../domain/settings.js';
 import { type Slice, slicesInOrder } from '../domain/slice.js';
@@ -23,7 +24,7 @@ export const DEFAULT_PR_TEMPLATE = [
   '',
   '## How',
   '',
-  '<!-- For reviewers: show a short before/after flow in pseudocode when behaviour changed. Explain what differs, when it matters, and why. -->',
+  '<!-- For reviewers, from the actual diff and commits. Where to look: the changed areas, grouped, with the files to read. Then one subsection per idea: what happened before and what happens now, in a few lines, with a short real diff excerpt showing the benefit and the cost. Then decisions and limits: alternatives considered, non-goals, deferred work, assumptions, and any inconsistency a reviewer will notice, explained. Then the deciding sources: the request, design, plan or code that settled each decision. -->',
   '',
   '## Verification',
   '',
@@ -37,8 +38,9 @@ export const DEFAULT_PR_TEMPLATE = [
 /**
  * The describer's filled-in template, or — when it failed — the repo's own template, or a plain
  * summary; jig's own verification report, from the recorded run state rather than the describer's
- * claims; what the whole-run final check decided; the findings it left under a heading jig owns;
- * then the agent run, design and plan, collapsed.
+ * claims; what the whole-run final check decided; every unfinished slice and unresolved finding
+ * under a heading jig owns; then the design and the plan, collapsed, with each plan step marked
+ * done or not done from the recorded slices.
  */
 export function renderPullRequest(
   state: RunStateIn<'describing'>,
@@ -49,14 +51,12 @@ export function renderPullRequest(
     lead,
     verificationBlock(state.slices, input.verifyCommand),
     wholeRunBlock(state),
-    ...deviationsBlock(state.finalCheck),
-    collapsed('Agent run', agentRun(state)),
+    ...deviationsBlock(state),
     ...planningDocs(state),
   ]
     .join('\n\n')
     .trimEnd();
 }
-
 function plainSummary({ plan }: RunStateIn<'describing'>): string {
   return ['## Summary', '', plan.summary, '', '## Approach', '', plan.approach].join('\n');
 }
@@ -131,38 +131,75 @@ function finalCheckBlock(finalCheck?: FinalCheckResult): string {
   return [heading, '', report].join('\n');
 }
 
-/** The whole-run findings under a heading jig owns, shown whatever the describer or template did. */
-function deviationsBlock(finalCheck?: FinalCheckResult): string[] {
-  if (finalCheck === undefined) return [];
-  const findings = unresolvedFindings(finalCheck);
-  if (findings.length === 0) return [];
-  return [['### Deviations by jig', '', ...findings].join('\n')];
+/**
+ * Every slice that was not approved, with its evidence, and the whole-run findings, under a
+ * heading jig owns, shown whatever the describer or template did.
+ */
+function deviationsBlock(state: RunStateIn<'describing'>): string[] {
+  const unfinished = slicesInOrder(state.slices).filter((slice) => slice.status !== 'approved');
+  const findings = state.finalCheck === undefined ? [] : unresolvedFindings(state.finalCheck);
+  const sections = [unfinished.flatMap(sliceEvidence), findings]
+    .filter((lines) => lines.length > 0)
+    .map((lines) => lines.join('\n'));
+  if (sections.length === 0) return [];
+  return [['### Deviations by jig', ...sections].join('\n\n')];
+}
+
+/**
+ * What jig recorded about a slice that did not land: its status, why it stopped when it got
+ * stuck, and the reviewer's last feedback in full. A slice that is not stuck has no recorded stop
+ * reason, and the description says so rather than guessing one.
+ */
+function sliceEvidence(slice: Slice): string[] {
+  return [
+    `- \`${slice.id}\` (${slice.status}) — ${slice.description.split('\n')[0]}`,
+    slice.status === 'stuck'
+      ? `  Stopped: ${sliceStopReason(slice)}.`
+      : `  No stop reason is recorded: jig records one only for a stuck slice, and this one is ${slice.status}.`,
+    ...feedbackEvidence(slice.lastFeedback),
+  ];
+}
+
+function feedbackEvidence(feedback?: string): string[] {
+  if (!feedback) return ['  No reviewer feedback is recorded.'];
+  return ['  Reviewer feedback:', ...feedback.split('\n').map((line) => `  > ${line}`)];
+}
+
+function planningDocs({ docs, slices }: RunStateIn<'describing'>): string[] {
+  return [
+    collapsed('Design', docs.design.trim()),
+    collapsed('Plan', planWithOutcomes(docs.plan, slices).trim()),
+  ];
 }
 
 function collapsed(title: string, body: string): string {
   return ['<details>', `<summary>${title}</summary>`, '', body, '', '</details>'].join('\n');
 }
 
-function agentRun({ plan, slices }: RunStateIn<'describing'>): string {
-  return [`**${plan.summary}**`, '', plan.approach, '', sliceChecklist(slices)].join('\n');
+/** The plan document with each step heading marked from the recorded slices, the rest untouched. */
+function planWithOutcomes(plan: string, slices: Slice[]): string {
+  const outcomes = new Map(
+    planStepOutcomes(plan, slicesInOrder(slices)).map((outcome) => [outcome.line, outcome]),
+  );
+  return plan
+    .split('\n')
+    .flatMap((line, index) => {
+      const outcome = outcomes.get(index);
+      return outcome ? annotatedHeading(line, outcome) : [line];
+    })
+    .join('\n');
 }
 
-/** A blocked run is read from here alone, so a stuck slice keeps its reviewer feedback under it. */
-function sliceChecklist(slices: Slice[]): string {
-  const lines = slicesInOrder(slices).flatMap((slice) => {
-    const line = `- [${slice.status === 'approved' ? 'x' : ' '}] ${slice.id} — ${slice.description.split('\n')[0]}`;
-    const reason = slice.status === 'stuck' ? `  Stopped: ${sliceStopReason(slice)}.` : undefined;
-    const entry = reason ? [line, reason] : [line];
-    if (!slice.lastFeedback) return entry;
-    const quoted = slice.lastFeedback
-      .split('\n')
-      .map((feedbackLine) => `  > ${feedbackLine}`)
-      .join('\n');
-    return [...entry, `  **[${slice.status}]** feedback:`, quoted];
-  });
-  return ['### Slices', '', ...lines].join('\n');
+function annotatedHeading(heading: string, outcome: PlanStepOutcome): string[] {
+  if (outcome.completed) return [`${heading.trimEnd()} ${STEP_DONE}`];
+  return [`${heading.trimEnd()} ${STEP_NOT_DONE}`, '', ...unfinishedStepEvidence(outcome), ''];
 }
 
-function planningDocs({ docs }: RunStateIn<'describing'>): string[] {
-  return [collapsed('Design', docs.design.trim()), collapsed('Plan', docs.plan.trim())];
+const STEP_DONE = '— ✅ done';
+
+const STEP_NOT_DONE = '— ❌ not done';
+
+function unfinishedStepEvidence({ claimants, unfinished }: PlanStepOutcome): string[] {
+  if (claimants.length === 0) return ['No slice claims this step.'];
+  return unfinished.flatMap(sliceEvidence);
 }

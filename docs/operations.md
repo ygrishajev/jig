@@ -14,7 +14,7 @@ available on the current machine.
 | `design.md`         | Current design, including any revisions requested during design review.                                                                                     |
 | `plan.md`           | Current implementation plan.                                                                                                                                |
 | `design-review.md`  | Review findings, evidence, uncertainty, planner responses, and unresolved decisions.                                                                        |
-| `PR_DESCRIPTION.md` | Generated pull request description with a metrics summary.                                                                                                  |
+| `PR_DESCRIPTION.md` | Generated pull request description with a metrics summary; see [pull request description](#pull-request-description).                                       |
 | `run.log`           | Run log.                                                                                                                                                    |
 | `metrics.jsonl`     | One record per step or agent call, including planning and design review.                                                                                    |
 
@@ -22,6 +22,30 @@ available on the current machine.
 the review progressed. A pending review is never reported as approved. Unresolved
 findings also appear in the saved run's `blockedReason`, which `jig status` can show
 on a machine without the local report files.
+
+## Pull request description
+
+`PR_DESCRIPTION.md` is written for every run that reaches the description step, merged or not.
+A GitHub issue run uses the same text as its pull request body and adds the line that closes
+the issue; see [GitHub issue implementation](#github-issue-implementation).
+
+The description opens with the describer agent's narrative: the repository's pull request
+template, or jig's default one, filled in from the run's commits and diff, explaining what
+changed, why, where to look, and the decisions and limits behind it. When the describer fails, the repository's
+template or a short summary of the plan takes its place. jig then appends sections it builds
+from the recorded run state alone, which the narrative cannot replace:
+
+- **Verification by jig**: the verify command each slice passed in the sandbox, or why it was
+  not verified.
+- **Whole-run final check**: what the final check decided, or the slice review evidence the run
+  reused instead.
+- **Deviations by jig**, when anything did not land: every slice that was not approved, with its
+  status, its stop reason when it got stuck, and its last reviewer feedback in full, followed by
+  any unresolved final-check findings. A slice that is not stuck has no recorded stop reason, and
+  the description says so.
+- **Design** and **Plan**, collapsed. Each plan step heading is marked `✅ done` when at least
+  one slice claims it and every slice that claims it is approved, and `❌ not done` otherwise,
+  with the same evidence for the unfinished slices repeated beneath it.
 
 ## CI outcome handling
 

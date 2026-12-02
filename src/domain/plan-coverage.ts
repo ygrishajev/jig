@@ -1,9 +1,22 @@
 import { Result } from 'better-result';
 
 import { PlanNotCovered } from './errors.js';
-import type { PlannedSlice } from './slice.js';
+import type { PlannedSlice, Slice } from './slice.js';
 
 type Claim = { steps: number[]; problems: string[] };
+
+/**
+ * What the recorded slices delivered for one plan step heading. `line` is the heading's zero-based
+ * line in the plan document. A step is completed only when some slice claims it and every slice
+ * that claims it is approved; `unfinished` lists the claimants that are not.
+ */
+export interface PlanStepOutcome {
+  step: number;
+  line: number;
+  completed: boolean;
+  claimants: Slice[];
+  unfinished: Slice[];
+}
 
 export function checkPlanCoverage(
   planMarkdown: string,
@@ -25,11 +38,14 @@ export function checkPlanCoverage(
 }
 
 function stepHeadings(planMarkdown: string): number[] {
-  return planMarkdown
-    .split(/\r?\n/)
-    .map((line) => STEP_HEADING.exec(line.trim())?.[1])
-    .filter((step) => step !== undefined)
-    .map(Number);
+  return stepHeadingLocations(planMarkdown).map(({ step }) => step);
+}
+
+function stepHeadingLocations(planMarkdown: string): { step: number; line: number }[] {
+  return planMarkdown.split(/\r?\n/).flatMap((text, line) => {
+    const step = STEP_HEADING.exec(text.trim())?.[1];
+    return step === undefined ? [] : [{ step: Number(step), line }];
+  });
 }
 
 /**
@@ -146,4 +162,30 @@ function coverageProblems(steps: readonly number[], claimed: readonly number[]):
   return [
     `No slice implements plan step${unimplemented.length > 1 ? 's' : ''} ${joinNumbers(unimplemented)}.`,
   ];
+}
+
+/** Each step heading of the plan, in document order, with what the slices claiming it recorded. */
+export function planStepOutcomes(
+  planMarkdown: string,
+  slices: readonly Slice[],
+): PlanStepOutcome[] {
+  const claims = slices.map((slice) => ({ slice, steps: referencedSteps(slice.description) }));
+  return stepHeadingLocations(planMarkdown).map(({ step, line }) => {
+    const claimants = claims
+      .filter((claim) => claim.steps.includes(step))
+      .map((claim) => claim.slice);
+    const unfinished = claimants.filter((slice) => slice.status !== 'approved');
+    return {
+      step,
+      line,
+      completed: claimants.length > 0 && unfinished.length === 0,
+      claimants,
+      unfinished,
+    };
+  });
+}
+
+function referencedSteps(description: string): number[] {
+  const reference = STEP_REFERENCE.exec(description);
+  return (reference && parseClaimedSteps(reference[1])) ?? [];
 }

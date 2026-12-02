@@ -442,7 +442,7 @@ svg text{font-family:var(--sans)}
     ["checkWholeRun", "Run verification again, then review the full change against the request, even if verification failed.", "step"],
     ["One repair", "A failed final check adds one repair slice; it goes through implement, verify, and review.", "domain"],
     ["Check again", "A second failure ends stuck after description. A stuck slice bypasses the final check.", "fail"],
-    ["describePullRequest", "Re-check reused evidence (broken → finalCheck), then fill the PR template; include planning docs and outcome details.", "step"],
+    ["describePullRequest", "Re-check reused evidence (broken → finalCheck), then fill the PR template; append recorded verification, final check and deviations, and the plan with each step marked done or not done.", "step"],
     ["Description fallback", "If the describer fails, build the description from saved run state.", "fail"],
     ["Finish", "Write PR_DESCRIPTION.md; only a successful run continues to merging. No PR is opened.", "domain"]
   ], { h: 70, gap: 20 });

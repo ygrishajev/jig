@@ -1,9 +1,9 @@
 import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
-import { aPlannedSlice, implementingPlanSteps } from '../../tests/support/builders.js';
+import { aPlannedSlice, aSlice, implementingPlanSteps } from '../../tests/support/builders.js';
 import { PlanNotCovered } from './errors.js';
-import { checkPlanCoverage } from './plan-coverage.js';
+import { checkPlanCoverage, planStepOutcomes } from './plan-coverage.js';
 
 describe('checkPlanCoverage', () => {
   it('accepts slices whose references together cover every plan step', () => {
@@ -259,3 +259,61 @@ function aSliceClaiming(description: string) {
 function planWithSteps(...steps: number[]): string {
   return steps.map((step) => `## Step ${step} — ${faker.lorem.sentence()}`).join('\n');
 }
+
+describe('planStepOutcomes', () => {
+  it('completes a step only when a slice claims it and every slice claiming it is approved', () => {
+    const plan = planWithSteps(1, 2, 3);
+    const approved = aSlice({ status: 'approved', description: implementingPlanSteps(1, 2) });
+    const stuck = aSlice({ status: 'stuck', description: implementingPlanSteps(2) });
+
+    const outcomes = planStepOutcomes(plan, [approved, stuck]);
+
+    expect(outcomes.map(({ step, completed }) => ({ step, completed }))).toEqual([
+      { step: 1, completed: true },
+      { step: 2, completed: false },
+      { step: 3, completed: false },
+    ]);
+    expect(outcomes[1].claimants).toEqual([approved, stuck]);
+    expect(outcomes[1].unfinished).toEqual([stuck]);
+    expect(outcomes[2].claimants).toEqual([]);
+  });
+
+  it('gives a slice claiming several steps, by range or list, to each of them', () => {
+    const plan = planWithSteps(1, 2, 3);
+    const ranged = aSlice({
+      status: 'pending',
+      description: `Implements plan steps 1-2. ${faker.lorem.paragraph()}`,
+    });
+    const listed = aSlice({
+      status: 'approved',
+      description: `Implements plan steps 2 and 3. ${faker.lorem.paragraph()}`,
+    });
+
+    const outcomes = planStepOutcomes(plan, [ranged, listed]);
+
+    expect(outcomes.map((outcome) => outcome.claimants)).toEqual([
+      [ranged],
+      [ranged, listed],
+      [listed],
+    ]);
+    expect(outcomes.map((outcome) => outcome.unfinished)).toEqual([[ranged], [ranged], []]);
+  });
+
+  it('locates each step heading on its line among the surrounding text', () => {
+    const plan = [
+      `# ${faker.lorem.sentence()}`,
+      faker.lorem.paragraph(),
+      `## Step 1 — ${faker.lorem.sentence()}`,
+      faker.lorem.paragraph(),
+      `### Step 9 — ${faker.lorem.sentence()}`,
+      `## step 2: ${faker.lorem.sentence()}`,
+    ].join('\r\n');
+
+    const outcomes = planStepOutcomes(plan, []);
+
+    expect(outcomes.map(({ step, line }) => ({ step, line }))).toEqual([
+      { step: 1, line: 2 },
+      { step: 2, line: 5 },
+    ]);
+  });
+});
