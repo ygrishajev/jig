@@ -9,24 +9,25 @@ right owner.
 
 ## Owners
 
-| Owner              | Responsibility                                                                                      | May import, beside itself                                      |
-| ------------------ | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `src/domain/`      | Run and slice state, business rules and transitions, metrics data and business failures.            | nothing                                                        |
-| `src/failures/`    | Failure messages, panic unwrapping and retry of `Result`s.                                          | nothing                                                        |
-| `src/ports/`       | Contracts for external capabilities, their portable data and their failures.                        | domain                                                         |
-| `src/config/`      | Configuration and environment schemas, defaults, provider and model policy, presets and precedence. | domain                                                         |
-| `src/flow/`        | Flow contracts, the engine that runs a supplied flow, and the step retry policy.                    | domain, ports, failures                                        |
-| `src/prompts/`     | The text jig sends to its agents.                                                                   | domain                                                         |
-| `src/steps/`       | Individual workflow steps, which act through ports.                                                 | domain, ports, flow, prompts, failures                         |
-| `src/observers/`   | Event subscriptions: logging, tracing and metric records.                                           | domain, ports, failures                                        |
-| `src/adapters/`    | Git, GitHub, sandbox containers, images, storage, config files, terminals, logging and telemetry.   | domain, ports, config, failures                                |
-| `src/app/`         | The public operations, their preparation, resource lifetimes and the assembly of jig's workflow.    | domain, ports, config, flow, steps, prompts, failures          |
-| `src/cli/`         | Command declarations, input parsing, result formatting and exit codes.                              | app (its public entry only), domain, ports, failures           |
-| `src/composition/` | The `jig` executable: chooses implementations, builds them, connects observers and starts the CLI.  | app, cli, adapters, config, observers, ports, domain, failures |
+| Owner              | Responsibility                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
+| `src/domain/`      | Run and slice state, business rules and transitions, metrics data and business failures.            |
+| `src/failures/`    | Failure messages, panic unwrapping and retry of `Result`s.                                          |
+| `src/ports/`       | Contracts for external capabilities, their portable data and their failures.                        |
+| `src/config/`      | Configuration and environment schemas, defaults, provider and model policy, presets and precedence. |
+| `src/flow/`        | Flow contracts, the engine that runs a supplied flow, and the step retry policy.                    |
+| `src/prompts/`     | The text jig sends to its agents.                                                                   |
+| `src/steps/`       | Individual workflow steps, which act through ports.                                                 |
+| `src/observers/`   | Event subscriptions: logging, tracing and metric records.                                           |
+| `src/adapters/`    | Git, GitHub, sandbox containers, images, storage, config files, terminals, logging and telemetry.   |
+| `src/app/`         | The public operations, their preparation, resource lifetimes and the assembly of jig's workflow.    |
+| `src/cli/`         | Command declarations, input parsing, result formatting and exit codes.                              |
+| `src/composition/` | The `jig` executable: chooses implementations, builds them, connects observers and starts the CLI.  |
 
-The owner list lives in `allowedOwners` in `.dependency-cruiser.mjs`, one
-`<owner>-imports-only-allowed-owners` rule per owner. A file under any other directory of `src/`
-fails as unowned.
+Which owners each owner may import is `allowedOwners` in
+[`.dependency-cruiser.mjs`](../.dependency-cruiser.mjs), checked by one
+`<owner>-imports-only-allowed-owners` rule per owner; read it there. A file under any other
+directory of `src/` fails as unowned.
 
 ## What dependency lint enforces
 
@@ -72,6 +73,10 @@ no application resources.
 
 `src/app/api.ts` is the application's public entry. Its operations check the repository and read
 the settings they need themselves, so a caller other than the CLI repeats nothing.
+Reviewers check that every operation it exposes takes and returns only domain and portable port
+types — no runtime factory, concrete store, Pino logger, OpenTelemetry tracer, Commander command,
+Node process or environment object, or terminal adapter — including types reached through an alias
+or inferred from a concrete factory. Dependency lint cannot see a type that arrives that way.
 `prepareRepository` in `src/app/repository-preparation.ts` decides the order: repository root,
 environment, saved credentials, config, preset directories.
 
@@ -176,7 +181,49 @@ original cause (`rootCause`) and retries an operation that returns a `Result` (`
 
 ## Placing new code
 
-Put a concept with the owner whose responsibility it is, even when another owner calls it most. A
-new owner, or a new edge between owners, changes `allowedOwners` and this guide together. A pull
-request that decides where something lives names the owner and whether it sets a pattern agents
-should copy; the linked issue carries the reasoning.
+Put a concept with the owner whose responsibility it is, even when another owner calls it most.
+When a placement is borderline, decide from what the concept means to its callers:
+
+- **domain** keeps what a run, a slice or a publication is and the rules over them, including a
+  cap that stops a run such as `HOOK_FAILURE_CAP` and identity several capabilities share such as
+  `RepositoryIdentity`. A value an operator could choose is a config default, and a failure many
+  modules return still belongs to the port whose capability fails.
+- **failures** keeps presenting, unwrapping and retrying failures and nothing else. It is not a
+  home for shared utilities: a new helper goes with the rule it expresses, and a failure class
+  goes with its owner.
+- **ports** keeps what jig asks of the outside world: the contract, its portable data and its
+  failures, without raw library details. Plain report data an operation returns belongs in a port
+  contract, so app does not import an observer to expose it. A type only one adapter uses stays in
+  that adapter.
+- **config** keeps schemas, defaults, provider and model policy, precedence and preset selection.
+  Reading a file, a directory, the environment or the home directory belongs to an adapter or the
+  process edge; config receives raw values. Its failures are configuration-validation failures
+  unless a capability contract shares them, in which case they belong to that port.
+- **flow** keeps how any supplied flow runs and when a step is retried. Anything that names a
+  concrete step or the order of jig's steps belongs to `src/app/run-flow.ts` or `src/steps/`.
+- **prompts** keeps the text an agent reads, built from domain data. When a prompt is sent and how
+  its reply is parsed belong to the step that sends it; an issue comment or other text for a
+  person belongs to app, such as `src/app/publication-content.ts`.
+- **steps** keeps one workflow operation that acts through ports and returns its outcome. Choosing
+  between steps belongs to app's workflow assembly, and a library call belongs to an adapter behind
+  a port.
+- **observers** keeps reactions to events: logs, traces and metric records. An observer never
+  decides a run's outcome; an ordinary observer exception is reported and the other observers are
+  still notified, while a panic propagates.
+- **adapters** implements a port over a library, file, process or container and turns its throws
+  into the port's failures. Where to look belongs here — the order of preset directories, the
+  settings file path — while what counts as valid, required or retried belongs to config, app or
+  domain.
+- **app** keeps use cases: what an operation requires and in which order it prepares, acquires and
+  releases, use-case failures and the assembly of jig's workflow. When it needs Git, a file or a
+  container, it asks through a port.
+- **cli** keeps parsing input once, formatting results, setting exit codes and command input
+  failures. A check every caller of an operation needs belongs inside that operation, not in the
+  handler.
+- **composition** chooses implementations, builds them and connects observers. Retry, resume,
+  locking, required stores, credential consent and publication are decided by app, domain, config
+  or a port contract, even when composition installs the implementation.
+
+A new owner, or a new edge between owners, changes `allowedOwners` and this guide together. A pull
+request that decides where something lives names the owner in one line and links the issue that
+carries the reasoning.

@@ -20,8 +20,9 @@ description: jig's conventions for committing, naming a branch and opening a pul
      `refactor`.
    - `chore`, `docs`, `test`, `ci` only when `src/` is untouched — check with
      `git diff --cached --name-only | grep '^src/'`.
-4. Subject: _what_ changed, imperative ("run verify inside the sandbox"). Body: _why_.
-5. Commits before this rule use `sdlc: <subject>` — don't rewrite history to fix them.
+4. Subject: _what_ changed, imperative ("run verify inside the sandbox"). Body: what changed, in
+   a few plain sentences, including anything deleted and any requirement left unmet. Reference
+   the issue (`Refs #123`); the reasoning stays there. Don't rewrite existing commits.
 
 ## Branch
 
@@ -35,15 +36,15 @@ description: jig's conventions for committing, naming a branch and opening a pul
 
 1. Read `.github/pull_request_template.md` and fill in every section. `gh pr create --body` and
    the API don't apply the template — copy it into the body yourself.
-2. **What** and **Why** are plain-language product description — no paths, code or technical
-   terms. Those go in **How**.
-3. Reference the issue in **Why**: `Closes` / `Fixes` / `Resolves #123` when the PR fully
-   resolves it, `Refs #123` when it only partly does.
+2. **What** is plain-language product description — no paths, code or technical terms. Those go
+   in **How**.
+3. Answer every prompt that asks for motivation, a decision or a justification with a link to
+   the issue that records it — **Why**, and the "why" part of a **How** prompt alike. Use
+   `Closes` / `Fixes` / `Resolves #123` when the PR fully resolves the issue, `Refs #123` when it
+   only partly does. Do not restate the reasoning.
 4. When the change decides where something lives — a module owner, a schema, a default, a failure
-   class, a port, wiring — **How** names the owner, says why the concept belongs there, and says
-   whether it sets a pattern agents should copy or is a one-off they should not. Dependency lint
-   checks import directions; reviewers judge ownership from what you write here. Name the owner
-   from `docs/ownership.md`, and link the issue that records the reasoning instead of restating it.
-   A change to an owner or an edge between owners updates that guide in the same PR.
+   class, a port, wiring — **How** carries one factual line naming the owner from
+   [`docs/ownership.md`](../../../docs/ownership.md), and the issue link. A change to an owner or
+   an edge between owners updates that guide in the same PR.
 5. **Verification** lists the commands actually run and what they reported, and says what was not
    run. Don't tick a box you didn't run.
