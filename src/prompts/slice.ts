@@ -20,6 +20,7 @@ export function implementPrompt(slice: Slice, verifyCommand?: string): string {
     ...houseRulesFirst(),
     '',
     'Make the necessary code changes in this repository to complete this slice.',
+    'Before adding a test, look for one that already covers the case and extend it instead.',
     'Preserve lint, test and verification settings. Change them only when this slice explicitly',
     'requires the change; never relax a check to make the implementation pass.',
     'Do not rebase, amend or otherwise rewrite the commits already on this branch.',
@@ -221,6 +222,9 @@ function sliceReviewSections(
     'For a missing edge case, name the reachable input or state, the wrong result, and why',
     'existing checks do not cover it. Do not request coverage for a speculative case that',
     'the slice cannot reach.',
+    'A test that repeats a case another test already covers is a finding too: name the test that',
+    'already covers it. So is an edit to documentation or agent instructions that neither the',
+    'description nor a changed interface needs. Do not ask for either.',
     "If an earlier finding was disputed, check the implementer's evidence against the code.",
     'Drop the finding when that evidence holds; otherwise explain the remaining failure case.',
   ];
