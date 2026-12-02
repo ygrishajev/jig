@@ -42,6 +42,9 @@ directory of `src/` fails as unowned.
 - Production config imports no package but `better-result` and `zod`: files, paths, processes, the
   home directory and the environment belong to adapters and the process edge. Config specs are
   exempt.
+- Production app imports no package but `better-result`, `zod` and `node:crypto`: it reaches Git,
+  files, processes, containers and the terminal through a capability an adapter implements, so no
+  type of an infrastructure package reaches `src/app/api.ts`. App specs are exempt.
 - Production failures imports no package but `better-result` and Node built-ins.
 - Only adapters, observers and composition import Pino or OpenTelemetry; every other owner reports
   through the logs and telemetry ports.
@@ -77,7 +80,8 @@ Reviewers check that every operation it exposes takes and returns only domain ty
 types and the configuration types a caller needs, such as a preset and its name schema — no runtime
 factory, concrete store, Pino logger, OpenTelemetry tracer, Commander command, Node process or
 environment object, or terminal adapter — including types reached through an alias or inferred from
-a concrete factory. Dependency lint cannot see a type that arrives that way. The CLI reaches
+a concrete factory. Dependency lint keeps app off adapters, observers, the CLI and infrastructure
+packages; which configuration types the entry exposes is the reviewer's call. The CLI reaches
 configuration types only through this entry, never by importing `src/config/`.
 `prepareRepository` in `src/app/repository-preparation.ts` decides the order: repository root,
 environment, saved credentials, config, preset directories.

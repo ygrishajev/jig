@@ -30,6 +30,8 @@ const configPackageAllowlist = [
   '(^|/)node_modules/better-result/',
   '(^|/)node_modules/zod/',
 ];
+/** Beside config's packages, app draws random names for throwaway sandboxes from Node's crypto. */
+const appPackageAllowlist = [...configPackageAllowlist, '^(node:)?crypto$'];
 /** The logging and tracing libraries only concrete reporting and wiring may import. */
 const reportingLibraries = '(^|/)node_modules/(pino|pino-pretty|@opentelemetry/[^/]+)/';
 
@@ -116,6 +118,18 @@ export default {
       severity: 'error',
       from: { path: '^src/config/', pathNot: testFilePattern },
       to: { pathNot: configPackageAllowlist },
+    },
+    {
+      name: 'app-imports-only-approved-dependencies',
+      comment:
+        'Production app decides and sequences; it reaches Git, files, processes, containers and ' +
+        'the terminal through a capability an adapter implements. Beside the owners it may ' +
+        'import, it uses only better-result, zod and node:crypto, so no type of an ' +
+        'infrastructure package reaches the public entry. Name a port and let an adapter ' +
+        'import the package.',
+      severity: 'error',
+      from: { path: '^src/app/', pathNot: testFilePattern },
+      to: { pathNot: appPackageAllowlist },
     },
     {
       name: 'failures-imports-only-better-result-and-node',
