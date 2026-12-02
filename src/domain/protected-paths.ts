@@ -42,6 +42,7 @@ export const protectedPathPatterns = [
   { pattern: '**/vitest.*', flaggedWhen: 'changed' },
   { pattern: '**/jest.config.*', flaggedWhen: 'changed' },
   { pattern: '**/stryker.conf.*', flaggedWhen: 'changed' },
+  { pattern: '**/.dependency-cruiser.*', flaggedWhen: 'changed' },
   { pattern: '.github/workflows/**', flaggedWhen: 'changed' },
   { pattern: '.husky/**', flaggedWhen: 'changed' },
 ] as const;

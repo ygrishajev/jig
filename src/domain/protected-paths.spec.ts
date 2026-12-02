@@ -71,6 +71,9 @@ describe('protectedChanges', () => {
       inNested(`vitest.${faker.helpers.arrayElement(['config.ts', 'workspace.ts', 'config.mjs'])}`),
       inNested(`jest.config.${sourceExtension()}`),
       inNested(`stryker.conf.${faker.helpers.arrayElement(['json', 'js', 'cjs'])}`),
+      inNested(
+        `.dependency-cruiser.${faker.helpers.arrayElement(['mjs', 'cjs', 'js', 'specs.mjs'])}`,
+      ),
       `.github/workflows/${faker.lorem.slug()}.yml`,
       `.husky/${faker.lorem.slug()}`,
     ];
