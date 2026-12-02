@@ -128,24 +128,24 @@ svg text{font-family:var(--sans)}
 </div>
 <details id="source-map">
   <summary>Source modules and enforced boundaries</summary>
-  <p>The zoomable map shows execution. This table shows current production source imports,
-    including type imports, grouped by the twelve top-level <code>src/</code> owners.
-    Same-owner imports are omitted; a listed dependency describes the current graph, not an exemption.</p>
+  <p>The zoomable map shows execution. This table lists what each of the twelve top-level
+    <code>src/</code> owners holds. Which owners each may import is <code>allowedOwners</code> in
+    <a href="../.dependency-cruiser.mjs"><code>.dependency-cruiser.mjs</code></a>.</p>
   <table>
-    <thead><tr><th>Module</th><th>Owns</th><th>Imports other owners</th></tr></thead>
+    <thead><tr><th>Module</th><th>Owns</th></tr></thead>
     <tbody>
-      <tr><td>domain</td><td>State, outcomes, business failures, metric totals and pure rules</td><td>None</td></tr>
-      <tr><td>failures</td><td>Failure presentation, panic unwrapping and retry of operations that return a <code>Result</code></td><td>None</td></tr>
-      <tr><td>ports</td><td>External capability contracts and their failures</td><td>domain</td></tr>
-      <tr><td>config</td><td>Configuration and environment schemas and defaults, run settings, provider policy, presets and scratch naming</td><td>domain</td></tr>
-      <tr><td>observers</td><td>Events, metric records, logging and tracing observers</td><td>domain, failures, ports</td></tr>
-      <tr><td>adapters</td><td>Git, GitHub, persistence, configuration and preset files, sandbox, terminal and telemetry I/O</td><td>config, domain, failures, ports</td></tr>
-      <tr><td>flow</td><td>Generic flow contracts, engine and step retry policy</td><td>domain, failures, ports</td></tr>
-      <tr><td>prompts</td><td>Agent request construction</td><td>domain</td></tr>
-      <tr><td>steps</td><td>Individual workflow operations</td><td>domain, failures, flow, ports, prompts</td></tr>
-      <tr><td>app</td><td>Public operations in <code>src/app/api.ts</code>, repository preparation, the order a run's scope is acquired and released in, sandbox image policy, run lifecycle, concrete workflow assembly, GitHub issue implementation, and the documents and summary line a run leaves for a person</td><td>config, domain, failures, flow, ports, prompts, steps</td></tr>
-      <tr><td>cli</td><td>Commands, including <code>github implement</code>, input parsing and output</td><td>app, domain, failures, ports</td></tr>
-      <tr><td>composition</td><td>The executable: captures the process context, builds the run and sandbox runtimes with explicit factories, attaches the observers, binds the public operations and composes the CLI with its concrete dependencies, parses arguments when invoked and shuts down</td><td>adapters, app, cli, config, domain, observers, ports</td></tr>
+      <tr><td>domain</td><td>State, outcomes, business failures, metric totals and pure rules</td></tr>
+      <tr><td>failures</td><td>Failure presentation, panic unwrapping and retry of operations that return a <code>Result</code></td></tr>
+      <tr><td>ports</td><td>External capability contracts and their failures</td></tr>
+      <tr><td>config</td><td>Configuration and environment schemas and defaults, run settings, provider policy, presets and scratch naming</td></tr>
+      <tr><td>observers</td><td>Events, metric records, logging and tracing observers</td></tr>
+      <tr><td>adapters</td><td>Git, GitHub, persistence, configuration and preset files, sandbox, terminal and telemetry I/O</td></tr>
+      <tr><td>flow</td><td>Generic flow contracts, engine and step retry policy</td></tr>
+      <tr><td>prompts</td><td>Agent request construction</td></tr>
+      <tr><td>steps</td><td>Individual workflow operations</td></tr>
+      <tr><td>app</td><td>Public operations in <code>src/app/api.ts</code>, repository preparation, the order a run's scope is acquired and released in, sandbox image policy, run lifecycle, concrete workflow assembly, GitHub issue implementation, and the documents and summary line a run leaves for a person</td></tr>
+      <tr><td>cli</td><td>Commands, including <code>github implement</code>, input parsing and output</td></tr>
+      <tr><td>composition</td><td>The executable: captures the process context, builds the run and sandbox runtimes with explicit factories, attaches the observers, binds the public operations and composes the CLI with its concrete dependencies, parses arguments when invoked and shuts down</td></tr>
     </tbody>
   </table>
   <p><code>src/app/run-flow.ts</code> imports steps and flow contracts; steps import flow contracts.
@@ -210,7 +210,7 @@ svg text{font-family:var(--sans)}
   <ul>
     <li>Each production owner imports only the owners <code>allowedOwners</code> in
       <code>.dependency-cruiser.mjs</code> lists for it, under its own
-      <code>&lt;owner&gt;-imports-only-allowed-owners</code> rule, as the table above shows.</li>
+      <code>&lt;owner&gt;-imports-only-allowed-owners</code> rule.</li>
     <li>Production config imports no package but <code>better-result</code> and <code>zod</code>: no
       Node built-in such as <code>node:fs</code>, <code>node:path</code> or
       <code>node:child_process</code>, or other package such as <code>execa</code>. Config specs are

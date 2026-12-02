@@ -14,7 +14,7 @@ paths:
 - **One name per callback.** When a callback is bound to a named `const`, the `const` carries the behavior name and the body stays an anonymous arrow — don't _also_ name the function expression, and don't name the `const` after its trigger or the parameter it feeds. Keep a named function expression only for a callback that has no binding name of its own, e.g. an inline `slices.map(function toSliceLine() {…})`.
 - **Structure replaces comments.** A function that needs internal section-comments to navigate wants to be several named functions. Separate concerns at every level — orchestration vs. detail, one reason to change per unit — so each piece is small enough to need no narration. Don't over-fragment though: single-statement operations stay inline; extract only multi-line sequences that earn a name.
 - **JSDoc the non-obvious.** Module-level helper functions and "magic" constants (caps, timeouts, file names, tag names) get a 1–2 line JSDoc stating what/why. Skip it when the name is already fully self-describing.
-- **Existing code predates this rule.** Much of `src/` is heavily commented. Don't copy that density into new code; when you rewrite a unit, turn the comments that carry a real _why_ into JSDoc on the declaration and delete the rest.
+- **Don't copy a commented unit's density.** Where a unit in `src/` carries heavy comments, write new code without them; when you rewrite that unit, turn the comments that carry a real _why_ into JSDoc on the declaration and delete the rest.
 
 ## Examples
 

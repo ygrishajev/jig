@@ -20,7 +20,8 @@ and removed with its fix.
 
 Read `CLAUDE.md` and every file in `.claude/rules/` now; do not work from memory, they
 change. Each one is a checklist: `callee-owns-its-rules.md` and `parse-input-at-the-edge.md` for
-design, `clean-code-over-comments.md` for naming and comments, the testing rules for specs.
+design, `clean-code-over-comments.md` for naming and comments, the testing rules for specs, and
+`docs-describe-current-behavior.md` for every Markdown or HTML document in scope.
 
 ## 3. Sweep
 
@@ -72,7 +73,7 @@ When asked to fix it:
 - Run, and report the results as they came out:
   `npm run typecheck`, `npx eslint .`, `npx prettier --check .`, `npm run lint:duplication`,
   `npm test`.
-- Commit only when asked: `refactor(<scope>): <what changed>`, the body saying why.
+- Commit only when asked: `refactor(<scope>): <what changed>`, the body saying what changed.
 
 A finding can turn out wrong — a parse that already sits at the edge, a duplication that is two
 different rules. Say so, delete its marker, and leave its number unused.

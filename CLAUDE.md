@@ -18,22 +18,23 @@ editing, specs included. They are rules, not suggestions, and they override your
 - `errors-as-values.md` — an expected failure is an `Err`, a bug is a `panic`, jig never throws
 - `parse-input-at-the-edge.md` — parse outside input once at the edge, typed values inside
 - `testing-conventions.md` — specs: `setup` not `beforeEach`, ports over module mocks, `mock<T>()`, fakes over stubs, faker-built data, what not to assert
+- [`docs-describe-current-behavior.md`](.claude/rules/docs-describe-current-behavior.md) — Markdown and HTML: present tense, history and rationale in the issue, link the authoritative source instead of copying it
 
 Two procedures are skills: `commit-pr` (committing, naming a branch, opening a PR) and
 `write-request` (a request file, a GitHub issue, or a prompt jig sends — the text is an agent's
 entire input).
 
-## Keep public references accurate
+## Keep documents accurate
 
 The public guides describe how to use jig today: commands, arguments, flags, supported configuration
 and environment variables, defaults, prerequisites, outputs, and recovery behavior. When a change
 affects that interface, inspect every affected existing reference, including guides outside the
 edited files, and update it in the same slice. Internal-only work needs no public documentation edit.
 
-Write the supported behavior in the present tense. Replace obsolete instructions and values in
-place, and check related links and examples. Keep implementation history and rationale in the
-issue, the PR description or release notes; link the issue rather than restating it. Preserve the
-short architecture description and `docs/architecture.html`; update them when an architectural
+Every document, public or internal, describes current behavior in the present tense. Replace
+obsolete instructions and values in place, and check related links and examples. Implementation
+history and rationale belong in the issue alone; link the issue rather than restating it. Preserve
+the short architecture description and `docs/architecture.html`; update them when an architectural
 change makes them inaccurate. Do not add a guide or changelog entry just to describe a change.
 
 ## Use the library, don't rebuild it
@@ -41,7 +42,7 @@ change makes them inaccurate. Do not add a guide or changelog entry just to desc
 Before writing a utility, check whether a commonly used package already does it — retries,
 events, atomic writes, DI, logging, validation, parsing. Use it, and keep any wrapper thin
 enough that the library's own docs still explain the behaviour. A hand-rolled version needs a
-reason in the PR (the library does not fit, or costs more than the code it replaces).
+reason in the issue (the library does not fit, or costs more than the code it replaces).
 Current picks: Node `EventEmitter`, better-result (errors, retries), write-file-atomic, pino, zod,
 simple-git, execa, commander. Dependencies are wired by explicit factories in `src/composition/`;
 jig uses no DI container.

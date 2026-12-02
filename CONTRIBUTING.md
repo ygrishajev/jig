@@ -3,8 +3,8 @@
 [Project home](README.md) · [Documentation](docs/README.md)
 
 Read [the house rules](AGENTS.md) and the applicable files in [.claude/rules/](.claude/rules/)
-before making changes. Specs sit beside the code they cover; the unit suite uses fake
-agents and real temporary git repositories.
+before making changes. Specs sit beside the code they cover. Unit specs use fakes; integration
+specs use real Git and processes.
 
 ## Setup
 
@@ -28,8 +28,8 @@ Run routine validations concurrently, and integration specs alone after them, wi
 stdout and stderr printed together when it finishes. Failed checks do not cancel the others; any failure makes the command fail.
 The default includes build, typecheck, lint, duplication, dependencies, formatting, unit specs with
 coverage, integration specs, and secret scanning. Mutation testing is omitted and reported as such;
-name it to run it. The legacy `--skip test:mutation` option remains accepted, but is
-unnecessary.
+name it to run it. `--skip test:mutation` is accepted and changes nothing, since the default
+already omits mutation testing.
 
 ```bash
 npm run validate
@@ -80,8 +80,9 @@ agent calls; it is excluded from `npm test`, `npm run test:integration` and `npm
 
 Explore the [interactive architecture map](docs/architecture.html) for module relationships
 and run flows. Download and open it in a browser; GitHub displays HTML as source.
-[Source ownership](docs/ownership.md) lists the twelve production owners under `src/`, what each
-may import, and where operations, lifetimes, defaults and failure classes live.
+[Source ownership](docs/ownership.md) lists the twelve production owners under `src/`, links the
+import rules dependency lint enforces, and says where operations, lifetimes, defaults, failure
+classes and borderline code live.
 
 Use the current guides and code for supported behavior. Changes to agent prompts and request files
 follow the [write-request procedure](.claude/skills/write-request/SKILL.md). For branches,
