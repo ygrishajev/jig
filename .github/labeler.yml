@@ -1,0 +1,22 @@
+guard-files:
+  - changed-files:
+      - any-glob-to-any-file:
+          - .dependency-cruiser*.mjs
+          - eslint.config.*
+          - tsconfig*.json
+          - vitest*.ts
+          - stryker.conf.json
+          - .commitlintrc.json
+          - .jscpd.json
+          - .secretlintrc.json
+          - .secretlintignore
+          - .releaserc.json
+          - .husky/**
+          - .github/**
+          - .claude/rules/**
+          - .claude/settings.json
+          - CLAUDE.md
+          - AGENTS.md
+          - scripts/validate.ts
+          - src/app/api.ts
+          - src/domain/protected-paths.ts
