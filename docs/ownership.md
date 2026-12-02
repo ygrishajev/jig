@@ -73,10 +73,12 @@ no application resources.
 
 `src/app/api.ts` is the application's public entry. Its operations check the repository and read
 the settings they need themselves, so a caller other than the CLI repeats nothing.
-Reviewers check that every operation it exposes takes and returns only domain and portable port
-types — no runtime factory, concrete store, Pino logger, OpenTelemetry tracer, Commander command,
-Node process or environment object, or terminal adapter — including types reached through an alias
-or inferred from a concrete factory. Dependency lint cannot see a type that arrives that way.
+Reviewers check that every operation it exposes takes and returns only domain types, portable port
+types and the configuration types a caller needs, such as a preset and its name schema — no runtime
+factory, concrete store, Pino logger, OpenTelemetry tracer, Commander command, Node process or
+environment object, or terminal adapter — including types reached through an alias or inferred from
+a concrete factory. Dependency lint cannot see a type that arrives that way. The CLI reaches
+configuration types only through this entry, never by importing `src/config/`.
 `prepareRepository` in `src/app/repository-preparation.ts` decides the order: repository root,
 environment, saved credentials, config, preset directories.
 
