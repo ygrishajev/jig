@@ -175,6 +175,7 @@ const brokenRules = [
   forbiddenEdge('cli', 'observers'),
   forbiddenEdge('composition', 'flow'),
   broken('config-imports-only-approved-dependencies', 'config/a.ts', 'node:fs'),
+  broken('app-imports-only-approved-dependencies', 'app/package.ts', 'node:fs'),
   broken('failures-imports-only-better-result-and-node', 'failures/a.ts', 'commander'),
   broken('app-internals-are-private-to-app-and-composition', 'cli/a.ts', '../app/b.js'),
   broken('logging-and-tracing-libraries-stay-in-reporting-and-wiring', 'steps/c.ts', 'pino'),
