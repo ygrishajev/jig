@@ -18,7 +18,7 @@ paths:
 - **A configurable default belongs to config; a business rule belongs to domain.** Config owns the configuration and environment schemas, their defaults, provider and model policy, presets and precedence. The default step retry count is a config default; domain owns the resolved `RunSettings` and the rules that read it, such as `reviewCapReached` comparing review cycles with the resolved cap. A genuine safety or stopping rule (`HOOK_FAILURE_CAP`) stays in domain: a numeric constant is not by itself a setting, and moving a default does not make it operator-configurable.
 - **A list is defined once, and the compiler holds the rest to it.** Define it `as const`, derive the type from it, and where every member needs a value build a `Record<Member, …>` so a new member without one fails the build.
 - **A single-use export is a question, not a defect.** Prompt builders used by one step, adapters wired once in the composition root and helpers exported for their spec are fine. Ask whether the one caller is doing work the callee should.
-- **New code follows the target in [`docs/specs/application-boundaries.md`](../../docs/specs/application-boundaries.md).** Where today's layout does not allow it, extend the existing shape and say in the PR which owner the code belongs to.
+- **New code goes to the owner [`docs/ownership.md`](../../docs/ownership.md) gives its responsibility.** A new owner or a new edge between owners changes `allowedOwners` in `.dependency-cruiser.mjs` and that guide together.
 
 ## Signals
 

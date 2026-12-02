@@ -17,4 +17,4 @@ and review in a Docker sandbox. The pipeline saves progress so a run can resume
 and imports implementation commits into a dedicated Git branch. GitHub issue runs
 can publish that branch as a pull request.
 
-[Interactive architecture map](https://ygrishajev.github.io/jig/architecture.html) · [Map source](architecture.html) · [Contributing](../CONTRIBUTING.md)
+[Interactive architecture map](https://ygrishajev.github.io/jig/architecture.html) · [Map source](architecture.html) · [Source ownership](ownership.md) · [Contributing](../CONTRIBUTING.md)

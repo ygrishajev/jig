@@ -17,7 +17,7 @@ paths:
 - **A rule across several inputs belongs in that command's schema.** "A request or `--id`, at least one" is a `.transform()` on the command's schema that produces the type the app takes (`{ start } | { resume }`), so the app's input cannot be empty.
 - **Shared options get a shared schema and option builder, side by side.** `logFormatInputSchema` and `logFormatOption()` live together; a command's schema `.extend()`s the shared one.
 - **`--help` reads the schema, not a copy.** An option with a fixed set of values sets `option.argChoices` from the schema's enum options, so help lists them without commander validating them.
-- **Composition captures the environment; the operation that needs a value parses it** with the schema of the value's owner. Owners follow [`docs/specs/application-boundaries.md`](../../docs/specs/application-boundaries.md).
+- **Composition captures the environment; the operation that needs a value parses it** with the schema of the value's owner. Owners follow [`docs/ownership.md`](../../docs/ownership.md).
 
 ## Examples
 
