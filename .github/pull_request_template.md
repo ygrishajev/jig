@@ -14,7 +14,7 @@
 
 <!-- One subsection per idea: concise before/after pseudocode of what happened before and what happens now, a concrete example of the benefit, and the cost it adds. -->
 
-<!-- Decisions and limits: alternatives considered and why this one won, non-goals, deferred work, assumptions, and an explanation of any inconsistency a reviewer will notice. Lift these from the design: it stays collapsed, so a reviewer reads them here. -->
+<!-- Decisions and limits, for a reviewer who has read neither the design nor the code. For each decision: the problem it settles in plain words, then the choice, the alternatives rejected and what the choice costs. Then non-goals, deferred work, assumptions, and an explanation of any inconsistency a reviewer will notice. Explain each term where it first appears, and leave out a kind of entry that has nothing to report. Lift these from the design, rewritten this way: it stays collapsed, so a reviewer reads them here. -->
 
 <!-- Deciding sources: the request, design, plan or code that settled each decision. When the change depends on a spec section or a follow-up issue, link it. -->
 

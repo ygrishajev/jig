@@ -361,13 +361,13 @@ describe('renderPullRequest', () => {
     expect(stepHeading(body, 1)).toMatch(/✅ done$/);
     for (const step of [2, 3, 4]) expect(stepHeading(body, step)).toMatch(/❌ not done$/);
     const stuckEvidence = [
-      `- \`${stuck.id}\` (stuck) — ${stuck.description}`,
+      `- \`${stuck.id}\` (stuck)`,
       `  Stopped: ${sliceStopReason(stuck)}.`,
       '  Reviewer feedback:',
       ...feedback.map((line) => `  > ${line}`),
     ].join('\n');
     const pendingEvidence = [
-      `- \`${pending.id}\` (pending) — ${pending.description}`,
+      `- \`${pending.id}\` (pending)`,
       '  No stop reason is recorded: jig records one only for a stuck slice, and this one is pending.',
       '  No reviewer feedback is recorded.',
     ].join('\n');

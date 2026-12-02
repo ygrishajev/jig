@@ -24,7 +24,7 @@ export const DEFAULT_PR_TEMPLATE = [
   '',
   '## How',
   '',
-  '<!-- For reviewers, from the actual diff and commits. Where to look: the core files that carry the change, each with what to read in it; then the mechanical ripple, summarized in a line with the reason it follows; then the docs and rules updates. Then one subsection per idea: concise before/after pseudocode, a concrete example of the benefit, and the cost. Then decisions and limits, lifted from the design because it stays collapsed: alternatives considered, non-goals, deferred work, assumptions, and any inconsistency a reviewer will notice, explained. Then the deciding sources: the request, design, plan or code that settled each decision, with a link to the spec section or follow-up issue the change depends on. -->',
+  '<!-- For reviewers, from the actual diff and commits. Where to look: the core files that carry the change, each with what to read in it; then the mechanical ripple, summarized in a line with the reason it follows; then the docs and rules updates. Then one subsection per idea: concise before/after pseudocode, a concrete example of the benefit, and the cost. Then decisions and limits, for a reviewer who has read neither the design nor the code and lifted from the design because it stays collapsed: for each decision the problem it settles in plain words, the choice, the alternatives rejected and its cost; then non-goals, deferred work, assumptions, and any inconsistency a reviewer will notice, explained. Explain each term where it first appears, and leave out a kind of entry that has nothing to report. Then the deciding sources: the request, design, plan or code that settled each decision, with a link to the spec section or follow-up issue the change depends on. -->',
   '',
   '## Verification',
   '',
@@ -152,7 +152,7 @@ function deviationsBlock(state: RunStateIn<'describing'>): string[] {
  */
 function sliceEvidence(slice: Slice): string[] {
   return [
-    `- \`${slice.id}\` (${slice.status}) — ${slice.description.split('\n')[0]}`,
+    `- \`${slice.id}\` (${slice.status})`,
     slice.status === 'stuck'
       ? `  Stopped: ${sliceStopReason(slice)}.`
       : `  No stop reason is recorded: jig records one only for a stuck slice, and this one is ${slice.status}.`,
