@@ -11,3 +11,4 @@ tmp/
 .claude/scheduled_tasks.lock
 .env
 docs/superpowers/
+.envrc.local
