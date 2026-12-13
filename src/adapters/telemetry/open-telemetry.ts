@@ -1,4 +1,6 @@
 import type { Tracer } from '@opentelemetry/api';
+import type { Logger } from '@opentelemetry/api-logs';
+import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 
 import type { TelemetrySettings } from '../../config/environment.js';
 import type { CurrentLogContext, LogDestination } from './log-destination.js';
@@ -12,38 +14,82 @@ export interface Telemetry<Observer> {
   shutdown(): Promise<void>;
 }
 
+export type LoadTelemetrySdk = (options: TelemetrySdkOptions) => Promise<TelemetrySdk>;
+
+/** How one command's OpenTelemetry SDK is configured. */
+export interface TelemetrySdkOptions {
+  readonly serviceName: string;
+  /** Empty turns log export off; absent leaves the SDK to build processors from `OTEL_LOGS_*`. */
+  readonly logRecordProcessors?: NodeSDKConfiguration['logRecordProcessors'];
+}
+
+/** The part of the OpenTelemetry SDK one command drives, from start to shutdown. */
+export interface TelemetrySdk {
+  readonly tracer: Tracer;
+  start(): void;
+  /** jig's logger, backed by this SDK's own provider; asked for only once the SDK has started. */
+  logger(): Logger;
+  shutdown(): Promise<void>;
+}
+
 /**
- * Starts the OpenTelemetry SDK with an OTLP/HTTP trace exporter, or nothing when telemetry is
- * off. Loaded lazily so an invocation without telemetry never loads OpenTelemetry. The observer
- * is built before the SDK starts, so nothing that can fail runs once there is an SDK to stop.
+ * Starts the OpenTelemetry SDK, or nothing when telemetry is off. The SDK is loaded lazily so an
+ * invocation without telemetry never loads OpenTelemetry. The observer is built before the SDK
+ * starts, so nothing that can fail runs once there is an SDK to stop.
  */
 export async function startTelemetry<Observer extends CurrentLogContext>(
   telemetry: TelemetrySettings | undefined,
   observerOver: (tracer: Tracer) => Promise<Observer>,
+  loadSdk: LoadTelemetrySdk = nodeTelemetrySdk,
 ): Promise<Telemetry<Observer> | undefined> {
   if (!telemetry) return undefined;
-  const [{ NodeSDK }, { OTLPTraceExporter }, api, { logs }, { exportedLogDestination }] =
-    await Promise.all([
-      import('@opentelemetry/sdk-node'),
-      import('@opentelemetry/exporter-trace-otlp-http'),
-      import('@opentelemetry/api'),
-      import('@opentelemetry/api-logs'),
-      import('./log-destination.js'),
-    ]);
-  const observer = await observerOver(api.trace.getTracer('jig'));
-  const sdk = new NodeSDK({
-    serviceName: telemetry.serviceName,
-    traceExporter: new OTLPTraceExporter(),
-    logRecordProcessors: telemetry.exportsLogs ? undefined : [],
-    instrumentations: [],
-  });
+  const [sdk, { exportedLogDestination }] = await Promise.all([
+    loadSdk({
+      serviceName: telemetry.serviceName,
+      ...(!telemetry.exportsLogs && { logRecordProcessors: [] }),
+    }),
+    import('./log-destination.js'),
+  ]);
+  const observer = await observerOver(sdk.tracer);
   sdk.start();
   return {
     observer,
     logDestination: telemetry.exportsLogs
-      ? exportedLogDestination(logs.getLogger('jig'), observer)
+      ? exportedLogDestination(sdk.logger(), observer)
       : undefined,
     shutdown: () => sdk.shutdown(),
+  };
+}
+
+/**
+ * The Node SDK with an OTLP/HTTP trace exporter. It registers its providers globally, and the
+ * API keeps the first registration, so shutdown also removes them: the next command's SDK then
+ * registers its own, and its tracer and logger reach a live provider.
+ */
+export async function nodeTelemetrySdk(options: TelemetrySdkOptions): Promise<TelemetrySdk> {
+  const [{ NodeSDK }, { OTLPTraceExporter }, api, { logs }] = await Promise.all([
+    import('@opentelemetry/sdk-node'),
+    import('@opentelemetry/exporter-trace-otlp-http'),
+    import('@opentelemetry/api'),
+    import('@opentelemetry/api-logs'),
+  ]);
+  const sdk = new NodeSDK({
+    serviceName: options.serviceName,
+    traceExporter: new OTLPTraceExporter(),
+    logRecordProcessors: options.logRecordProcessors,
+    instrumentations: [],
+  });
+  const removeGlobalRegistrations = (): void => {
+    api.trace.disable();
+    logs.disable();
+    api.context.disable();
+    api.propagation.disable();
+  };
+  return {
+    tracer: api.trace.getTracer('jig'),
+    start: () => sdk.start(),
+    logger: () => logs.getLogger('jig'),
+    shutdown: () => sdk.shutdown().finally(removeGlobalRegistrations),
   };
 }
 

@@ -19,7 +19,9 @@ export interface ExportedRecord {
 
 /**
  * An invocation's telemetry over an in-memory tracer and a logger that records what it is given.
- * A held shutdown waits until `finishShutdown` is called, so a spec can see what waits for it.
+ * A held shutdown waits until `finishShutdown` is called, so a spec can see what waits for it;
+ * `commandAcrossShutdown` runs a command up to its shutdown, notes whether it had completed, and
+ * then lets the shutdown finish.
  */
 export function recordingTelemetry({ holdShutdown = true }: { holdShutdown?: boolean } = {}) {
   const exporter = new InMemorySpanExporter();
@@ -28,6 +30,10 @@ export function recordingTelemetry({ holdShutdown = true }: { holdShutdown?: boo
   const records: ExportedRecord[] = [];
   const timeline: string[] = [];
   let finishShutdown = (): void => {};
+  let shutdownStarted = (): void => {};
+  const shutdownBegun = new Promise<void>((resolve) => {
+    shutdownStarted = resolve;
+  });
   const shutdownFinished = new Promise<void>((resolve) => {
     finishShutdown = resolve;
   });
@@ -51,6 +57,7 @@ export function recordingTelemetry({ holdShutdown = true }: { holdShutdown?: boo
     logDestination,
     shutdown: async () => {
       timeline.push('shutdown');
+      shutdownStarted();
       await shutdownFinished;
       timeline.push('shut down');
     },
@@ -61,7 +68,26 @@ export function recordingTelemetry({ holdShutdown = true }: { holdShutdown?: boo
     records,
     timeline,
     finishShutdown: () => finishShutdown(),
+    commandAcrossShutdown: async <T>(command: () => Promise<T>) => {
+      let completed = false;
+      const running = command().then((outcome) => {
+        completed = true;
+        return outcome;
+      });
+      await Promise.race([shutdownBegun, running]);
+      const completedBeforeShutdownFinished = completed;
+      finishShutdown();
+      return { outcome: await running, completedBeforeShutdownFinished };
+    },
+    recordsPrecedeShutdown: () =>
+      timeline.includes('shutdown') &&
+      timeline.indexOf('shutdown') === timeline.lastIndexOf('record') + 1,
     spanIds: () => exporter.getFinishedSpans().map((span) => span.spanContext().spanId),
+    spanIdentities: () =>
+      exporter.getFinishedSpans().map((span) => {
+        const { traceId, spanId } = span.spanContext();
+        return { traceId, spanId };
+      }),
     spanNamed: (name: string) =>
       exporter
         .getFinishedSpans()
