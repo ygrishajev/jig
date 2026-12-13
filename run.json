@@ -1,6 +1,6 @@
 {
   "runId": "end-every-finished-run-as-done-merged-or-19a8f99f",
-  "revision": 12,
+  "revision": 13,
   "baseBranch": "main",
   "request": "# End every finished run as `done`, merged or not\n\nTreat this request as self-contained. Everything needed is below; do not assume access to\na planning conversation, another request or an issue.\n\n## What\n\nA run whose work is finished ends in one state, `done`, whether or not jig merged its\nbranch. A run that jig does not merge itself ends as soon as its branch is ready and\ndescribed; it no longer stops and asks the operator to merge and then resume it.\n\n## Why\n\nOperators who merge run branches themselves, on GitHub or locally, never need jig to\nnotice the merge. Today the default setting leaves every run halted in a \"waiting for\nmerge\" state until someone resumes it, so a finished run looks unfinished and needs an\nextra command that does no work. jig also reports a finished run in two states, `done`\n(merged by jig) and `completed` (left unmerged), although Git already shows whether a\nbranch is merged. One state is enough.\n\n## Context — read this first\n\njig is a TypeScript CLI. A run moves through phases defined in `src/app/run-flow.ts`;\nthe engine in `src/flow/engine.ts` runs one step per phase and saves run state after\neach. Domain rules live in `src/domain/`, steps in `src/steps/`, configuration and its\ndefaults in `src/config/load-config.ts`. Which owner may import which is set by\n`allowedOwners` in `.dependency-cruiser.mjs` and explained in `docs/ownership.md`. Specs\nsit beside the code they cover (`run-flow.ts` → `run-flow.spec.ts`) and use ports and\nfakes, never module mocks. Read the rules in `.claude/rules/` that cover the files you\nchange before editing.\n\nHow a run finishes today, in `src/app/run-flow.ts:149-168`:\n\n- `describing` → `completed` when `runSkipsMerge` (`!runMerges(state)`, the saved\n  `merge` flag that `--no-merge` sets to `false`), otherwise → `merging`.\n- `merging` runs `mergeRunBranch` (`src/steps/finishing.ts:79-91`). It returns `merged`\n  when the branch is already merged, `completionInvalidated` when reused evidence no\n  longer holds, `awaitingManualMerge` when `settings.mergeMode === 'manual'`, and\n  otherwise merges and returns `merged`.\n- `merged` → `done`; `awaitingManualMerge` → phase `awaitingMerge`, a halt that resumes\n  at `merging`; `completed` and `done` are final.\n- `mergeMode` is `'manual' | 'auto'`, default `'manual'` (`src/config/load-config.ts:69`,\n  `src/domain/settings.ts:10`). `jig github implement` always starts runs with\n  `merge: false` (`src/app/implement-issue.ts:208`).\n- The final outcomes are typed in `src/flow/define-flow.ts:63-64` (`'done' | 'stuck' |\n'completed'`); invocation statuses in `src/domain/invocation-status.ts`, where\n  `outcomeIsComplete` is true for `done` and `completed`.\n- Code that branches on `completed`: `src/cli/commands/run.ts` (`nextStep`),\n  `src/cli/commands/status.ts` (the \"Finished without merging\" line) and\n  `src/app/publication-content.ts` (`statusCommentReason`).\n\n## Required behavior\n\n- A run merges only when its saved `merge` flag is `true` and `mergeMode` is `'auto'`.\n  The rule lives in one domain function in `src/domain/run-state.ts` (extend `runMerges`\n  to take the settings). Both the `describing` → `merging` guard and `mergeRunBranch`\n  ask it. `mergeMode` is not saved with the run; it is read from config on every\n  invocation (`src/config/load-config.ts:141`). A run blocked in `merging` (a failed\n  merge returns `MergeFailed`, which blocks the run) can therefore be resumed after the\n  operator switched to `'manual'`. So `mergeRunBranch` asks `runMerges(state, settings)`\n  right after the already-merged check, and when the run does not merge it returns an\n  outcome that leads to `done` without merging.\n- Every finished run ends in phase and status `done`: after jig merges it, and directly\n  after `describing` when jig does not merge it.\n- Remove the `completed` phase, final outcome and invocation status, the `awaitingMerge`\n  phase, the `awaitingManualMerge` outcome, and the `mergeMode === 'manual'` branch in\n  `mergeRunBranch`. Remove them from the run-state schema too; do not keep them for runs\n  saved earlier.\n- `result.json` keeps `complete: true` for `done`.\n- Keep `mergeMode` with the same values and default. `'manual'` now means \"jig leaves the\n  branch for you\"; `'auto'` keeps today's automatic merge with its guards: the\n  already-merged check, the reused-evidence check and the approved-commit guard.\n- Keep `--no-merge`; it matters only with `mergeMode: 'auto'`.\n- `halted` now means only the checkpoint pause.\n- `jig run`'s `done` next step reads:\n  `Run finished — branch \"jig/run/<id>\", pull request description in .jig/<id>/state/PR_DESCRIPTION.md.`\n  It does not claim the branch is merged or unmerged.\n- `jig status` adds no line for `done`: its header shows the phase, and its branch and\n  document lines already name both. Remove the \"Finished without merging\" line.\n- Remove the \"Ready to merge … then resume\" message.\n- The `--no-merge` help text in `src/cli/commands/run.ts` says the run ends `\"done\"` and\n  that the flag matters only with `mergeMode: \"auto\"`.\n\n## Don't undo these\n\n- **No fallback for runs saved in `awaitingMerge` or `completed`.** jig loads only runs\n  saved in the current format (`.claude/rules/parse-input-at-the-edge.md`). A run saved\n  in either phase is refused when loaded; that is intended. The documentation says so\n  (see below).\n- **No record of whether jig merged.** Do not add a field, a status or a check for it.\n  Git shows whether a branch is merged.\n- **`done` is final.** Resuming a `done` run returns its saved result and does no work.\n\n## Public documentation\n\nUpdate in the same change, replacing obsolete text in place:\n\n- `docs/commands.md`: one `done` row for every finished run, merged by jig or left on\n  `jig/run/<id>`; no `completed` row; the `halted` row and the paragraph after the table\n  describe only the checkpoint pause; the `--no-merge` paragraph says the flag matters\n  only with `mergeMode: \"auto\"` and the run ends `done`. Keep the paragraph on detecting\n  plain, squash and rebase merges only where it still applies, to automatic merging.\n  Under \"Outcomes and recovery\", add: a run saved by an earlier version in\n  `awaitingMerge` or `completed` is refused when loaded; finish or discard open runs\n  before upgrading. In the `jig github implement` section, \"A completed run with\n  changes\" and \"A completed run without changes\" become \"A finished (`done`) run with\n  changes\" and \"… without changes\".\n- `docs/operations.md`: the `result.json` statuses list no `completed`; the CI outcome\n  section drops the manual-merge `halted` sentence and the `done`/`completed` distinction,\n  and says to ask Git whether the branch is merged.\n- `docs/configuration.md`: the `mergeMode` row says `manual` ends the run with the branch\n  left for you, `auto` merges it. Keep its clause that it does not apply to `--no-merge`\n  or `jig github implement` runs.\n- `docs/sandbox.md`: the merging section describes manual mode the same way.\n- `docs/architecture.html`: remove `awaitingMerge` and `completed` from the stop list,\n  the manual-merge rows and the terminal-outcome row, and \"manual merge\" from the\n  \"Halts and resume\" box (the grep below does not find that one).\n\nCheck every other mention with\n`grep -rn \"awaitingMerge\\|awaitingManualMerge\\|completed\" src docs/*.md docs/architecture.html README.md`\nand judge each `completed` hit: many are unrelated words, such as a completed round.\nFiles under `docs/specs/` and `docs/superpowers/` are not part of this change.\n\n## Tests\n\nProtect these behaviors:\n\n- With `mergeMode: 'manual'`, a run that is described ends `done` and never enters\n  `merging`.\n- With `mergeMode: 'auto'` and `merge: true`, the run merges as today and ends `done`;\n  with `merge: false` it ends `done` without merging.\n- A run blocked in `merging` and resumed with `mergeMode: 'manual'` ends `done` and never\n  calls `workspace.mergeRunBranch`.\n- A saved run in phase `awaitingMerge` or `completed` is refused as not valid when\n  loaded.\n\nUpdate the existing specs that expect `awaitingMerge` or `completed` instead of adding\nparallel ones.\n\n## Verify\n\nFrom the repository root, run exactly:\n\n```sh\nnpm run validate -- --skip test:mutation\n```\n\nDo not run bare `npm run validate`; mutation testing takes over 20 minutes and is not\nneeded for this request.\n\n## Done when\n\n- [ ] `grep -rn \"awaitingMerge\\|awaitingManualMerge\" src docs/*.md docs/architecture.html README.md --exclude='*.spec.ts'`\n      finds only the upgrade note in `docs/commands.md`, and no run phase, final outcome or\n      invocation status is named `completed`. Specs may name the old phases to show that\n      runs saved in them are refused.\n- [ ] A manual-mode run and a `--no-merge` run end `done`, and `jig run` prints the\n      finished step with the branch name.\n- [ ] `docs/commands.md`, `docs/operations.md`, `docs/configuration.md`,\n      `docs/sandbox.md` and `docs/architecture.html` describe the new ending.\n- [ ] The verify command above passes.\n\n\nSource: https://github.com/ygrishajev/jig/issues/96\n",
   "merge": false,
@@ -44,7 +44,7 @@
       "title": "feat(flow): unify successful runs under done",
       "description": "Implements plan steps 1-5. Treat this slice as self-contained: unify successful completion under done so manual runs and automatic runs with merging disabled finish with an operator-owned branch, while eligible automatic runs merge before finishing. These changes form one deliverable because routing, persisted contracts, terminal results, CLI reporting and documentation must agree. Read applicable repository rules, docs/ownership.md, the architecture map, affected callers and fixtures before editing. Make domain-owned runMerges(state, settings) require the saved merge flag and automatic mode without changing configuration defaults or invocation resolution. Use that rule after describing, preserving stuck precedence, and immediately after the merge step's already-merged check. Introduce mergeSkipped and route it and merged to done; preserve reused-evidence validation, approved-commit protection and MergeFailed behavior. Remove obsolete manual-merge halt, phase, final-outcome, invocation-status and schema contracts; recognize only done as complete. Reject raw awaitingMerge and completed saved states through existing local and remote parsing boundaries without migrations, compatibility paths, defaults or merge-history fields. Update existing domain, flow, finishing, persistence, engine and invocation-result specs and fixtures: cover manual completion, automatic merging enabled and disabled, blocked-merge recovery with manual settings and no workspace.mergeRunBranch call, and terminal done returning its saved result despite changed merge settings. Preserve checkpoint, blocked/stuck and automatic merge safeguards; move relevant obsolete evidence scenarios to valid merging states. Verify result.json reports status done and complete true. Align CLI and GitHub reporting: use the requested branch-and-description completion text, remove completed and ready-to-merge/resume messaging, restrict halted messaging to checkpoints, explain automatic-only --no-merge behavior while preserving resume semantics, and remove the extra jig status completion line. Preserve ready PR publication for finished runs with changes and the no-changes explanation otherwise. Update existing CLI, publication and affected integration expectations without redundant whole-run scenarios or tests of hardcoded prose alone. Replace obsolete guidance in docs/commands.md, docs/operations.md, docs/configuration.md, docs/sandbox.md and docs/architecture.html, including the explicit refusal/upgrade note for old saved phases, Git as the source of merge state, direct manual completion and automatic merging. Check related references, examples and links; exclude docs/specs/ and docs/superpowers/ and add no separate change guide. Done when npm run validate -- --skip test:mutation passes from the repository root, with failures fixed and that same command rerun as needed; never run bare validation or mutation testing. Run grep -rn \"awaitingMerge\\|awaitingManualMerge\" src docs/*.md docs/architecture.html README.md --exclude='*.spec.ts' and confirm its only match is the commands upgrade note. Inspect every completed reference, allowing intentional old-phase rejection specs, the upgrade note and unrelated terminology, and review the final diff for completion text, preserved merge guards, complete documentation and absence of compatibility paths or merge-history fields.",
       "order": 0,
-      "status": "in_review",
+      "status": "approved",
       "reviewCycles": 1,
       "hookFailures": 0,
       "verificationFailures": 0,
@@ -82,10 +82,6 @@
             }
           }
         }
-      },
-      "rejectedReview": {
-        "feedback": "1. src/cli/commands/run.ts:120: Replace the done message with the exact requested text: `Run finished — branch \"jig/run/<id>\", pull request description in .jig/<id>/state/PR_DESCRIPTION.md.` Keep the generated run-specific references.\n2. src/cli/commands/run.ts:41: Update --no-merge help to explicitly say the run ends \"done\" and the flag matters only with mergeMode: \"auto\". Preserve the existing ignored-on-resume explanation.\n3. docs/commands.md:83: Add the required upgrade instruction: finish or discard open runs before upgrading. The current refusal and post-upgrade recovery explanation does not provide that instruction.\n4. src/adapters/local-store/local-run-store.spec.ts:91 and src/adapters/run-store/git-remote-run-store.integration.spec.ts: Add the planned loading-boundary coverage for raw saved awaitingMerge/completed states returning RunStateInvalid. Update the existing local invalid-state scenario and cover a representative retired phase through remote loading without duplicating the schema matrix. Currently only the domain schema tests exercise retired phases; the local test uses an arbitrary invalid phase and remote loading has no corresponding rejection coverage.",
-        "at": 1
       }
     }
   ],
@@ -93,38 +89,33 @@
   "phase": "slices",
   "completionReuse": {
     "verdict": {
-      "fulfilled": false,
-      "gaps": [
-        "The done CLI completion message differs from the explicitly required text.",
-        "--no-merge help omits the done status and explicit mergeMode: \"auto\" setting.",
-        "The commands guide omits the instruction to finish or discard open runs before upgrading.",
-        "The planned local and remote persistence-boundary tests for retired saved phases are missing."
-      ]
+      "fulfilled": true,
+      "gaps": []
     },
     "verification": {
       "command": "npm run validate",
       "observed": {
         "before": {
           "host": {
-            "commit": "992f9498f0d36c5960cf1fa79034cb6f47c64c95",
-            "tree": "23c51351a85887dd92301a03cad80ad435a36d13",
+            "commit": "eb7eee1d90f6cd63a0a52165a5db85f7d93a3d88",
+            "tree": "94988c3c3f5e12d2863b21612f4de40c428d0239",
             "clean": true
           },
           "sandbox": {
-            "commit": "992f9498f0d36c5960cf1fa79034cb6f47c64c95",
-            "tree": "23c51351a85887dd92301a03cad80ad435a36d13",
+            "commit": "eb7eee1d90f6cd63a0a52165a5db85f7d93a3d88",
+            "tree": "94988c3c3f5e12d2863b21612f4de40c428d0239",
             "clean": true
           }
         },
         "after": {
           "host": {
-            "commit": "992f9498f0d36c5960cf1fa79034cb6f47c64c95",
-            "tree": "23c51351a85887dd92301a03cad80ad435a36d13",
+            "commit": "eb7eee1d90f6cd63a0a52165a5db85f7d93a3d88",
+            "tree": "94988c3c3f5e12d2863b21612f4de40c428d0239",
             "clean": true
           },
           "sandbox": {
-            "commit": "992f9498f0d36c5960cf1fa79034cb6f47c64c95",
-            "tree": "23c51351a85887dd92301a03cad80ad435a36d13",
+            "commit": "eb7eee1d90f6cd63a0a52165a5db85f7d93a3d88",
+            "tree": "94988c3c3f5e12d2863b21612f4de40c428d0239",
             "clean": true
           }
         }
@@ -132,31 +123,31 @@
     },
     "settingsIdentity": "441f48db6167547a1c3bcf2cc12b9a9ea2f5cefba0446213c7a10c7ada627a10",
     "checked": {
-      "commit": "992f9498f0d36c5960cf1fa79034cb6f47c64c95",
-      "tree": "23c51351a85887dd92301a03cad80ad435a36d13"
+      "commit": "eb7eee1d90f6cd63a0a52165a5db85f7d93a3d88",
+      "tree": "94988c3c3f5e12d2863b21612f4de40c428d0239"
     },
     "observed": {
       "before": {
         "host": {
-          "commit": "992f9498f0d36c5960cf1fa79034cb6f47c64c95",
-          "tree": "23c51351a85887dd92301a03cad80ad435a36d13",
+          "commit": "eb7eee1d90f6cd63a0a52165a5db85f7d93a3d88",
+          "tree": "94988c3c3f5e12d2863b21612f4de40c428d0239",
           "clean": true
         },
         "sandbox": {
-          "commit": "992f9498f0d36c5960cf1fa79034cb6f47c64c95",
-          "tree": "23c51351a85887dd92301a03cad80ad435a36d13",
+          "commit": "eb7eee1d90f6cd63a0a52165a5db85f7d93a3d88",
+          "tree": "94988c3c3f5e12d2863b21612f4de40c428d0239",
           "clean": true
         }
       },
       "after": {
         "host": {
-          "commit": "992f9498f0d36c5960cf1fa79034cb6f47c64c95",
-          "tree": "23c51351a85887dd92301a03cad80ad435a36d13",
+          "commit": "eb7eee1d90f6cd63a0a52165a5db85f7d93a3d88",
+          "tree": "94988c3c3f5e12d2863b21612f4de40c428d0239",
           "clean": true
         },
         "sandbox": {
-          "commit": "992f9498f0d36c5960cf1fa79034cb6f47c64c95",
-          "tree": "23c51351a85887dd92301a03cad80ad435a36d13",
+          "commit": "eb7eee1d90f6cd63a0a52165a5db85f7d93a3d88",
+          "tree": "94988c3c3f5e12d2863b21612f4de40c428d0239",
           "clean": true
         }
       }
@@ -166,7 +157,7 @@
       "plan": "b05b7bf14535a37341e0801e175f590daf815a2ccc2ea8f6e984aefbdb760da7",
       "range": {
         "start": "7d2002b054b4cbe79a585e48d826f1a9aede1a30",
-        "end": "992f9498f0d36c5960cf1fa79034cb6f47c64c95"
+        "end": "eb7eee1d90f6cd63a0a52165a5db85f7d93a3d88"
       }
     }
   },
