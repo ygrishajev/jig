@@ -282,7 +282,7 @@ describe('runRuntimeFactory', () => {
       durationMs: 1,
     });
 
-    expect(decodedContext(launched.env)?.spanId).toBe(recording.spanIds()[0]);
+    expect(decodedContext(launched.env)).toEqual(recording.spanIdentities()[0]);
   });
 
   it('starts the sandbox with no trace context, and agents with no trace parent, when telemetry is off', async () => {

@@ -2,7 +2,7 @@ import { faker } from '@faker-js/faker';
 import { panic, Result } from 'better-result';
 import path from 'node:path';
 import { simpleGit } from 'simple-git';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   aDescription,
@@ -55,19 +55,11 @@ describe('implementGithubIssue on real git', () => {
       telemetry,
     } = await setup({ auto: true, holdShutdown: true });
     const before = await simpleGit(dir).revparse(['HEAD']);
-    let completed = false;
-    const implementing = implement().then((result) => {
-      completed = true;
-      return result;
-    });
-    await vi.waitFor(() => expect(telemetry.timeline).toContain('shutdown'), { timeout: 30_000 });
-    const completedBeforeShutdownFinished = completed;
-    telemetry.finishShutdown();
-    const outcome = unwrap(await implementing);
+    const { outcome: implemented, completedBeforeShutdownFinished } =
+      await telemetry.commandAcrossShutdown(implement);
+    const outcome = unwrap(implemented);
     expect(completedBeforeShutdownFinished).toBe(false);
-    expect(telemetry.timeline.indexOf('shutdown')).toBe(
-      telemetry.timeline.lastIndexOf('record') + 1,
-    );
+    expect(telemetry.recordsPrecedeShutdown()).toBe(true);
     const recordOf = (event: string) =>
       telemetry.records.findIndex((record) => record.attributes?.event === event);
     const finished = recordOf('runFinished');

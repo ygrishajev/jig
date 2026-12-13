@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import { panic, Result } from 'better-result';
+import { Panic, panic, Result } from 'better-result';
 import { mkdir, readFile, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { Logger } from 'pino';
@@ -30,7 +30,11 @@ import {
 } from '../../tests/support/fakes.js';
 import { openRunWorktree, sandboxCloneOf } from '../../tests/support/open-run-worktree.js';
 import { recordingTelemetry } from '../../tests/support/recording-telemetry.js';
-import { realStatusCapabilities } from '../../tests/support/repository-sources.js';
+import {
+  operationContextIn,
+  realRepositorySources,
+  realStatusCapabilities,
+} from '../../tests/support/repository-sources.js';
 import { createTempRepo } from '../../tests/support/temp-repo.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { configDestination, configFileSource } from '../adapters/filesystem/config-source.js';
@@ -46,6 +50,7 @@ import { designReviewStage } from '../domain/design-review.js';
 import { designReviewReport } from '../domain/design-review-report.js';
 import { type RunId, runIdSchema } from '../domain/run-id.js';
 import { runBranchFor } from '../domain/run-state.js';
+import { rootCause } from '../failures/messages.js';
 import {
   SandboxPreparationInvalid,
   SandboxUnavailable,
@@ -55,7 +60,7 @@ import { LocalStateUnwritable } from '../ports/local-state.js';
 import { RunInProgress } from '../ports/run-state-failures.js';
 import { type SandboxImages } from '../ports/sandbox-images.js';
 import { runJig } from './run-jig.js';
-import type { RuntimeRequest } from './run-operation.js';
+import { type RunRequest, type RuntimeRequest, startOrResumeRun } from './run-operation.js';
 import { readRunStatus } from './run-status.js';
 import type { SandboxOpenFailure } from './sandbox-runtime.js';
 
@@ -201,24 +206,25 @@ describe('runJig', () => {
     expect(await readDocument(repo.dir, id, 'design.md')).toBe(state.docs?.design);
   });
 
-  it('blocks on findings left after the revision, naming them in the result, the report, the status and the exported record, with telemetry left running', async () => {
+  it('blocks on findings left after the revision, naming them in the result, the report, the status and the exported record, exported before the command shuts telemetry down', async () => {
     const recording = recordingTelemetry();
-    const { capabilities, aRequest, agentFor, repo } = await setup({
+    const { command, aRequest, agentFor, repo } = await setup({
       telemetry: recording.telemetry,
     });
     const id = runId();
     const outstanding = aDesignFinding({ resolution: 'operatorDecision' });
     scriptRevisedDesign(agentFor(id), designFindings(outstanding));
 
-    const report = (
-      await runJig(await capabilities(), { start: { text: aRequest() }, runId: id })
-    ).unwrap();
+    const { outcome, completedBeforeShutdownFinished } = await recording.commandAcrossShutdown(() =>
+      command({ start: { text: aRequest() }, runId: id }),
+    );
 
+    const report = unwrap(outcome);
     const blocked = recording.records.find((record) => record.attributes?.event === 'runBlocked');
     expect(blocked?.spanId).toBe(recording.spanNamed('jig.run'));
     expect(blocked?.message).toContain(outstanding.id);
-    expect(recording.timeline).not.toContain('shutdown');
-
+    expect(recording.recordsPrecedeShutdown()).toBe(true);
+    expect(completedBeforeShutdownFinished).toBe(false);
     expect(report).toMatchObject({ status: 'blocked', state: { phase: 'resolvingDesign' } });
     expect((await readResult(repo.dir, id)).blockedReason).toContain(outstanding.id);
     const exported = await readDocument(repo.dir, id, 'design-review.md');
@@ -227,6 +233,25 @@ describe('runJig', () => {
     const status = unwrap(await readRunStatus(realStatusCapabilities(repo.dir), { runId: id }));
     expect(status.state.blockedReason).toContain(outstanding.id);
     expect(status.documents.map((document) => document.name)).toContain('design-review.md');
+  });
+
+  it('fails a run whose agent crashes, exporting the failure before the command shuts telemetry down and passes the panic on', async () => {
+    const recording = recordingTelemetry();
+    const { command, aRequest, agentFor } = await setup({ telemetry: recording.telemetry });
+    const id = runId();
+    const bug = new Error(faker.lorem.sentence());
+    agentFor(id).script('planner', { crash: bug });
+
+    const { outcome, completedBeforeShutdownFinished } = await recording.commandAcrossShutdown(() =>
+      command({ start: { text: aRequest() }, runId: id }).catch((thrown: unknown) => thrown),
+    );
+
+    expect(outcome).toBeInstanceOf(Panic);
+    expect(rootCause(outcome)).toBe(bug);
+    const failed = recording.records.find((record) => record.attributes?.event === 'runFailed');
+    expect(failed?.spanId).toBe(recording.spanNamed('jig.run'));
+    expect(recording.recordsPrecedeShutdown()).toBe(true);
+    expect(completedBeforeShutdownFinished).toBe(false);
   });
 
   it('keeps the review done so far when the re-review reply is invalid, without reading as approved', async () => {
@@ -357,9 +382,20 @@ describe('runJig', () => {
       presetSource: new InMemoryPresetSource(),
     };
     const capabilities = async () => (await openRuntime(request)).run;
+    const command = (run: RunRequest) =>
+      startOrResumeRun(
+        {
+          ...realRepositorySources(),
+          context: () => operationContextIn(repo.dir),
+          askForPreset: async () => undefined,
+          openRuntime: () => openRuntime(request),
+        },
+        { run, logFormat: request.logFormat },
+      );
     const aRequest = () => `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}`;
     return {
       capabilities,
+      command,
       repo,
       aRequest,
       agentFor,
