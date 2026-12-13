@@ -39,7 +39,7 @@ on a machine without the local report files.
 
 Each agent call, a correction after unusable output and each retried attempt included, is
 one record in the run's saved state. A record names the call's role, the agent and model
-alias the config chose for it, when it started, how long it took, whether it replied, went
+alias the config chose for it, when it started, how long it took, whether it completed, went
 idle past `agentIdleTimeoutSeconds` or failed otherwise, and the usage the agent reported;
 it holds no prompt or reply. The record schema is `agentCallSchema` in
 [`src/domain/agent-call.ts`](../src/domain/agent-call.ts).

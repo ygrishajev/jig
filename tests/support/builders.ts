@@ -437,7 +437,7 @@ export function anAgentCall({
   agent = faker.helpers.arrayElement(AGENT_NAMES),
   startedAt = faker.date.recent().toISOString(),
   durationMs = faker.number.int({ min: 1, max: 600_000 }),
-  ending = 'replied',
+  ending = 'completed',
   ...optional
 }: Partial<AgentCall> = {}): AgentCall {
   const model = 'model' in optional ? optional.model : faker.word.noun();
