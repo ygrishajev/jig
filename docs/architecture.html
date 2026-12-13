@@ -609,7 +609,7 @@ svg text{font-family:var(--sans)}
     ["Run the core pipeline", "runJig: merge disabled, git-remote required, code publication deferred; saves push state only, recording a code checkpoint.", "module"],
     ["Inspect and publish code", "RunBranches (src/ports/run-branches.ts, implemented by src/adapters/git/run-branches.ts) inspects the exact checkpoint against the default-branch merge base, refuses the paths src/domain/protected-paths.ts marks unpublishable, and pushes only that object ID as a fast-forward under a lease.", "infra"],
     ["Publish or reuse", "Under withPublicationOwnership (src/app/publication-ownership.ts), which claims the run's lease, renews it before each effect and releases it however publication ends: PR, refusal or status comment with content from src/app/publication-content.ts and src/app/findings-comment.ts; markers recover comments; GithubPort (src/ports/github.ts) hides the Octokit adapter in src/adapters/github.", "ext"],
-    ["Record receipts", "GitOrchestrationStore (src/adapters/git/orchestration-ref.ts) implements the ReceiptStore and PublicationOwnership ports with RemoteRef leases at refs/jig/_orchestration, keyed by run id; src/domain/orchestration.ts discards version 1 state, which the next update replaces leased on the revision it read; records refusals before commenting, and PR, status and refusal receipts.", "infra"]
+    ["Record receipts", "GitOrchestrationStore (src/adapters/git/orchestration-ref.ts) implements the ReceiptStore and PublicationOwnership ports with RemoteRef leases at refs/jig/_orchestration, keyed by run id; src/domain/orchestration.ts discards version 1 state, which the next update replaces with version 2 even when it records nothing new, leased on the revision it read; records refusals before commenting, and PR, status and refusal receipts.", "infra"]
   ], { h: 60, gap: 12 });
 
   /* ---------- level 1: the layered map ---------- */
@@ -632,7 +632,7 @@ svg text{font-family:var(--sans)}
     leaf("x-docker", "Docker", "ext", 593, 650, 170, 109, ["images, buildx cache, npm"]),
     leaf("x-llm", "Agent APIs", "ext", 775, 650, 170, 109, ["Anthropic, OpenRouter, OpenAI — called from the sandbox"]),
     leaf("x-otel", "OTel collector", "ext", 957, 650, 170, 109, ["optional, OTLP"]),
-    cont("i-github", "jig github implement", "iface", 1170, 186, 236, ["jig github implement --issue", "Registered by composition", "Snapshots and publication receipts"], githubIntegration),
+    cont("i-github", "jig github implement", "iface", 1170, 186, 236, ["jig github implement --issue", "Registered by composition", "Current issue, run-scoped receipts"], githubIntegration),
     cont("c-run", "How a run moves", "concept", 1170, 418, 190, ["A concept, not a module."], conceptCanvas)
   ], [
     { from: "i-github", to: "d-engine", route: [[1288, 338], [1288, 374], [178, 374], [178, 418]], label: "runJig, merge disabled", at: [1120, 368, "middle"] },

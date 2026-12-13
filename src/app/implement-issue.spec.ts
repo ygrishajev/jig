@@ -3,6 +3,7 @@ import { panic, Result } from 'better-result';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import { scriptWholeRun } from '../../tests/support/agent-scripts.js';
 import {
   aJigConfig,
   aMetricsSummary,
@@ -19,13 +20,16 @@ import {
   FakeRunBranches,
   InMemoryPublicationReceipts,
 } from '../../tests/support/fake-publication.js';
+import { FakeWorkspace } from '../../tests/support/fake-workspace.js';
 import {
+  FakeAgentSession,
   InMemoryConfigSource,
   InMemoryPresetSource,
   InMemoryRunStore,
   RecordingEventSink,
   SteppingClock,
 } from '../../tests/support/fakes.js';
+import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import {
@@ -65,7 +69,7 @@ import {
   type RuntimeRequest,
 } from './api.js';
 import { BaseBranchMismatch, RunRequestInvalid } from './errors.js';
-import { requestText } from './issue-request.js';
+import { requestText, resumeCommand } from './issue-request.js';
 
 describe('implementGithubIssue', () => {
   it('refuses a missing token before asking for the origin or building the run', async () => {
@@ -266,19 +270,68 @@ describe('implementGithubIssue', () => {
     expect(receipts.state.owners).toEqual({});
   });
 
+  it("publishes a fresh run as its own PR without touching an earlier run's PR, comments or records", async () => {
+    const agent = new FakeAgentSession(await tempDirectory());
+    scriptWholeRun(agent);
+    const { implement, github, id, issue, receipts, revision, runBranches, store } = setup({
+      agent,
+    });
+    const earlier = unwrap(await implement());
+    const commented = { runId: id, outcome: 'stuck' as const, revision: faker.git.commitSha() };
+    receipts.state = withComment(receipts.state, commented, faker.internet.url());
+    const earlierRecords = structuredClone(receipts.state);
+    const earlierPullRequest = structuredClone(github.pullRequests.get(runBranchFor(id)));
+    const lookups = vi.spyOn(github, 'findOpenPullRequestByHead');
+    const commentsBefore = github.commentsMade;
+
+    const fresh = unwrap(await implement({ runId: undefined }));
+
+    const freshRun = store.saved.at(-1)?.runId;
+    if (!freshRun || freshRun === id) panic('The invocation resumed the earlier run');
+    expect(fresh).toEqual({
+      kind: 'pullRequest',
+      url: github.pullRequests.get(runBranchFor(freshRun))?.url,
+      reused: false,
+    });
+    expect(fresh.url).not.toBe(earlier.url);
+    expect(runBranches.published.get(freshRun)).toBe(unwrap(await runBranches.head(freshRun)));
+    expect(runBranches.published.get(id)).toBe(revision);
+    expect(github.pullRequests.get(runBranchFor(id))).toEqual(earlierPullRequest);
+    expect(lookups.mock.calls.map(([, head]) => head)).not.toContain(runBranchFor(id));
+    expect(github.commentsMade).toBe(commentsBefore);
+    expect(github.pullRequests.get(runBranchFor(freshRun))?.body).toContain(
+      `Closes #${issue.number}`,
+    );
+    const { [freshRun]: _freshReceipt, ...receiptsBesideFresh } = receipts.state.receipts;
+    expect({ ...receipts.state, receipts: receiptsBesideFresh, owners: {} }).toEqual({
+      ...earlierRecords,
+      owners: {},
+    });
+  });
+
   it.each([
     ['its issue was edited since', ({ issue }: Context) => anIssue({ number: issue.number })],
     ['it was started from another issue', () => anIssue()],
   ])('refuses a named run when %s without publishing anything', async (_, nowReading) => {
     const context = setup();
-    const { implement, github, receipts, runBranches } = context;
+    const { implement, github, id, receipts, runBranches, store } = context;
     const issue = nowReading(context);
     github.issues.set(issue.number, issue);
+    const pr = { number: faker.number.int({ min: 1 }), url: faker.internet.url() };
+    const commented = { runId: id, outcome: 'blocked' as const, revision: faker.git.commitSha() };
+    receipts.state = withComment(
+      withPullRequest(receipts.state, id, pr),
+      commented,
+      faker.internet.url(),
+    );
+    const recordsBefore = structuredClone(receipts.state);
+    const savedBefore = structuredClone(store.saved);
 
     const result = await implement({ issueNumber: issue.number });
 
     expect(result.isErr() && result.error).toBeInstanceOf(RunRequestInvalid);
-    expect(receipts.state).toEqual(emptyOrchestration());
+    expect(receipts.state).toEqual(recordsBefore);
+    expect(store.saved).toEqual(savedBefore);
     expect(runBranches.inspected).toEqual([]);
     expect(runBranches.published.size).toBe(0);
     expect(github.prsOpened).toBe(0);
@@ -476,15 +529,22 @@ describe('implementGithubIssue', () => {
   });
 
   describe('a run that ended without publishable work', () => {
-    it.each(['blocked', 'stuck'] as const)(
+    it.each([
+      ['blocked', true],
+      ['stuck', false],
+    ] as const)(
       'is commented on once when %s, skipping the same revision on a rerun',
-      async (status) => {
-        const { implement, github, receipts } = setup({ run: unfinished(status) });
+      async (status, blocked) => {
+        const { implement, github, receipts, issue, id, agentFailure } = setup({
+          run: unfinished(status),
+        });
 
         const outcome = unwrap(await implement());
 
         expect(outcome).toMatchObject({ kind: 'commented', outcome: status });
-        expect(github.comments[0].body).toContain(status);
+        expect(github.comments[0].body).toContain(`Run ${id}: ${status}.`);
+        expect(github.comments[0].body.includes(agentFailure)).toBe(blocked);
+        expect(github.comments[0].body.includes(resumeCommand(issue.number, id))).toBe(blocked);
         expect(Object.values(receipts.state.comments)).toEqual([github.comments[0].url]);
         expect(unwrap(await implement())).toEqual(outcome);
         expect(github.prsOpened).toBe(0);
@@ -501,13 +561,15 @@ describe('implementGithubIssue', () => {
       expect(github.commentsMade).toBe(1);
     });
 
-    it('is commented on when it paused after planning', async () => {
-      const { implement, github } = setup({
+    it('is commented on with the command that resumes it when it paused after planning', async () => {
+      const { implement, github, issue, id } = setup({
         run: { phase: 'gate', codeRevision: undefined },
         settings: { designGate: 'checkpoint' },
       });
 
       expect(unwrap(await implement())).toMatchObject({ kind: 'commented', outcome: 'halted' });
+      expect(github.comments[0].body).toContain(`Run ${id}: halted.`);
+      expect(github.comments[0].body).toContain(resumeCommand(issue.number, id));
       expect(github.prsOpened).toBe(0);
       expect(github.commentsMade).toBe(1);
     });
@@ -828,6 +890,7 @@ describe('implementGithubIssue', () => {
     config,
     presetSource = new InMemoryPresetSource(),
     pick,
+    agent,
   }: {
     /** How the saved run stands, finished with code unless told; `null` for an issue never run. */
     run?: Parameters<typeof aRunState>[0] | null;
@@ -838,6 +901,8 @@ describe('implementGithubIssue', () => {
     config?: object;
     presetSource?: InMemoryPresetSource;
     pick?: PresetPick;
+    /** Plays the agents of a run the engine executes, against a fake workspace; agents fail otherwise. */
+    agent?: FakeAgentSession;
   } = {}) {
     const cwd = faker.system.directoryPath();
     const github = new FakeGithub();
@@ -875,17 +940,25 @@ describe('implementGithubIssue', () => {
       if (saved.codeRevision) runBranches.heads.set(savedId, saved.codeRevision);
     };
     if (run) saveRun(id, run, revision);
+    const executedHere = (session: FakeAgentSession) => {
+      const workspace = new FakeWorkspace(session);
+      runBranches.holdWorkOf(workspace);
+      return workspace;
+    };
     const receipts = new InMemoryPublicationReceipts();
     const log = mock<RunLog>();
-    const agentFailure = Result.err(new AgentRunFailed({ message: faker.lorem.sentence() }));
+    const agentFailureMessage = faker.lorem.sentence();
+    const agentFailure = Result.err(new AgentRunFailed({ message: agentFailureMessage }));
     const engineDependencies = {
-      ports: {
-        agent: mock<AgentSession>({
-          run: vi.fn().mockResolvedValue(agentFailure),
-          runForOutput: vi.fn().mockResolvedValue(agentFailure),
-        }),
-        workspace: mock<Workspace>(),
-      },
+      ports: agent
+        ? { agent, workspace: executedHere(agent) }
+        : {
+            agent: mock<AgentSession>({
+              run: vi.fn().mockResolvedValue(agentFailure),
+              runForOutput: vi.fn().mockResolvedValue(agentFailure),
+            }),
+            workspace: mock<Workspace>(),
+          },
       store,
       calls: new InMemoryPendingAgentCalls(),
       events: new RecordingEventSink(),
@@ -974,6 +1047,7 @@ describe('implementGithubIssue', () => {
       receipts,
       runBranches,
       saveRun,
+      agentFailure: agentFailureMessage,
       storesNamed: () => storesNamed,
       disposed: () => disposed,
       loggedEvents: () => log.info.mock.calls.map(([details]) => details),
