@@ -40,7 +40,7 @@ import {
 } from './api.js';
 
 describe('implementGithubIssue on real git', () => {
-  it('publishes a completed run once, from any clone, without merging it or showing the sandbox a GitHub token', async () => {
+  it('publishes a finished run once, from any clone, without merging it or showing the sandbox a GitHub token', async () => {
     const {
       implement,
       implementFromFreshClone,
@@ -79,7 +79,7 @@ describe('implementGithubIssue on real git', () => {
       reused: true,
     });
     expect(agent.calls).toHaveLength(calls);
-    expect(unwrap(await new GitRemoteRunStore(dir).load(id))?.phase).toBe('completed');
+    expect(unwrap(await new GitRemoteRunStore(dir).load(id))?.phase).toBe('done');
     expect(sessionCredentials).toHaveLength(1);
     for (const credentials of sessionCredentials) {
       expect(credentials).not.toHaveProperty('GITHUB_TOKEN');
@@ -87,7 +87,7 @@ describe('implementGithubIssue on real git', () => {
     }
   });
 
-  it('refuses a completed run that changes a workflow without publishing its code', async () => {
+  it('refuses a finished run that changes a workflow without publishing its code', async () => {
     const { implement, github, dir, id, store, key, workflow } = await setup({ workflow: true });
 
     const outcome = unwrap(await implement());

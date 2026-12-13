@@ -7,7 +7,7 @@ import { designReviewProgressAt, designReviewProgressSchema } from './design-rev
 import { failedFinalVerificationSchema } from './diagnostics.js';
 import { finalCheckFailed } from './final-check.js';
 import { type RunId, runIdSchema } from './run-id.js';
-import { sliceStopReason } from './settings.js';
+import { type RunSettings, sliceStopReason } from './settings.js';
 import { type Slice, sliceSchema, slicesInOrder } from './slice.js';
 
 /** Which run a sandbox or scope belongs to, and the branch its work started from. */
@@ -84,7 +84,7 @@ const runFields = z.object({
   revision: z.number().int().nonnegative(),
   baseBranch: z.string().min(1),
   request: z.string(),
-  /** Whether the run merges its branch when it finishes. */
+  /** Whether the run merges its branch when it finishes under automatic merging. */
   merge: z.boolean(),
   /**
    * `deferred` keeps the run's code off the remote: saves publish state only, recording the
@@ -131,8 +131,6 @@ export const runPhaseSchema = z.enum([
   'finalCheck',
   'describing',
   'merging',
-  'awaitingMerge',
-  'completed',
   'done',
   'stuck',
 ]);
@@ -181,7 +179,7 @@ export const runStateSchema = z.discriminatedUnion('phase', [
     ]),
   }),
   withDescription.extend({
-    phase: runPhaseSchema.extract(['merging', 'awaitingMerge', 'completed', 'done', 'stuck']),
+    phase: runPhaseSchema.extract(['merging', 'done', 'stuck']),
   }),
 ]);
 
@@ -197,9 +195,12 @@ export function currentSlice(state: RunState): Slice | undefined {
   return slicesInOrder(state.slices).find((slice) => slice.status !== 'approved');
 }
 
-/** Whether the run merges its branch once it is described. */
-export function runMerges(state: RunState): boolean {
-  return state.merge;
+/**
+ * Whether the run merges its branch once it is described: only a run started with merging, under
+ * automatic merging. Any other run finishes with its branch left for the operator.
+ */
+export function runMerges(state: RunState, settings: RunSettings): boolean {
+  return state.merge && settings.mergeMode === 'auto';
 }
 
 /** Whether saves keep the run's code off the remote, leaving its publication to the caller. */

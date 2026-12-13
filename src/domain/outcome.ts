@@ -47,7 +47,7 @@ export type Outcome = OfKnownType<
   | { type: 'completionInvalidated' }
   | { type: 'described'; body: string }
   | { type: 'merged' }
-  | { type: 'awaitingManualMerge' }
+  | { type: 'mergeSkipped' }
 >;
 
 export const outcomeTypeSchema = z.enum([
@@ -73,7 +73,7 @@ export const outcomeTypeSchema = z.enum([
   'completionInvalidated',
   'described',
   'merged',
-  'awaitingManualMerge',
+  'mergeSkipped',
 ]) satisfies z.ZodType<Outcome['type']>;
 
 /** Every outcome's type must be one `outcomeTypeSchema` knows, so the two cannot drift apart. */

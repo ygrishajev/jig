@@ -11,6 +11,7 @@ import {
   aRunState,
   aSlice,
   runId,
+  runSettings,
 } from '../../tests/support/builders.js';
 import type { DesignReviewProgress } from './design-review.js';
 import {
@@ -35,8 +36,6 @@ const PHASES_PAST_DESIGN_REVIEW = [
   'finalCheck',
   'describing',
   'merging',
-  'awaitingMerge',
-  'completed',
   'done',
   'stuck',
 ] as const satisfies readonly RunPhase[];
@@ -58,12 +57,20 @@ describe('runStateSchema', () => {
     ['stuck', 'designReview'],
     ['describing', 'docs'],
     ['done', 'prDescription'],
-    ['completed', 'prDescription'],
   ] as const)('refuses a run saved in %s without its %s', (phase, missing) => {
     const { [missing]: _dropped, ...saved } = aRunState({ phase });
 
     expect(runStateSchema.safeParse(saved).success).toBe(false);
   });
+
+  it.each(['awaitingMerge', 'completed'])(
+    'refuses a run saved in the retired phase %s',
+    (phase) => {
+      const saved = { ...aRunState({ phase: 'done' }), phase };
+
+      expect(runStateSchema.safeParse(saved).success).toBe(false);
+    },
+  );
 
   it.each(PHASES_PAST_DESIGN_REVIEW)(
     'loads a run saved in %s with its approved design review',
@@ -119,31 +126,37 @@ describe('runStateSchema', () => {
     expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([['designReview']]);
   });
 
-  it('starts a run that merges unless told otherwise', () => {
+  it('starts a run that merges under automatic merging unless told otherwise', () => {
     const started = startRun(aStart());
 
-    expect(runMerges(started)).toBe(true);
+    expect(runMerges(started, runSettings({ mergeMode: 'auto' }))).toBe(true);
   });
 
   it('keeps the choice not to merge from the start', () => {
     const started = startRun({ ...aStart(), merge: false });
 
-    expect(runMerges(started)).toBe(false);
+    expect(runMerges(started, runSettings({ mergeMode: 'auto' }))).toBe(false);
   });
 
-  it('panics entering completed without a pull request description', () => {
+  it('leaves the branch of a run that would merge to the operator under manual merging', () => {
+    const started = startRun(aStart());
+
+    expect(runMerges(started, runSettings({ mergeMode: 'manual' }))).toBe(false);
+  });
+
+  it('panics entering done without a pull request description', () => {
     const { prDescription: _missing, ...undescribed } = aRunState({ phase: 'describing' });
 
-    expect(() => enterPhase(undescribed, 'completed')).toThrow(Panic);
+    expect(() => enterPhase(undescribed, 'done')).toThrow(Panic);
   });
 
-  it('enters completed from a described run, keeping its description', () => {
+  it('enters done from a described run, keeping its description', () => {
     const prDescription = faker.lorem.paragraphs();
     const described = { ...aRunState({ phase: 'describing' }), prDescription };
 
-    const completed = enterPhase(described, 'completed');
+    const done = enterPhase(described, 'done');
 
-    expect(completed).toMatchObject({ phase: 'completed', prDescription });
+    expect(done).toMatchObject({ phase: 'done', prDescription });
   });
 
   it('loads a run saved in describing with what the earlier phases produced', () => {

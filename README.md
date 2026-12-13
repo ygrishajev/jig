@@ -2,7 +2,7 @@
 
 jig turns a markdown request into a plan, reviewed commits, and a pull request description.
 It runs Claude Code, OpenCode, or Codex inside a Docker sandbox, stacks the work on one
-branch, and waits for you to merge. Automatic merging is optional.
+branch, and leaves it for you to merge. Automatic merging is optional.
 
 ![A Markdown request becomes a reviewed plan, verified and reviewed slices, and a final check inside a Docker sandbox, producing one run branch and a pull request description for you to review and merge.](docs/assets/workflow.svg)
 
@@ -75,11 +75,10 @@ At a design checkpoint, read the generated documents and continue with
 
 ### 4. Review and merge
 
-By default, jig waits for you to merge `jig/run/first-run`. Read
+By default, the run finishes and leaves `jig/run/first-run` for you to merge. Read
 `.jig/first-run/state/PR_DESCRIPTION.md`, inspect the branch, and merge through your
 normal workflow. jig generates the description but does not open a pull request; see
 [what the description contains](docs/operations.md#pull-request-description).
-After merging, run `jig run --id first-run` to record completion.
 
 If a run stops early, use [outcomes and recovery](docs/commands.md#outcomes-and-recovery)
 to choose the next action.

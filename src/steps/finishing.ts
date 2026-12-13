@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { reusedCompletion } from '../domain/completion-reuse.js';
 import type { Outcome } from '../domain/outcome.js';
-import type { RunStateIn } from '../domain/run-state.js';
+import { runMerges, type RunStateIn } from '../domain/run-state.js';
 import { slicesInOrder } from '../domain/slice.js';
 import type { RunStep, StepPorts } from '../flow/define-flow.js';
 import { pullRequestPrompt } from '../prompts/pull-request.js';
@@ -73,8 +73,9 @@ async function fillTemplate(
 const descriptionSchema = z.object({ body: z.string().min(1) });
 
 /**
- * A branch the operator already merged is done. Otherwise a run finishing on reused evidence
- * checks it still holds before it merges or waits for a person to, resumed waits included.
+ * Git decides whether the branch is already merged, and a run that no longer merges leaves its
+ * branch to the operator. Otherwise a run finishing on reused evidence checks it still holds
+ * before it merges.
  */
 export const mergeRunBranch: RunStep = (context) =>
   Result.gen(async function* () {
@@ -82,10 +83,10 @@ export const mergeRunBranch: RunStep = (context) =>
     if (yield* Result.await(ports.workspace.isRunBranchMerged())) {
       return Result.ok<Outcome>({ type: 'merged' });
     }
+    if (!runMerges(state, settings)) return Result.ok<Outcome>({ type: 'mergeSkipped' });
     if (yield* Result.await(completionInvalidated(context))) {
       return Result.ok<Outcome>({ type: 'completionInvalidated' });
     }
-    if (settings.mergeMode === 'manual') return Result.ok<Outcome>({ type: 'awaitingManualMerge' });
     const approved = slicesInOrder(state.slices).at(-1)?.commit;
     yield* Result.await(ports.workspace.mergeRunBranch({ approved }));
     return Result.ok<Outcome>({ type: 'merged' });

@@ -17,7 +17,6 @@ function statusCommentReason(report: RunReport): string {
       return 'Paused at the design checkpoint.';
     case 'stuck':
       return stuckReason(report.state);
-    case 'completed':
     case 'done':
       return 'No changes were committed.';
   }

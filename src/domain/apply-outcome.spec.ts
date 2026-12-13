@@ -23,7 +23,7 @@ import { applyOutcome } from './apply-outcome.js';
 import type { Outcome } from './outcome.js';
 
 describe('applyOutcome', () => {
-  it.each(['continue', 'pause', 'merged', 'awaitingManualMerge'] as const)(
+  it.each(['continue', 'pause', 'merged', 'mergeSkipped'] as const)(
     'preserves state for the %s control outcome',
     (type) => {
       const state = aRunState();
@@ -353,7 +353,7 @@ describe('applyOutcome', () => {
     expect(applyOutcome(state, { type: 'completionDeclined' })).toBe(state);
   });
 
-  it.each(['describing', 'merging', 'awaitingMerge'] as const)(
+  it.each(['describing', 'merging'] as const)(
     'withdraws the authorization and the description derived from it when %s finds the evidence broken',
     (phase) => {
       const state = aRunState({

@@ -8,15 +8,15 @@ Local artifacts live in `.jig/<id>/state/`. jig writes `result.json` and the ava
 documents each time `jig run` reports an outcome. `jig status <id>` lists the documents
 available on the current machine.
 
-| File                | Contents                                                                                                                                                    |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `result.json`       | Outcome fields: `status` (`done`, `completed`, `halted`, `blocked`, `stuck`), `complete` (true for `done` and `completed`), `blockedReason`, and `metrics`. |
-| `design.md`         | Current design, including any revisions requested during design review.                                                                                     |
-| `plan.md`           | Current implementation plan.                                                                                                                                |
-| `design-review.md`  | Review findings, evidence, uncertainty, planner responses, and unresolved decisions.                                                                        |
-| `PR_DESCRIPTION.md` | Generated pull request description with a metrics summary; see [pull request description](#pull-request-description).                                       |
-| `run.log`           | Run log.                                                                                                                                                    |
-| `metrics.jsonl`     | One record per step or agent call, including planning and design review.                                                                                    |
+| File                | Contents                                                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `result.json`       | Outcome fields: `status` (`done`, `halted`, `blocked`, `stuck`), `complete` (true for `done`), `blockedReason`, and `metrics`. |
+| `design.md`         | Current design, including any revisions requested during design review.                                                        |
+| `plan.md`           | Current implementation plan.                                                                                                   |
+| `design-review.md`  | Review findings, evidence, uncertainty, planner responses, and unresolved decisions.                                           |
+| `PR_DESCRIPTION.md` | Generated pull request description with a metrics summary; see [pull request description](#pull-request-description).          |
+| `run.log`           | Run log.                                                                                                                       |
+| `metrics.jsonl`     | One record per step or agent call, including planning and design review.                                                       |
 
 `design-review.md` preserves the documents as first reviewed and indicates how far
 the review progressed. A pending review is never reported as approved. Unresolved
@@ -52,9 +52,9 @@ from the recorded run state alone, which the narrative cannot replace:
 `jig run` exits 0 for every reported run outcome, including `blocked` and `stuck`.
 Command errors exit nonzero. Automation must inspect `result.json` as well as the
 exit code; see [outcomes and recovery](commands.md#outcomes-and-recovery) for the
-meaning of each status. A manual-merge run normally stops with `halted`.
-`done` and `completed` both write `complete: true`; check `status` when you must know
-whether the branch was merged (`completed` means it was left unmerged).
+meaning of each status. A run that finishes its work writes `status: "done"` and
+`complete: true`, whether jig merged its branch or left it for you; ask Git whether
+`jig/run/<id>` is in the base branch when you must know.
 
 Pass an explicit run id and preset name in CI, for example:
 

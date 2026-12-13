@@ -379,7 +379,7 @@ svg text{font-family:var(--sans)}
     ["Pick the next phase", "the node's transition for the outcome; guards take the first that holds.", "domain"],
     ["Save", "RunStore.save after every transition — the checkpoint.", "infra"],
     ["Publish events", "stepStarted, stepFinished, phaseChanged and the rest, to the observers.", "infra"],
-    ["Stop", "at a final (done, completed, stuck) or a halt (paused, awaitingMerge).", "step"]
+    ["Stop", "at a final (done, stuck) or the halt (paused).", "step"]
   ], { h: 60, gap: 14 });
   var cFFail = flowCv("ef", "Failure policy", "Steps return typed errors as values. Each class lives with its owner — domain business failures, port capability failures, config, app and CLI failures — and one a step or a sandbox start can fail with carries its kind; isTransient (src/domain/errors.ts) reads it, the engine retries under the step policy that src/flow/retry-policy.ts assembles from the run settings, and decides what happens next.", [
     ["A step returns a StepFailure", "an agent session, workspace or business failure (src/flow/define-flow.ts); its kind decides: retry, block or fatal.", "fail"],
@@ -401,10 +401,10 @@ svg text{font-family:var(--sans)}
   ], { h: 70, gap: 20 });
   var cFHalt = flowCv("eh", "Halts and recovery", "Run outcomes are saved; reported outcomes exit 0, command errors exit nonzero.", [
     ["Design checkpoint", "gate → paused; inspect the documents, then resume at slices.", "domain"],
-    ["Manual merge", "merging → awaitingMerge; resume checks whether the branch was merged.", "domain"],
+    ["Blocked merge", "Resume runs the merge step again: a branch Git shows merged, or a run that no longer merges, ends done.", "domain"],
     ["Blocked", "Save the reason and phase; fix its cause before resuming. Design revision limits do not reset.", "fail"],
     ["Crash", "Resume from saved state and imported commits in a fresh container.", "infra"],
-    ["done, completed or stuck", "Terminal outcomes (completed: --no-merge, branch left unmerged): resuming does no further work. Inspect result.json in CI.", "step"]
+    ["done or stuck", "Terminal outcomes (done: merged, or branch left for the operator): resuming does no further work. Inspect result.json in CI.", "step"]
   ], { h: 70, gap: 20 });
 
   var cFPlanning = flowCv("sp", "Planning and design review", "src/steps/planning.ts and src/steps/design-review.ts.", [
@@ -444,11 +444,11 @@ svg text{font-family:var(--sans)}
     ["Check again", "A second failure ends stuck after description. A stuck slice bypasses the final check.", "fail"],
     ["describePullRequest", "Re-check reused evidence (broken → finalCheck), then fill the PR template; append recorded verification, final check and deviations, and the plan with each step marked done or not done.", "step"],
     ["Description fallback", "If the describer fails, build the description from saved run state.", "fail"],
-    ["Finish", "Write PR_DESCRIPTION.md; only a successful run continues to merging. No PR is opened.", "domain"]
+    ["Finish", "Write PR_DESCRIPTION.md; only a successful run that merges continues to merging, any other successful run ends done. No PR is opened.", "domain"]
   ], { h: 70, gap: 20 });
   var cFMerge = flowCv("sm", "Merge", "mergeRunBranch in src/steps/finishing.ts; GitWorkspace guards the automatic merge.", [
     ["Already merged?", "Detect plain, squash, and rebase merges, including on the remote base branch.", "step"],
-    ["Manual mode (default)", "Re-check reused evidence, then halt at awaitingMerge. After the operator merges, resume to record completion.", "domain"],
+    ["Still merging?", "runMerges: the saved merge flag and automatic mode; otherwise mergeSkipped → done, branch left for the operator. Then re-check reused evidence.", "domain"],
     ["Automatic merge guard", "The run branch tree must match the last approved commit.", "domain"],
     ["Signing", "skip by default; repo re-signs the run branch using the operator signing setup.", "infra"],
     ["Merge on the host", "Requires a clean operator tree; hooks are disabled. repo signs the merge; skip disables signing.", "infra"],
@@ -531,8 +531,8 @@ svg text{font-family:var(--sans)}
     ["slicing → gate", "checkpoint → paused; resume continues to slices.", "step"],
     ["slices", "pending → verifying → in_review → approved; capped failures become stuck.", "domain"],
     ["checkingReuse → finalCheck", "Still-valid single-slice evidence → describing; else pass → describing, first failure → repair, second → stuck.", "domain"],
-    ["describing → merging", "Manual mode → awaitingMerge; automatic or detected merge → done.", "domain"],
-    ["describing → completed", "A run started with --no-merge skips merging and ends completed.", "domain"]
+    ["describing → merging", "A run that merges (automatic mode, merge flag saved) → merging; merged → done.", "domain"],
+    ["describing → done", "Manual mode or --no-merge: the run ends done with its branch left for the operator.", "domain"]
   ], { h: 70, gap: 20 });
   var cCKinds = flowCv("ck", "Failure kinds", "What the engine does with an error.", [
     ["retry", "transient: tried again with backoff, then block.", "step"],
@@ -567,7 +567,7 @@ svg text{font-family:var(--sans)}
     box("f-loop", "Engine loop", ["Step, reduce, transition, save, publish."], cFLoop),
     box("f-fail", "Failure policy", ["retry, block, fatal."], cFFail),
     box("f-slices", "Slice loop", ["Implement, verify, review, per slice."], cFSlices),
-    box("f-halt", "Halts and resume", ["Checkpoint, manual merge, blocked, crash."], cFHalt)
+    box("f-halt", "Halts and resume", ["Checkpoint, blocked, crash."], cFHalt)
   ]);
   var stepsModule = domainCanvas("Steps", [
     box("f-planning", "Planning", ["Plan, review design, slice, gate."], cFPlanning),
@@ -575,7 +575,7 @@ svg text{font-family:var(--sans)}
     box("f-review", "Review", ["Approve or request changes."], cFReview),
     box("f-verify", "Verify", ["verifyCommand in the sandbox."], cFVerify),
     box("f-describe", "Finish", ["Final check, repair, PR description."], cFDescribe),
-    box("f-merge", "Merge", ["Auto, or wait for a person."], cFMerge)
+    box("f-merge", "Merge", ["Auto only; manual runs skip it."], cFMerge)
   ]);
   var imageModule = domainCanvas("Sandbox image", [
     box("f-plan-build", "Decide what to build", ["Labels vs Dockerfile and versions."], cFPlanBuild),

@@ -194,7 +194,7 @@ describe('implementGithubIssue', () => {
       expect.objectContaining({
         event: 'githubIssueRunFinished',
         runId: id,
-        status: 'completed',
+        status: 'done',
       }),
     ]);
   });
@@ -263,7 +263,7 @@ describe('implementGithubIssue', () => {
     expect(github.commentsMade).toBe(0);
   });
 
-  describe('a completed run', () => {
+  describe('a finished run', () => {
     it('is published as one ready PR, reused on a rerun', async () => {
       const { implement, github, id, issue, key, receipts, runBranches, revision } = setup();
 
@@ -354,7 +354,7 @@ describe('implementGithubIssue', () => {
 
       const outcome = unwrap(await implement());
 
-      expect(outcome).toMatchObject({ kind: 'commented', outcome: 'completed' });
+      expect(outcome).toMatchObject({ kind: 'commented', outcome: 'done' });
       expect(unwrap(await implement())).toEqual(outcome);
       expect(runBranches.published.size).toBe(0);
       expect(github.prsOpened).toBe(0);
@@ -368,9 +368,9 @@ describe('implementGithubIssue', () => {
 
       const outcome = unwrap(await implement());
 
-      expect(outcome).toMatchObject({ kind: 'commented', outcome: 'completed' });
+      expect(outcome).toMatchObject({ kind: 'commented', outcome: 'done' });
       expect(github.comments[0].body).toContain(
-        commentMarker({ runId: id, outcome: 'completed', revision: 'none' }),
+        commentMarker({ runId: id, outcome: 'done', revision: 'none' }),
       );
       expect(Object.values(receipts.state.comments)).toEqual([github.comments[0].url]);
       expect(runBranches.inspected).toEqual([]);
@@ -765,7 +765,7 @@ describe('implementGithubIssue', () => {
     presetSource = new InMemoryPresetSource(),
     pick,
   }: {
-    /** How the saved run stands, completed with code unless told; `null` for an issue never run. */
+    /** How the saved run stands, finished with code unless told; `null` for an issue never run. */
     run?: Parameters<typeof aRunState>[0] | null;
     settings?: Partial<RunSettings>;
     refused?: boolean;
@@ -791,7 +791,7 @@ describe('implementGithubIssue', () => {
     if (run) {
       const saved = aRunState({
         runId: id,
-        phase: 'completed',
+        phase: 'done',
         merge: false,
         codePublication: 'deferred',
         request: requestText(issue),

@@ -231,12 +231,19 @@ describe('mergeRunBranch', () => {
     expect(workspace.merged).toBe(false);
   });
 
-  it('waits for a person to merge in manual mode, and sees the merge they did', async () => {
+  it('leaves the branch to the operator, unmerged, when the run no longer merges', async () => {
     const { merge, workspace, commit } = await setup({ mergeMode: 'manual' });
     const slices = [aSlice({ status: 'approved', commit: await commit() })];
 
-    expect(unwrap(await merge(slices))).toEqual({ type: 'awaitingManualMerge' });
+    expect(unwrap(await merge(slices))).toEqual({ type: 'mergeSkipped' });
+    expect(workspace.mergeAttempts).toBe(0);
+  });
+
+  it('sees a branch the operator already merged as merged', async () => {
+    const { merge, workspace, commit } = await setup({ mergeMode: 'manual' });
+    const slices = [aSlice({ status: 'approved', commit: await commit() })];
     workspace.mergeByHand();
+
     expect(unwrap(await merge(slices))).toEqual({ type: 'merged' });
     expect(workspace.mergeAttempts).toBe(0);
   });

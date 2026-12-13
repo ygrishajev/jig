@@ -9,7 +9,6 @@ import {
 describe('outcomeIsComplete', () => {
   const completion: Record<InvocationStatus, boolean> = {
     done: true,
-    completed: true,
     stuck: false,
     halted: false,
     blocked: false,

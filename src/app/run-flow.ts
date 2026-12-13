@@ -98,18 +98,18 @@ const someSliceStuck: Guard = ({ state }) => stuckSlice(state) !== undefined;
 
 const theFinalCheckFailed: Guard = ({ state }) => finalCheckFailed(state);
 
-const runSkipsMerge: Guard = ({ state }) => !runMerges(state);
+const runSkipsMerge: Guard = ({ state, settings }) => !runMerges(state, settings);
 
 /**
  * A whole run: plan the work, have the design reviewed — with one revision and one re-review
  * when the review finds problems, blocking on any left standing — then deliver it slice by
- * slice, check the whole request is fulfilled, describe it, merge it — or, for a run that skips
- * the merge, finish as `completed` with its branch left for review. A stuck slice bypasses the final check; a failed one sends its one
- * repair back through the slices before the run is described and, still failing, stops for a
- * person — so the feedback reaches whoever picks it up. A single-slice run whose combined review
- * still vouches for its work finishes on that review instead of a final check; should the
- * evidence stop holding before the run merges or waits for a merge, the run falls back to an
- * ordinary final check with its repair still owed.
+ * slice, check the whole request is fulfilled, describe it and finish as `done`: merged when the
+ * run merges, its branch left for the operator otherwise. A stuck slice bypasses the final
+ * check; a failed one sends its one repair back through the slices before the run is described
+ * and, still failing, stops for a person — so the feedback reaches whoever picks it up. A
+ * single-slice run whose combined review still vouches for its work finishes on that review
+ * instead of a final check; should the evidence stop holding before the run finishes or merges,
+ * the run falls back to an ordinary final check with its repair still owed.
  */
 export const runFlow = defineRunFlow({
   context: { step: buildContext, on: { contextBuilt: 'planning' } },
@@ -149,7 +149,7 @@ export const runFlow = defineRunFlow({
       described: [
         { to: 'stuck', when: someSliceStuck },
         { to: 'stuck', when: theFinalCheckFailed },
-        { to: 'completed', when: runSkipsMerge },
+        { to: 'done', when: runSkipsMerge },
         { to: 'merging' },
       ],
     },
@@ -158,12 +158,10 @@ export const runFlow = defineRunFlow({
     step: mergeRunBranch,
     on: {
       merged: 'done',
-      awaitingManualMerge: 'awaitingMerge',
+      mergeSkipped: 'done',
       completionInvalidated: 'finalCheck',
     },
   },
-  awaitingMerge: { halt: true, resumeAt: 'merging' },
-  completed: { final: 'completed' },
   done: { final: 'done' },
   stuck: { final: 'stuck' },
 });
