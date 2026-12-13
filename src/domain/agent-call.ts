@@ -16,7 +16,6 @@ export interface AgentCallTotals {
   tokensReported: number;
 }
 
-/** How an agent call ended: with a reply, cut off for going quiet too long, or failed otherwise. */
 export const agentCallEndingSchema = z.enum(['replied', 'idleTimeout', 'failed']);
 
 export type AgentCallEnding = z.infer<typeof agentCallEndingSchema>;
@@ -29,7 +28,7 @@ export const agentCallSchema = z.object({
   id: z.string().min(1),
   role: agentRoleSchema,
   agent: savedAgentNameSchema,
-  model: z.string().min(1).optional(),
+  model: z.string().optional(),
   startedAt: z.string().datetime(),
   durationMs: z.number().nonnegative(),
   ending: agentCallEndingSchema,
@@ -38,7 +37,6 @@ export const agentCallSchema = z.object({
 
 export type AgentCall = z.infer<typeof agentCallSchema>;
 
-/** `saved` with every call of `pending` it does not already hold, in the order they finished. */
 export function mergeAgentCalls(
   saved: readonly AgentCall[],
   pending: readonly AgentCall[],

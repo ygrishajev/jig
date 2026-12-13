@@ -3,8 +3,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, truncateSync } fro
 import path from 'node:path';
 import { z } from 'zod';
 
+import type { AgentCall } from '../../domain/agent-call.js';
 import { stepLocationSchema } from '../../domain/events.js';
-import type { MetricRecord } from '../../domain/metrics.js';
+import { type MetricRecord, type MetricsSummary, summarizeMetrics } from '../../domain/metrics.js';
 import { outcomeTypeSchema } from '../../domain/outcome.js';
 import { type RunId, runIdSchema } from '../../domain/run-id.js';
 import { MetricsLogCorrupt } from '../../ports/run-state-failures.js';
@@ -40,6 +41,11 @@ export class MetricsLog {
     const contents = readFileSync(this.file);
     const completeLength = contents.lastIndexOf('\n') + 1;
     if (completeLength < contents.length) truncateSync(this.file, completeLength);
+  }
+
+  /** The run's totals: its agent calls from wherever they ran, its steps from this machine's log. */
+  summary(agentCalls: readonly AgentCall[]): Result<MetricsSummary, MetricsLogCorrupt> {
+    return this.readAll().map((records) => summarizeMetrics(agentCalls, records));
   }
 
   readAll(): Result<MetricRecord[], MetricsLogCorrupt> {

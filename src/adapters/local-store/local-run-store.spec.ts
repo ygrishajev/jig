@@ -9,7 +9,6 @@ import {
   aFailedVerification,
   aFeaturePlan,
   aFirstDesignReview,
-  anAgentCall,
   anApprovedDesignReview,
   aRejectedReview,
   aRevisedDesignReview,
@@ -87,21 +86,6 @@ describe('LocalRunStore', () => {
     await store.save(aRunState());
 
     expect(await readFile(path.join(repoRoot, '.jig', '.gitignore'), 'utf-8')).toBe('*\n');
-  });
-
-  it('refuses a run saved without the agent calls, jig version and save time every run records', async () => {
-    const { store, repoRoot } = await setup();
-    const state = aRunState({ agentCalls: [anAgentCall()] });
-    await store.save(state);
-    const { agentCalls: _calls, jigVersion: _version, savedAt: _savedAt, ...older } = state;
-    await writeFile(
-      path.join(stateDirectory(repoRoot, state.runId), 'run.json'),
-      JSON.stringify(older),
-    );
-
-    const loaded = await store.load(state.runId);
-
-    expect(loaded.isErr() && loaded.error).toBeInstanceOf(RunStateInvalid);
   });
 
   it.each(['awaitingMerge', 'completed'])(

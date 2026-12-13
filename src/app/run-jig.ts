@@ -81,7 +81,6 @@ type AdvanceFailure =
 /** What a run needs from the repository it runs in, its stores, this machine and the sandbox. */
 export interface RunCapabilities {
   config: JigConfig;
-  /** The version of this jig, which a run it starts records. */
   jigVersion: string;
   clock: Clock;
   log: RunLog;
