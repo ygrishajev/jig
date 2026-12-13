@@ -76,6 +76,13 @@ export interface SandcastleSessionOptions {
   logger: Logger;
 }
 
+/** One prompt to a role's agent; `continues` resumes its last conversation in this sandbox. */
+interface AgentInvocation {
+  role: AgentRole;
+  prompt: string;
+  continues: boolean;
+}
+
 /** A command that prepares the sandbox before any agent runs, named the way a failure reports it. */
 interface SetupStep {
   name: string;
@@ -153,20 +160,33 @@ export class SandcastleSession implements AgentSession, SandboxGit {
   }
 
   async run({ role, prompt }: AgentRunInput): Promise<Result<void, AgentRunFailed>> {
-    const reply = await this.reply(role, prompt);
+    const reply = await this.invoke({ role, prompt, continues: false });
     return reply.map(() => undefined);
+  }
+
+  /** Every agent invocation, a correction included, starts and ends here. */
+  private invoke({
+    role,
+    prompt,
+    continues,
+  }: AgentInvocation): Promise<Result<string, AgentRunFailed>> {
+    const agent = this.agentFor(role);
+    return this.reply(role, continues ? continuing(agent) : agent, prompt);
+  }
+
+  private agentFor(role: AgentRole): AgentProvider {
+    return this.options.agents[role].launch(this.options.traceContext?.currentTraceparent());
   }
 
   private reply(
     role: AgentRole,
+    agent: AgentProvider,
     prompt: string,
-    { continued }: { continued: boolean } = { continued: false },
   ): Promise<Result<string, AgentRunFailed>> {
-    const agent = this.agentFor(role);
     return Result.tryPromise({
       try: async () => {
         const result = await this.sandbox.run({
-          agent: continued ? continuing(agent) : agent,
+          agent,
           prompt,
           idleTimeoutSeconds: this.options.idleTimeoutSeconds,
           logging: {
@@ -180,10 +200,6 @@ export class SandcastleSession implements AgentSession, SandboxGit {
       catch: (error) =>
         new AgentRunFailed({ message: `The ${role} agent failed: ${messageOf(error)}` }),
     });
-  }
-
-  private agentFor(role: AgentRole): AgentProvider {
-    return this.options.agents[role].launch(this.options.traceContext?.currentTraceparent());
   }
 
   private publishAgentEvent(role: AgentRole, event: AgentStreamEvent): void {
@@ -212,7 +228,11 @@ export class SandcastleSession implements AgentSession, SandboxGit {
   }: AgentRunInput & { schema: ZodType<T> }): Promise<
     Result<T, AgentRunFailed | AgentOutputInvalid>
   > {
-    const reply = await this.reply(role, `${prompt}\n\n${outputInstruction()}`);
+    const reply = await this.invoke({
+      role,
+      prompt: `${prompt}\n\n${outputInstruction()}`,
+      continues: false,
+    });
     if (reply.isErr()) return Result.err(reply.error);
     return this.parseWithCorrections(role, reply.value, schema);
   }
@@ -226,8 +246,10 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     for (let correction = 0; ; correction++) {
       const parsed = extractOutput(reply, schema);
       if (parsed.isOk() || correction >= OUTPUT_CORRECTIONS) return parsed;
-      const corrected = await this.reply(role, correctionPrompt(parsed.error.message), {
-        continued: true,
+      const corrected = await this.invoke({
+        role,
+        prompt: correctionPrompt(parsed.error.message),
+        continues: true,
       });
       if (corrected.isErr()) return Result.err(corrected.error);
       reply = corrected.value;

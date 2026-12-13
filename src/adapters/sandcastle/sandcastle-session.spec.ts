@@ -82,6 +82,36 @@ describe('SandcastleSession', () => {
     expect(runs).toHaveLength(2);
   });
 
+  it('reports a correction the sandbox could not run as a failed agent run', async () => {
+    const { open, runs } = await setup({
+      replies: [{ stdout: faker.lorem.paragraph() }, { fail: new Error(faker.lorem.sentence()) }],
+    });
+
+    const result = await (await open()).runForOutput(outputCall());
+
+    expect(result.isErr() && result.error).toBeInstanceOf(AgentRunFailed);
+    expect(runs).toHaveLength(2);
+  });
+
+  it("publishes a correction's agent messages as run events for its role", async () => {
+    const first = faker.lorem.sentence();
+    const corrected = faker.lorem.sentence();
+    const call = outputCall();
+    const { open, events, id } = await setup({
+      replies: [
+        { stdout: faker.lorem.paragraph(), events: [aTextEvent(first)] },
+        { stdout: tagged({ summary: faker.lorem.sentence() }), events: [aTextEvent(corrected)] },
+      ],
+    });
+
+    await (await open()).runForOutput(call);
+
+    expect(events.ofType('agentMessage')).toEqual([
+      { type: 'agentMessage', runId: id, role: call.role, text: first },
+      { type: 'agentMessage', runId: id, role: call.role, text: corrected },
+    ]);
+  });
+
   it('reports an agent the sandbox could not run as a failed agent run', async () => {
     const { open } = await setup({ replies: [{ fail: new Error(faker.lorem.sentence()) }] });
 
@@ -158,7 +188,7 @@ describe('SandcastleSession', () => {
         {
           stdout: '',
           events: [
-            { type: 'text', message: text, iteration: 1, timestamp: new Date() },
+            aTextEvent(text),
             {
               type: 'toolCall',
               name: tool,
@@ -548,6 +578,10 @@ function outputAnswer() {
 function outputCall() {
   const role: AgentRole = 'planner';
   return { role, prompt: faker.lorem.paragraph(), schema: answerSchema };
+}
+
+function aTextEvent(message: string): AgentStreamEvent {
+  return { type: 'text', message, iteration: 1, timestamp: new Date() };
 }
 
 function tagged(value: unknown) {

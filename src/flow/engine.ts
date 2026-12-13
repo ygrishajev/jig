@@ -65,53 +65,52 @@ export async function runEngine(
   initial: RunState,
   dependencies: EngineDependencies,
 ): Promise<Result<EngineResult, EngineFailure>> {
-  const engine = new Engine(flow, dependencies);
-  return engine.run(initial);
+  const engine = new Engine(flow, dependencies, initial);
+  return engine.run();
 }
 
 class Engine {
+  private lastCheckpoint: RunState;
+
   constructor(
     private readonly flow: RunFlow,
     private readonly dependencies: EngineDependencies,
-  ) {}
+    private readonly initial: RunState,
+  ) {
+    this.lastCheckpoint = initial;
+  }
 
   /** Every invocation that resumes a run ends it with one run-level event, a failure or a bug included. */
-  async run(initial: RunState): Promise<Result<EngineResult, EngineFailure>> {
+  async run(): Promise<Result<EngineResult, EngineFailure>> {
     this.dependencies.events.publish({
       type: 'runResumed',
-      runId: initial.runId,
-      phase: initial.phase,
+      runId: this.initial.runId,
+      phase: this.initial.phase,
     });
-    let saved = initial;
     let settled: Result<EngineResult, EngineFailure>;
     try {
-      settled = await this.settle(initial, (state) => (saved = state));
+      settled = await this.settle(this.initial);
     } catch (error) {
       const bug = rootCause(error);
-      this.publishRunFailed(saved, messageOf(bug));
+      this.publishRunFailed(messageOf(bug));
       panic(messageOf(bug), bug);
     }
-    if (settled.isErr()) this.publishRunFailed(saved, settled.error.message);
+    if (settled.isErr()) this.publishRunFailed(settled.error.message);
     return settled;
   }
 
-  private async settle(
-    initial: RunState,
-    onSaved: (state: RunState) => void,
-  ): Promise<Result<EngineResult, EngineFailure>> {
+  private async settle(initial: RunState): Promise<Result<EngineResult, EngineFailure>> {
     const resumed = await this.leaveHaltOrBlock(initial);
     if (resumed.isErr()) return resumed;
     let state = resumed.value;
-    onSaved(state);
 
     for (let pass = 0; pass < MAX_PASSES; pass++) {
       const passed = await this.pass(state.phase, state);
       if (passed.isErr()) return passed;
       if ('result' in passed.value) return Result.ok(passed.value.result);
-      state = passed.value.state;
-      const saved = await this.dependencies.store.save(state);
+      const saved = await this.checkpoint(passed.value.state);
       if (saved.isErr()) return saved;
-      onSaved(state);
+      state = saved.value;
     }
     panic(`Run ${state.runId} did not settle after ${MAX_PASSES} passes — the flow has a cycle.`);
   }
@@ -120,8 +119,15 @@ class Engine {
     const node = this.flow[state.phase];
     const resumed: RunState = { ...state, blockedReason: undefined };
     if (!('halt' in node)) return Result.ok(resumed);
-    const next = this.changePhase(resumed, node.resumeAt);
-    return (await this.dependencies.store.save(next)).map(() => next);
+    return this.checkpoint(this.changePhase(resumed, node.resumeAt));
+  }
+
+  /** The one place the engine saves a run; a run that fails is reported where it was last saved. */
+  private async checkpoint<S extends RunState>(state: S): Promise<Result<S, RunStoreFailure>> {
+    const saved = await this.dependencies.store.save(state);
+    if (saved.isErr()) return Result.err(saved.error);
+    this.lastCheckpoint = state;
+    return Result.ok(state);
   }
 
   /** `from` is where the run stood before its outcome applied, which may already have moved it. */
@@ -318,8 +324,7 @@ class Engine {
     state: RunState,
     reason: string,
   ): Promise<Result<EngineResult, EngineFailure>> {
-    const blocked = { ...state, blockedReason: reason };
-    const saved = await this.dependencies.store.save(blocked);
+    const saved = await this.checkpoint({ ...state, blockedReason: reason });
     if (saved.isErr()) return saved;
     this.dependencies.events.publish({
       type: 'runBlocked',
@@ -327,14 +332,14 @@ class Engine {
       phase: state.phase,
       reason,
     });
-    return Result.ok({ state: blocked, status: 'blocked', reason });
+    return Result.ok({ state: saved.value, status: 'blocked', reason });
   }
 
-  private publishRunFailed(state: RunState, reason: string): void {
+  private publishRunFailed(reason: string): void {
     this.dependencies.events.publish({
       type: 'runFailed',
-      runId: state.runId,
-      phase: state.phase,
+      runId: this.lastCheckpoint.runId,
+      phase: this.lastCheckpoint.phase,
       reason,
     });
   }
