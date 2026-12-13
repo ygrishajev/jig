@@ -13,12 +13,14 @@ import {
   type ReadableSpan,
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
+import { isPanic, panic } from 'better-result';
 import { describe, expect, it } from 'vitest';
 
 import { aFeaturePlan, anImplementation, runId, sliceId } from '../../tests/support/builders.js';
 import type { RunEvent, StepLocation } from '../domain/events.js';
 import type { RunId } from '../domain/run-id.js';
 import type { SliceStatus } from '../domain/slice.js';
+import type { SpanIdentity } from '../ports/observability.js';
 import { TracingObserver } from './tracing-observer.js';
 
 describe('TracingObserver', () => {
@@ -241,6 +243,95 @@ describe('TracingObserver', () => {
     expect(outsideSteps).toEqual([undefined, undefined, undefined]);
   });
 
+  it('puts what the other observers record in the span its event belongs to, across resumed invocations and a retry', () => {
+    const { observe, observer, spans } = setup();
+    const id = runId();
+    const slice = sliceId();
+    const recorded: (SpanIdentity | undefined)[] = [];
+    const betweenSteps: (SpanIdentity | undefined)[] = [];
+    const record = () => void recorded.push(observer.currentLogSpan());
+    const runStep = (at: StepLocation, ending: RunEvent) => {
+      observe({ type: 'stepStarted', runId: id, at }, record);
+      observe(ending, record);
+      betweenSteps.push(observer.currentLogSpan());
+    };
+    const planning: StepLocation = { phase: 'planning' };
+    const reason = faker.lorem.sentence();
+    const sliceAt = (sliceStatus: SliceStatus): StepLocation => ({
+      phase: 'slices',
+      sliceId: slice,
+      sliceStatus,
+    });
+
+    observe({ type: 'runResumed', runId: id, phase: 'planning' }, record);
+    runStep(planning, { type: 'stepFailed', runId: id, at: planning, reason, durationMs: 1 });
+    observe({ type: 'stepRetried', runId: id, at: planning, attempt: 1, reason }, record);
+    runStep(planning, stepFinished(id, planning));
+    observe({ type: 'runHalted', runId: id, phase: 'slices' }, record);
+    observe({ type: 'runResumed', runId: id, phase: 'slices' }, record);
+    runStep(sliceAt('pending'), stepFinished(id, sliceAt('pending')));
+    runStep(sliceAt('in_review'), {
+      type: 'stepFailed',
+      runId: id,
+      at: sliceAt('in_review'),
+      reason,
+      durationMs: 1,
+    });
+    runStep(sliceAt('pending'), stepFinished(id, sliceAt('pending')));
+    observe({ type: 'runFinished', runId: id, phase: 'done' }, record);
+
+    const [failedPlanning, retriedPlanning, firstRun, pending, inReview, pendingAgain, secondRun] =
+      spans().map(logIdentityOf);
+    expect(recorded).toEqual([
+      firstRun,
+      failedPlanning,
+      failedPlanning,
+      firstRun,
+      retriedPlanning,
+      retriedPlanning,
+      firstRun,
+      secondRun,
+      pending,
+      pending,
+      inReview,
+      inReview,
+      pendingAgain,
+      pendingAgain,
+      secondRun,
+    ]);
+    expect(betweenSteps).toEqual([firstRun, firstRun, secondRun, secondRun, secondRun]);
+    expect(new Set(spans().map((span) => span.spanContext().spanId)).size).toBe(7);
+  });
+
+  it('ends the span an event closes, and stops offering it, even when another observer panics hearing it', () => {
+    const { observe, observer, spans } = setup();
+    const id = runId();
+    const at: StepLocation = { phase: 'designing' };
+    const panicking = () => panic(faker.lorem.sentence());
+    observe({ type: 'runResumed', runId: id, phase: 'designing' });
+    observe({ type: 'stepStarted', runId: id, at });
+
+    const stepPanic = captured(() =>
+      observe(
+        { type: 'stepFinished', runId: id, at, outcome: anImplementation(), durationMs: 1 },
+        panicking,
+      ),
+    );
+    const afterStep = {
+      traceparent: observer.currentTraceparent(),
+      logSpan: observer.currentLogSpan(),
+    };
+    const runPanic = captured(() =>
+      observe({ type: 'runFinished', runId: id, phase: 'done' }, panicking),
+    );
+
+    const [step, run] = spans();
+    expect([isPanic(stepPanic), isPanic(runPanic)]).toEqual([true, true]);
+    expect([step.name, run.name]).toEqual(['jig.step designing', 'jig.run']);
+    expect(afterStep).toEqual({ traceparent: undefined, logSpan: logIdentityOf(run) });
+    expect(observer.currentLogSpan()).toBeUndefined();
+  });
+
   function setup() {
     const exporter = new InMemorySpanExporter();
     const provider = new BasicTracerProvider({
@@ -249,7 +340,8 @@ describe('TracingObserver', () => {
     const observer = new TracingObserver(provider.getTracer('test'));
     return {
       observer,
-      observe: (event: RunEvent) => observer.handle(event),
+      observe: (event: RunEvent, deliver: () => void = () => {}) =>
+        observer.dispatch(event, deliver),
       spans: () => exporter.getFinishedSpans(),
     };
   }
@@ -276,6 +368,20 @@ function decoded(
   );
   const context = trace.getSpanContext(extracted);
   return context && { traceId: context.traceId, spanId: context.spanId };
+}
+
+function logIdentityOf(span: ReadableSpan): SpanIdentity {
+  const { traceId, spanId, traceFlags } = span.spanContext();
+  return { traceId, spanId, traceFlags };
+}
+
+function captured(act: () => void): unknown {
+  try {
+    act();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
 }
 
 function identityOf(span: ReadableSpan): Pick<SpanContext, 'traceId' | 'spanId'> {

@@ -1,18 +1,25 @@
 import type { Logger } from 'pino';
 
-import type { RunEvent } from '../domain/events.js';
-import { observe, RunEvents } from '../observers/run-events.js';
+import { observeAll, RunEvents } from '../observers/run-events.js';
+import type { RunEventObserver, RunEventScope } from '../ports/observability.js';
 
-/** Events the given observers hear; one that fails is logged, and the others still hear the event. */
+/**
+ * Events the given observers hear, inside `scope` when one is given; one that fails is logged,
+ * and the others still hear the event.
+ */
 export function observedEvents(
   logger: Logger,
-  observers: { handle(event: RunEvent): void }[],
+  observers: readonly RunEventObserver[],
+  scope?: RunEventScope,
 ): RunEvents {
   const events = new RunEvents();
   const onObserverError = (error: unknown): void =>
     logger.warn({ err: error }, 'an observer failed');
-  for (const observer of observers) {
-    observe(events, (event) => observer.handle(event), onObserverError);
-  }
+  observeAll(
+    events,
+    observers.map((observer) => (event) => observer.handle(event)),
+    onObserverError,
+    scope,
+  );
   return events;
 }

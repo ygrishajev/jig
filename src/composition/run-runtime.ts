@@ -11,16 +11,16 @@ import { createRunLogger } from '../adapters/logging/create-logger.js';
 import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import { RepositoryRunStores } from '../adapters/run-store/repository-run-stores.js';
 import { stepCredentials } from '../adapters/sandcastle/open-session.js';
-import { startTelemetry, type Telemetry } from '../adapters/telemetry/open-telemetry.js';
+import { startTelemetry } from '../adapters/telemetry/open-telemetry.js';
 import type { RunRuntime, RunSandbox, RuntimeRequest, StartingPoint } from '../app/api.js';
 import { acquireRunScope, type RunReporting, type RunScopeParts } from '../app/run-scope.js';
 import { ensureSandboxImage } from '../app/sandbox-image.js';
+import type { TelemetrySettings } from '../config/environment.js';
 import type { RunIdentity } from '../domain/run-state.js';
 import { LoggingObserver } from '../observers/logging-observer.js';
 import { MetricsObserver } from '../observers/metrics.js';
-import { TracingObserver } from '../observers/tracing-observer.js';
 import type { GitCommandFailed, RepositoryInvalid } from '../ports/git-failures.js';
-import type { LogFormat, RunTelemetry } from '../ports/observability.js';
+import type { LogFormat, RunTelemetry, WarningLog } from '../ports/observability.js';
 import { observedEvents } from './observed-events.js';
 import {
   type ConsoleWiring,
@@ -98,20 +98,34 @@ function runSandbox(
   setting: SandboxSetting,
   logFormat: LogFormat,
 ): RunSandbox {
-  const { config, environment } = setting;
+  const { config, environment, log } = setting;
   return {
     checkCredentials: () => stepCredentials(config, environment).map(() => undefined),
     ensureImage: async () =>
       (await ensureSandboxImage(imageDependencies(wiring, setting))).map(() => undefined),
-    startTelemetry: async () => tracingTelemetry(await startTelemetry(environment.telemetry)),
+    startTelemetry: () => runTelemetry(environment.telemetry, log),
     openScope: (run, store, telemetry) =>
       acquireRunScope(runScopeParts(wiring, setting, logFormat), run, store, telemetry),
   };
 }
 
-function tracingTelemetry(telemetry: Telemetry | undefined): RunTelemetry | undefined {
+/**
+ * Tracing over the run's events, and the export of its log records. The observer is loaded only
+ * once telemetry has started, so a run without it never loads OpenTelemetry. Telemetry's own
+ * failures go to the console log, never to the run log they could be failing to export.
+ */
+async function runTelemetry(
+  settings: TelemetrySettings | undefined,
+  consoleLog: WarningLog,
+): Promise<RunTelemetry | undefined> {
+  const telemetry = await startTelemetry(settings, consoleLog);
   if (!telemetry) return undefined;
-  return { observer: new TracingObserver(telemetry.tracer), shutdown: () => telemetry.shutdown() };
+  const { TracingObserver } = await import('../observers/tracing-observer.js');
+  return {
+    observer: new TracingObserver(telemetry.tracer),
+    logRecords: telemetry.logRecords,
+    shutdown: () => telemetry.shutdown(),
+  };
 }
 
 function runScopeParts(
@@ -146,23 +160,28 @@ function runScopeParts(
 }
 
 /**
- * The run's own log file, which the console also hears, its metrics and its events. The log file
- * stays open for the life of the process, so a late line still reaches it.
+ * The run's own log file, which the console and the telemetry export also hear, its metrics and its
+ * events, heard inside the telemetry's spans. The log file stays open for the life of the process,
+ * so a late line still reaches it; the export drops one written once telemetry shuts down.
  */
 function runReporting(
   { repoRoot, logFormat, logLevel }: { repoRoot: string; logFormat: LogFormat; logLevel: string },
   { runId }: RunIdentity,
   telemetry: RunTelemetry | undefined,
 ): RunReporting {
-  const runLogger = createRunLogger(logFormat, runLogFile(repoRoot, runId), logLevel).child({
-    runId,
-  });
+  const runLogger = createRunLogger(logFormat, runLogFile(repoRoot, runId), {
+    level: logLevel,
+    exported: telemetry && { records: telemetry.logRecords, context: telemetry.observer },
+  }).child({ runId });
   const metricsLog = new MetricsLog(repoRoot, runId);
-  const events = observedEvents(runLogger, [
-    new LoggingObserver(runLogger),
-    new MetricsObserver((record) => metricsLog.append(record), systemClock),
-    ...(telemetry ? [telemetry.observer] : []),
-  ]);
+  const events = observedEvents(
+    runLogger,
+    [
+      new LoggingObserver(runLogger),
+      new MetricsObserver((record) => metricsLog.append(record), systemClock),
+    ],
+    telemetry?.observer,
+  );
   return {
     events,
     log: runLogger,

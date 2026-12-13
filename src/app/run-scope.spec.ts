@@ -25,6 +25,7 @@ import { LocalPreparationFailed } from '../ports/local-state.js';
 import type {
   CurrentTraceContext,
   EventSink,
+  LogRecordSink,
   RunTelemetry,
   WarningLog,
 } from '../ports/observability.js';
@@ -71,7 +72,11 @@ describe('acquireRunScope', () => {
     const { open, startedWith } = setup({ failWith: [sandboxUnavailable()] });
     const observer = mock<RunTelemetry['observer']>();
 
-    await open(new InMemoryRunStore(), { observer, shutdown: async () => {} });
+    await open(new InMemoryRunStore(), {
+      observer,
+      logRecords: mock<LogRecordSink>(),
+      shutdown: async () => {},
+    });
 
     expect(startedWith).toHaveLength(2);
     for (const traceContext of startedWith) expect(traceContext).toBe(observer);

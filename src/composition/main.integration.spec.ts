@@ -37,6 +37,15 @@ describe('jig executable', () => {
     expect(result.stdout.trim()).toBe(jigPackageVersion());
   }, 30_000);
 
+  it('loads neither OpenTelemetry nor the log transport for a run with telemetry off', async () => {
+    const { startTelemetryOffInSubprocess } = setup();
+
+    const { result, reportingLibraries } = await startTelemetryOffInSubprocess();
+
+    expect(result.exitCode).toBe(0);
+    expect(reportingLibraries()).toEqual({ telemetry: null, loaded: [] });
+  }, 30_000);
+
   function setup() {
     return {
       runExecutable: async (processArguments: string[]) =>
@@ -86,6 +95,45 @@ describe('jig executable', () => {
           { reject: false },
         );
         return { result, completionMarker };
+      },
+      startTelemetryOffInSubprocess: async () => {
+        const repoRoot = await tempDirectory();
+        const starter = path.join(await tempDirectory(), 'start-telemetry-off.mjs');
+        const moduleUrl = (file: string) => JSON.stringify(new URL(file, import.meta.url).href);
+        await writeFile(
+          starter,
+          [
+            "import { registerHooks } from 'node:module';",
+            'const loaded = [];',
+            'registerHooks({',
+            '  resolve: (specifier, context, nextResolve) => {',
+            '    const resolved = nextResolve(specifier, context);',
+            '    loaded.push(resolved.url);',
+            '    return resolved;',
+            '  },',
+            '});',
+            `const { buildJigCli } = await import(${moduleUrl('./main.ts')});`,
+            `const { runRuntimeFactory } = await import(${moduleUrl('./run-runtime.ts')});`,
+            `const { parseEnvironment } = await import(${moduleUrl('../config/environment.ts')});`,
+            'buildJigCli();',
+            'const environment = parseEnvironment({}, process.cwd()).unwrap();',
+            `const runtime = runRuntimeFactory('0.0.0')({ repoRoot: ${JSON.stringify(repoRoot)}, config: {}, environment, logFormat: 'json' });`,
+            'const telemetry = await runtime.run.sandbox.startTelemetry();',
+            'const reporting = loaded.filter((url) => /[/\\\\](@opentelemetry|pino-opentelemetry-transport)[/\\\\]/.test(url));',
+            'process.stdout.write(JSON.stringify({ telemetry: telemetry ?? null, loaded: reporting }));',
+          ].join('\n'),
+        );
+        const tsx = createRequire(import.meta.url).resolve('tsx');
+        const result = await execa(process.execPath, ['--import', tsx, starter], {
+          cwd: repoRoot,
+          env: { PATH: process.env.PATH, HOME: repoRoot },
+          extendEnv: false,
+          reject: false,
+        });
+        return {
+          result,
+          reportingLibraries: (): unknown => JSON.parse(result.stdout),
+        };
       },
     };
   }

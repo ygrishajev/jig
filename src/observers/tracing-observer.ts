@@ -11,41 +11,56 @@ import {
 import { TRACE_PARENT_HEADER, W3CTraceContextPropagator } from '@opentelemetry/core';
 
 import type { RunEvent, StepLocation } from '../domain/events.js';
-import type { CurrentTraceContext, RunEventObserver } from '../ports/observability.js';
+import type {
+  CurrentLogContext,
+  CurrentTraceContext,
+  RunEventScope,
+  SpanIdentity,
+} from '../ports/observability.js';
 
 /**
  * Turns run events into a trace: one span per invocation of a run, one child span per step, with
  * agent token usage and cost on the step it belongs to, named after OpenTelemetry's GenAI
- * conventions where one exists. The open step's span is held here rather than made active, so its
- * context is read from that span alone.
+ * conventions where one exists. A span opens before the other observers hear the event that
+ * starts it and ends after they hear the one that ends it, however they fail, so their records
+ * fall inside it. The open spans are held here rather than made active, so a context is read from
+ * them alone.
  */
-export class TracingObserver implements RunEventObserver, CurrentTraceContext {
+export class TracingObserver implements RunEventScope, CurrentTraceContext, CurrentLogContext {
   private runSpan?: Span;
 
   private stepSpan?: Span;
 
   constructor(private readonly tracer: Tracer) {}
 
-  handle(event: RunEvent): void {
+  dispatch(event: RunEvent, deliver: () => void): void {
+    this.open(event);
+    try {
+      deliver();
+    } finally {
+      this.close(event);
+    }
+  }
+
+  private open(event: RunEvent): void {
     switch (event.type) {
+      case 'runResumed':
+        this.runSpan = this.tracer.startSpan('jig.run', {
+          attributes: { 'jig.run_id': event.runId, 'jig.phase.start': event.phase },
+        });
+        return;
       case 'stepStarted':
         return this.startStep(event.at);
       case 'agentUsage':
         return this.recordAgentUsage(event);
-      case 'stepFailed':
-        this.stepSpan?.setStatus({ code: SpanStatusCode.ERROR, message: event.reason });
-        return this.endStep();
       case 'stepRetried':
         this.runSpan?.addEvent('retry', {
           'jig.retry.attempt': event.attempt,
           'jig.retry.reason': event.reason,
         });
         return;
-      case 'stepFinished':
-        this.stepSpan?.setAttribute('jig.outcome', event.outcome.type);
-        return this.endStep();
       default:
-        return this.handleRunLifecycle(event);
+        return;
     }
   }
 
@@ -75,18 +90,14 @@ export class TracingObserver implements RunEventObserver, CurrentTraceContext {
     });
   }
 
-  private endStep(): void {
-    this.stepSpan?.end();
-    this.stepSpan = undefined;
-  }
-
-  private handleRunLifecycle(event: RunEvent): void {
+  private close(event: RunEvent): void {
     switch (event.type) {
-      case 'runResumed':
-        this.runSpan = this.tracer.startSpan('jig.run', {
-          attributes: { 'jig.run_id': event.runId, 'jig.phase.start': event.phase },
-        });
-        return;
+      case 'stepFailed':
+        this.stepSpan?.setStatus({ code: SpanStatusCode.ERROR, message: event.reason });
+        return this.endStep();
+      case 'stepFinished':
+        this.stepSpan?.setAttribute('jig.outcome', event.outcome.type);
+        return this.endStep();
       case 'runBlocked':
       case 'runFailed':
         this.runSpan?.setStatus({ code: SpanStatusCode.ERROR, message: event.reason });
@@ -94,7 +105,14 @@ export class TracingObserver implements RunEventObserver, CurrentTraceContext {
       case 'runHalted':
       case 'runFinished':
         return this.endRun(event.phase);
+      default:
+        return;
     }
+  }
+
+  private endStep(): void {
+    this.stepSpan?.end();
+    this.stepSpan = undefined;
   }
 
   private endRun(phase: string): void {
@@ -108,6 +126,13 @@ export class TracingObserver implements RunEventObserver, CurrentTraceContext {
     const carrier: Record<string, string> = {};
     propagator.inject(trace.setSpan(ROOT_CONTEXT, this.stepSpan), carrier, defaultTextMapSetter);
     return carrier[TRACE_PARENT_HEADER];
+  }
+
+  currentLogSpan(): SpanIdentity | undefined {
+    const span = this.stepSpan ?? this.runSpan;
+    if (!span) return undefined;
+    const { traceId, spanId, traceFlags } = span.spanContext();
+    return { traceId, spanId, traceFlags };
   }
 }
 

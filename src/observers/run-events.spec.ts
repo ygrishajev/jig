@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import { runId } from '../../tests/support/builders.js';
 import type { RunEvent } from '../domain/events.js';
-import { observe, RunEvents } from './run-events.js';
+import type { RunEventScope } from '../ports/observability.js';
+import { observeAll, RunEvents } from './run-events.js';
 
 describe('RunEvents', () => {
   it('hands every published event to its listeners, in order', () => {
@@ -29,16 +30,14 @@ describe('RunEvents', () => {
     const events = new RunEvents();
     const received: RunEvent[] = [];
     const failures: unknown[] = [];
-    observe(
+    observeAll(
       events,
-      () => {
-        throw new Error(faker.lorem.sentence());
-      },
-      (error) => failures.push(error),
-    );
-    observe(
-      events,
-      (event) => received.push(event),
+      [
+        () => {
+          throw new Error(faker.lorem.sentence());
+        },
+        (event) => received.push(event),
+      ],
       (error) => failures.push(error),
     );
     const event: RunEvent = { type: 'runFinished', runId: runId(), phase: 'done' };
@@ -50,14 +49,55 @@ describe('RunEvents', () => {
 
   it('lets a bug in an observer through', () => {
     const events = new RunEvents();
-    observe(
-      events,
-      () => panic(faker.lorem.sentence()),
-      () => {},
-    );
+    observeAll(events, [() => panic(faker.lorem.sentence())], () => {});
     const event: RunEvent = { type: 'runFinished', runId: runId(), phase: 'done' };
 
     expect(isPanic(captured(() => events.publish(event)))).toBe(true);
+  });
+
+  it('hands each event to the observers inside its scope, isolating each from the others', () => {
+    const events = new RunEvents();
+    const heard: string[] = [];
+    const failures: unknown[] = [];
+    const scope: RunEventScope = {
+      dispatch: (event, deliver) => {
+        heard.push(`opened ${event.type}`);
+        deliver();
+        heard.push(`closed ${event.type}`);
+      },
+    };
+    observeAll(
+      events,
+      [
+        () => {
+          throw new Error(faker.lorem.sentence());
+        },
+        (event) => heard.push(`heard ${event.type}`),
+      ],
+      (error) => failures.push(error),
+      scope,
+    );
+
+    events.publish({ type: 'runFinished', runId: runId(), phase: 'done' });
+
+    expect(heard).toEqual(['opened runFinished', 'heard runFinished', 'closed runFinished']);
+    expect(failures).toHaveLength(1);
+  });
+
+  it('keeps the run going when its scope fails', () => {
+    const events = new RunEvents();
+    const failures: unknown[] = [];
+    const scope: RunEventScope = {
+      dispatch: () => {
+        throw new Error(faker.lorem.sentence());
+      },
+    };
+    observeAll(events, [], (error) => failures.push(error), scope);
+
+    expect(() =>
+      events.publish({ type: 'runFinished', runId: runId(), phase: 'done' }),
+    ).not.toThrow();
+    expect(failures).toHaveLength(1);
   });
 });
 

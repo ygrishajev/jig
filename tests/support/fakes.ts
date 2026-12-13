@@ -1,11 +1,13 @@
 import { faker } from '@faker-js/faker';
 import { panic, Result } from 'better-result';
 import { execa } from 'execa';
+import { EventEmitter } from 'node:events';
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { vi } from 'vitest';
 import type { ZodType } from 'zod';
 
+import type { TransportStream } from '../../src/adapters/telemetry/log-export.js';
 import {
   type ConfigContents,
   ConfigNotJson,
@@ -431,5 +433,34 @@ export class InMemoryConfigSource implements ConfigSource {
     }
     this.stored = { kind: 'present', json: structuredClone(settings) };
     return Result.ok();
+  }
+}
+
+/** Stands in for pino's worker stream: the test decides when the worker is ready and exits. */
+export class FakeLogTransport extends EventEmitter implements TransportStream {
+  readonly written: string[] = [];
+
+  ended = false;
+
+  constructor(private readonly onEnd: () => void = () => {}) {
+    super();
+  }
+
+  write(line: string): boolean {
+    this.written.push(line);
+    return true;
+  }
+
+  end(): void {
+    this.ended = true;
+    this.onEnd();
+  }
+
+  becomeReady(): void {
+    this.emit('ready');
+  }
+
+  finishExporting(): void {
+    this.emit('close');
   }
 }

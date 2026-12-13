@@ -10,6 +10,7 @@ import { runId } from '../../tests/support/builders.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { createRunLogger } from '../adapters/logging/create-logger.js';
 import type { RunEvent } from '../domain/events.js';
+import type { RunEventScope } from '../ports/observability.js';
 import { observedEvents } from './observed-events.js';
 
 describe('observedEvents', () => {
@@ -39,8 +40,8 @@ describe('observedEvents', () => {
     const directory = await tempDirectory('jig-observed-events-');
     const logFile = path.join(directory, 'run.log');
     const consoleLines: string[] = [];
-    const runLogger = createRunLogger('json', logFile, 'info', {
-      write: (line) => void consoleLines.push(line),
+    const runLogger = createRunLogger('json', logFile, {
+      consoleDestination: { write: (line) => void consoleLines.push(line) },
     });
     const { events, event, second } = setup({ logger: runLogger, failing: () => null });
 
@@ -57,6 +58,23 @@ describe('observedEvents', () => {
     ]);
   });
 
+  it('hands every event to the observers inside the scope it is given', () => {
+    const opened: RunEvent[] = [];
+    const { events, event, first } = setup({
+      scope: {
+        dispatch: (dispatched, deliver) => {
+          opened.push(dispatched);
+          deliver();
+        },
+      },
+    });
+
+    events.publish(event);
+
+    expect(opened).toEqual([event]);
+    expect(first).toHaveBeenCalledWith(event);
+  });
+
   it('lets a panic in an observer through without logging it as an observer failure', () => {
     const { logger, events, event } = setup({
       failing: () => panic(faker.lorem.sentence()),
@@ -68,7 +86,7 @@ describe('observedEvents', () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  function setup(input: { logger?: Logger; failing?: () => unknown } = {}) {
+  function setup(input: { logger?: Logger; failing?: () => unknown; scope?: RunEventScope } = {}) {
     const logger = mock<Logger>();
     const failing = input.failing;
     const first: (event: RunEvent) => void = failing
@@ -87,7 +105,11 @@ describe('observedEvents', () => {
       logger,
       first,
       second,
-      events: observedEvents(input.logger ?? logger, [{ handle: first }, { handle: second }]),
+      events: observedEvents(
+        input.logger ?? logger,
+        [{ handle: first }, { handle: second }],
+        input.scope,
+      ),
       event,
     };
   }

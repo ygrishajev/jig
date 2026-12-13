@@ -125,12 +125,33 @@ absent; `save` receives the run object. Methods may be asynchronous. See the
 `--log-format json` enables structured logs and is the default outside a terminal.
 Each run also logs to `.jig/<id>/state/run.log`.
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to export the
-run as an OpenTelemetry trace and enable Claude Code's telemetry in the sandbox.
-Each Claude Code call's exported log records carry the trace id and span id of the jig step
-in which it runs. Every `OTEL_*` variable is forwarded to the container, including
-`OTEL_EXPORTER_OTLP_HEADERS`. The endpoint must be reachable from inside the container;
-`localhost` there refers to the container itself.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to turn telemetry on:
+jig exports the run as an OpenTelemetry trace, exports the records of its run log as OpenTelemetry
+logs, and enables Claude Code's telemetry in the sandbox. Traces and logs share one service name,
+`OTEL_SERVICE_NAME` or `jig`.
+
+An exported record written during a step carries that step's trace id and span id. A record
+written outside a step — when the invocation resumes the run, between steps, and when it halts,
+blocks, fails or finishes — carries the span of the run's invocation. The record that reports how
+the invocation ended is exported before jig exits. The run log file and JSON console lines carry
+the same span as `trace_id`, `span_id` and `trace_flags`.
+
+Run logs go to `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, or else to `OTEL_EXPORTER_OTLP_ENDPOINT` with
+`/v1/logs` appended. `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL`, or else `OTEL_EXPORTER_OTLP_PROTOCOL`,
+chooses how: `http/protobuf` (the default), `http/json` or `grpc`. Traces always use OTLP/HTTP. For
+every exporter setting, such as headers and timeouts, a per-signal variable
+(`OTEL_EXPORTER_OTLP_LOGS_*`, `OTEL_EXPORTER_OTLP_TRACES_*`) takes precedence over the common
+`OTEL_EXPORTER_OTLP_*` one; [pino-opentelemetry-transport](https://github.com/pinojs/pino-opentelemetry-transport#configuration)
+reads the log settings. With only `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` set, run logs still go to
+the exporter's default, `http://localhost:4318/v1/logs` over HTTP, unless
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` names another; no variable turns log export off while traces
+are on. A log export that fails is reported on the console and the run carries on; one that cannot
+start leaves the run without telemetry.
+
+Every `OTEL_*` variable is forwarded to the container, including `OTEL_EXPORTER_OTLP_HEADERS`.
+Each Claude Code call's exported log records carry the trace id and span id of the jig step in
+which it runs. The endpoint must be reachable from inside the container; `localhost` there refers
+to the container itself.
 
 ## GitHub issue implementation
 

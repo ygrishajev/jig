@@ -33,7 +33,8 @@ const configPackageAllowlist = [
 /** Beside config's packages, app draws random names for throwaway sandboxes from Node's crypto. */
 const appPackageAllowlist = [...configPackageAllowlist, '^(node:)?crypto$'];
 /** The logging and tracing libraries only concrete reporting and wiring may import. */
-const reportingLibraries = '(^|/)node_modules/(pino|pino-pretty|@opentelemetry/[^/]+)/';
+const reportingLibraries =
+  '(^|/)node_modules/(pino|pino-pretty|pino-opentelemetry-transport|@opentelemetry/[^/]+)/';
 
 /**
  * One rule per owner, so a forbidden import is reported under the owner it leaves. Every form

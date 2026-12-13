@@ -4,9 +4,11 @@ import path from 'node:path';
 import type { DestinationStream } from 'pino';
 import { describe, expect, it } from 'vitest';
 
+import { aSpanIdentity, runId } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { ConfigInvalid } from '../../config/errors.js';
 import { SandboxUnavailable } from '../../ports/agent-session.js';
+import type { SpanIdentity } from '../../ports/observability.js';
 import { RunStateInvalid } from '../../ports/run-state-failures.js';
 import { createConsoleLogger, createRunLogger, defaultLogFormat } from './create-logger.js';
 
@@ -27,27 +29,103 @@ describe('createConsoleLogger', () => {
 
 describe('createRunLogger', () => {
   it("writes JSON lines at or above its level into the run's log file, creating its directory", async () => {
-    const { logFile } = await setup();
+    const { logFile } = await setup({});
     const kept = faker.lorem.sentence();
-    const logger = createRunLogger('pretty', logFile, 'error');
+    const logger = createRunLogger('pretty', logFile, { level: 'error' });
 
     logger.warn(faker.lorem.sentence());
     logger.error({ runId: faker.string.alphanumeric(8) }, kept);
     logger.flush();
 
-    const lines = readFileSync(logFile, 'utf-8')
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({ level: 50, msg: kept });
+    expect(linesOf(readFileSync(logFile, 'utf-8'))).toEqual([
+      expect.objectContaining({ level: 50, msg: kept }),
+    ]);
   });
 
-  async function setup() {
+  it('exports the records at or above its level, each with the span open when it was written', async () => {
+    const { logger, exportedLines, spans } = await setup({ exporting: true, level: 'info' });
+    const stepRecord = faker.lorem.sentence();
+    const runRecord = faker.lorem.sentence();
+    const stepSpan = aSpanIdentity();
+
+    spans.open(stepSpan);
+    logger.debug(faker.lorem.sentence());
+    logger.child({ runId: runId() }).info(stepRecord);
+    spans.open(undefined);
+    logger.warn(runRecord);
+
+    const [inStep, outsideSpans, ...others] = exportedLines();
+    expect(inStep).toMatchObject({
+      msg: stepRecord,
+      trace_id: stepSpan.traceId,
+      span_id: stepSpan.spanId,
+      trace_flags: stepSpan.traceFlags,
+    });
+    expect(outsideSpans).toMatchObject({ msg: runRecord });
+    expect(outsideSpans).not.toHaveProperty('trace_id');
+    expect(others).toEqual([]);
+  });
+
+  it('writes the same correlated records to the console and the log file as it exports', async () => {
+    const { logger, logFile, consoleLines, exportedLines, spans } = await setup({
+      exporting: true,
+    });
+    spans.open(aSpanIdentity());
+
+    logger.info(faker.lorem.sentence());
+    logger.flush();
+
+    expect(consoleLines()).toEqual(exportedLines());
+    expect(linesOf(readFileSync(logFile, 'utf-8'))).toEqual(exportedLines());
+  });
+
+  it('adds no span fields when nothing is exported', async () => {
+    const { logger, logFile, consoleLines } = await setup({});
+
+    logger.info(faker.lorem.sentence());
+    logger.flush();
+
+    const written = [...consoleLines(), ...linesOf(readFileSync(logFile, 'utf-8'))];
+    expect(written).toHaveLength(2);
+    for (const line of written) expect(line).not.toHaveProperty('trace_id');
+  });
+
+  async function setup(input: { exporting?: boolean; level?: string }) {
     const directory = await tempDirectory('jig-logger-');
-    return { logFile: path.join(directory, faker.word.noun(), 'run.log') };
+    const logFile = path.join(directory, faker.word.noun(), 'run.log');
+    const consoleWritten: string[] = [];
+    const exportedWritten: string[] = [];
+    let openSpan: SpanIdentity | undefined;
+    const logger = createRunLogger('json', logFile, {
+      level: input.level,
+      consoleDestination: { write: (line) => void consoleWritten.push(line) },
+      exported: input.exporting
+        ? {
+            records: { write: (line) => void exportedWritten.push(line) },
+            context: { currentLogSpan: () => openSpan },
+          }
+        : undefined,
+    });
+    return {
+      logFile,
+      logger,
+      spans: {
+        open: (span: SpanIdentity | undefined) => {
+          openSpan = span;
+        },
+      },
+      consoleLines: () => consoleWritten.flatMap(linesOf),
+      exportedLines: () => exportedWritten.flatMap(linesOf),
+    };
   }
 });
+
+function linesOf(written: string): Record<string, unknown>[] {
+  return written
+    .trim()
+    .split('\n')
+    .map((line): Record<string, unknown> => JSON.parse(line));
+}
 
 describe('logged failures', () => {
   it.each([
@@ -96,7 +174,7 @@ describe('logged failures', () => {
       write: (line) => void consoleLines.push(line),
     };
     const message = faker.lorem.sentence();
-    const runLogger = createRunLogger('json', logFile, 'info', consoleDestination);
+    const runLogger = createRunLogger('json', logFile, { consoleDestination });
     if ('failure' in input) {
       createConsoleLogger('json', 'info', consoleDestination).error(
         { err: input.failure },

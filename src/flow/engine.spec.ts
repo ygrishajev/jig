@@ -430,7 +430,7 @@ describe('runEngine', () => {
     }).getTracer('test');
     const events = new RunEvents();
     const tracing = new TracingObserver(tracer);
-    events.on('event', (event) => tracing.handle(event));
+    events.on('event', (event) => tracing.dispatch(event, () => {}));
     const { run } = setup({
       events,
       flow: linearFlow({

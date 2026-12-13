@@ -1,0 +1,78 @@
+import { faker } from '@faker-js/faker';
+import { describe, expect, it } from 'vitest';
+import { mock } from 'vitest-mock-extended';
+
+import { FakeLogTransport } from '../../../tests/support/fakes.js';
+import type { WarningLog } from '../../ports/observability.js';
+import { logExport } from './log-export.js';
+
+describe('logExport', () => {
+  it('hands the transport every record written before closing, and drops one written after', async () => {
+    const { records, close, transport } = setup();
+    const kept = faker.lorem.sentence();
+
+    records.write(kept);
+    transport.becomeReady();
+    const closing = close();
+    records.write(faker.lorem.sentence());
+    transport.finishExporting();
+    await closing;
+
+    expect(transport.written).toEqual([kept]);
+  });
+
+  it('ends the transport once its worker is ready, and closes once the worker has shut down', async () => {
+    const { close, transport } = setup();
+
+    const closing = tracked(close());
+    await nextTurn();
+    const endedBeforeReady = transport.ended;
+    transport.becomeReady();
+    await nextTurn();
+    const closedBeforeShutdown = closing.settled();
+    transport.finishExporting();
+    await closing.promise;
+
+    expect({ endedBeforeReady, endedAfterReady: transport.ended, closedBeforeShutdown }).toEqual({
+      endedBeforeReady: false,
+      endedAfterReady: true,
+      closedBeforeShutdown: false,
+    });
+  });
+
+  it('finishes closing when the worker exited before it was ever ready', async () => {
+    const { close, transport } = setup();
+
+    transport.finishExporting();
+
+    await expect(close()).resolves.toBeUndefined();
+  });
+
+  it('reports a failed export to the log it was given', () => {
+    const { transport, log } = setup();
+    const failure = new Error(faker.lorem.sentence());
+
+    transport.emit('error', failure);
+
+    expect(log.warn).toHaveBeenCalledWith({ err: failure }, expect.any(String));
+  });
+
+  function setup() {
+    const transport = new FakeLogTransport();
+    const log = mock<WarningLog>();
+    const { records, close } = logExport(transport, log);
+    return { transport, log, records, close };
+  }
+});
+
+function tracked(promise: Promise<void>) {
+  let settled = false;
+  void promise.then(() => {
+    settled = true;
+  });
+  return { promise, settled: () => settled };
+}
+
+function nextTurn(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}

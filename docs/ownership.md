@@ -46,8 +46,8 @@ directory of `src/` fails as unowned.
   files, processes, containers and the terminal through a capability an adapter implements, so no
   type of an infrastructure package reaches `src/app/api.ts`. App specs are exempt.
 - Production failures imports no package but `better-result` and Node built-ins.
-- Only adapters, observers and composition import Pino or OpenTelemetry; every other owner reports
-  through the logs and telemetry ports.
+- Only adapters, observers and composition import Pino, pino-opentelemetry-transport or
+  OpenTelemetry; every other owner reports through the logs and telemetry ports.
 - Production code imports no spec, no development dependency and nothing unresolvable.
 
 Specs are checked in a separate pass against the public-entry rule only. Run the check alone with
@@ -127,7 +127,10 @@ when it panics. A cleanup failure after successful work is the result; after fai
 logged and the work's failure is kept (`reportCleanup` in `src/app/report-cleanup.ts`). The first
 panic propagates as thrown.
 
-A run releases its sandbox session, then its scope, then telemetry, then the lock.
+A run releases its sandbox session, then its scope, then telemetry, then the lock. Telemetry's
+shutdown (`startTelemetry` in `src/adapters/telemetry/open-telemetry.ts`) waits for the log
+export's worker to export the last record before it shuts tracing down, and reports a failure of
+either to the console log, never to the run log being exported.
 `runRuntimeFactory` in `src/composition/run-runtime.ts` constructs the adapters; opening a runtime
 opens no sandbox, image or run log. `acquireRunScope` in `src/app/run-scope.ts` decides the order
 over the parts composition supplies: the run's reporting (wired in

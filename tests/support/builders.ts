@@ -44,7 +44,7 @@ import type {
   WorkFacts,
   WorkObservations,
 } from '../../src/domain/work-facts.js';
-import type { Clock } from '../../src/ports/observability.js';
+import type { Clock, SpanIdentity } from '../../src/ports/observability.js';
 import type {
   InvocationRecord,
   InvocationResult,
@@ -569,4 +569,12 @@ export function aPreset({
 
 export function aJigConfig(overrides: Partial<JigConfig> = {}): JigConfig {
   return { ...unwrap(loadConfig(new InMemoryConfigSource({ custom: false }))), ...overrides };
+}
+
+export function aSpanIdentity({
+  traceId = faker.string.hexadecimal({ length: 32, casing: 'lower', prefix: '' }),
+  spanId = faker.string.hexadecimal({ length: 16, casing: 'lower', prefix: '' }),
+  traceFlags = faker.helpers.arrayElement([0, 1]),
+}: Partial<SpanIdentity> = {}): SpanIdentity {
+  return { traceId, spanId, traceFlags };
 }

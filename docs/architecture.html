@@ -220,7 +220,7 @@ svg text{font-family:var(--sans)}
       <code>src/app/api.ts</code>; app and composition and their specs may import any app module, and
       app specs may import adapters and composition wiring. Specs and tooling outside
       <code>src/</code> may import CLI helpers.</li>
-    <li>Only adapters, observers and composition import Pino or OpenTelemetry.</li>
+    <li>Only adapters, observers and composition import Pino, pino-opentelemetry-transport or OpenTelemetry.</li>
     <li>Layer restrictions include type imports, re-exports and literal dynamic imports, through nested paths. Resolution, package dependency and production-to-spec checks remain enabled.</li>
   </ul>
   <p>The checker reports the path of each cycle.
@@ -336,7 +336,7 @@ svg text{font-family:var(--sans)}
     ["Open the run scope", "telemetry, then the sandbox (retried if it fails to start), run.log, metrics.jsonl, the observers and the run's pending agent calls.", "infra"],
     ["runEngine(runFlow)", "until the run is done, halted, blocked or stuck.", "domain"],
     ["Write the result", "invocationRecord (src/app/invocation-record.ts) decides the result and each document's text, PR footer included; RunArtefacts serializes result.json with metrics and replaces or removes design.md, plan.md, design-review.md and PR_DESCRIPTION.md.", "infra"],
-    ["Close", "withResource: sandbox closed, scope disposed, traces flushed, lock released, runtime disposed; each release attempted.", "step"]
+    ["Close", "withResource: sandbox closed, scope disposed, logs and traces flushed, lock released, runtime disposed; each release attempted.", "step"]
   ], { h: 54, gap: 12 });
   var cTResume = flowCv("tr", "Resume a run", "jig run --id <id>, or the same request file with the same id.", [
     ["Load the run", "the freshest saved state; git-remote updates a stale local run branch.", "infra"],
@@ -478,7 +478,8 @@ svg text{font-family:var(--sans)}
     ["RunEvents", "Node's EventEmitter; observer errors are reported, while panics still propagate.", "domain"],
     ["LoggingObserver", "a readable message, with the event as fields.", "domain"],
     ["pino", "pretty at a terminal, JSON in CI.", "infra"],
-    ["run.log", "always JSON, one file per run.", "infra"]
+    ["run.log", "always JSON, one file per run.", "infra"],
+    ["OTLP log export", "with telemetry on, the same records through pino-opentelemetry-transport in a worker, each with the open step's span, else the run's.", "ext"]
   ]);
   var cFMetrics = flowCv("om", "Metrics", "src/observers/metrics.ts.", [
     ["MetricsObserver", "one record per finished step and per step retry.", "domain"],
@@ -488,8 +489,8 @@ svg text{font-family:var(--sans)}
   ]);
   var cFTrace = flowCv("ot", "Tracing", "src/observers/tracing-observer.ts, src/adapters/telemetry.", [
     ["OTEL endpoint set?", "otherwise the SDK is never loaded.", "step"],
-    ["TracingObserver", "a span per run and per step, GenAI token attributes.", "domain"],
-    ["OTLP/HTTP export", "NodeSDK, flushed when the run ends.", "ext"],
+    ["TracingObserver", "a span per run and per step, opened before and ended after the other observers hear the event; GenAI token attributes.", "domain"],
+    ["OTLP export", "NodeSDK traces over HTTP and the run log's records; the log export drains, then tracing flushes, when the run ends.", "ext"],
     ["Sandbox telemetry", "OTEL_* forwarded; Claude Code's own telemetry switched on; each agent call gets the open step's TRACEPARENT.", "infra"]
   ]);
 
@@ -630,7 +631,7 @@ svg text{font-family:var(--sans)}
     leaf("x-git", "Git", "infra", 411, 650, 170, 109, ["validated imports, run branch, merge"]),
     leaf("x-docker", "Docker", "ext", 593, 650, 170, 109, ["images, buildx cache, npm"]),
     leaf("x-llm", "Agent APIs", "ext", 775, 650, 170, 109, ["Anthropic, OpenRouter, OpenAI — called from the sandbox"]),
-    leaf("x-otel", "OTel collector", "ext", 957, 650, 170, 109, ["optional, OTLP/HTTP"]),
+    leaf("x-otel", "OTel collector", "ext", 957, 650, 170, 109, ["optional, OTLP traces and logs"]),
     cont("i-github", "jig github implement", "iface", 1170, 186, 236, ["jig github implement --issue", "Registered by composition", "Snapshots and publication receipts"], githubIntegration),
     cont("c-run", "How a run moves", "concept", 1170, 418, 190, ["A concept, not a module."], conceptCanvas)
   ], [
@@ -644,7 +645,7 @@ svg text{font-family:var(--sans)}
     { from: "d-steps", to: "b-sandbox", route: [[360, 570], [360, 650]], label: "agents, verify", at: [368, 622, "start"] },
     { from: "d-steps", to: "x-git", route: [[520, 570], [520, 650]], label: "import, merge", at: [528, 622, "start"] },
     { from: "d-image", to: "x-docker", route: [[700, 570], [700, 650]], label: "build", at: [708, 622, "start"] },
-    { from: "d-obs", to: "x-otel", route: [[1040, 570], [1040, 650]], label: "traces", at: [1048, 622, "start"] }
+    { from: "d-obs", to: "x-otel", route: [[1040, 570], [1040, 650]], label: "traces, logs", at: [1048, 622, "start"] }
   ]);
 
   var LINKS = [
@@ -656,7 +657,7 @@ svg text{font-family:var(--sans)}
     { from: "f-impl", to: "b-sandbox", cluster: "infra" }, { from: "f-review", to: "b-sandbox", cluster: "infra" }, { from: "f-verify", to: "b-sandbox", cluster: "infra" },
     { from: "f-impl", to: "x-git", cluster: "infra" }, { from: "f-merge", to: "x-git", cluster: "infra" },
     { from: "f-plan-build", to: "x-docker", cluster: "infra" }, { from: "f-build", to: "x-docker", cluster: "infra" },
-    { from: "f-log", to: "x-state", cluster: "infra" }, { from: "f-metrics", to: "x-state", cluster: "infra" }, { from: "f-trace", to: "x-otel", cluster: "infra" }
+    { from: "f-log", to: "x-state", cluster: "infra" }, { from: "f-metrics", to: "x-state", cluster: "infra" }, { from: "f-trace", to: "x-otel", cluster: "infra" }, { from: "f-log", to: "x-otel", cluster: "infra" }
   ];
 
   /* ---------- engine ---------- */

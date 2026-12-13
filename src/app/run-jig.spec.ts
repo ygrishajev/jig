@@ -18,6 +18,7 @@ import {
   SandboxUnavailable,
 } from '../ports/agent-session.js';
 import { GitCommandFailed } from '../ports/git-failures.js';
+import type { RunTelemetry } from '../ports/observability.js';
 import type { InvocationRecords } from '../ports/run-records.js';
 import { MetricsLogCorrupt, RunInProgress } from '../ports/run-state-failures.js';
 import {
@@ -406,12 +407,13 @@ describe('runJig over supplied capabilities', () => {
           input.credentials ? Result.err(input.credentials) : Result.ok(),
         ),
         ensureImage: vi.fn<RunSandbox['ensureImage']>(async () => Result.ok()),
-        startTelemetry: vi.fn(async () => ({
-          observer: { handle: () => {}, currentTraceparent: () => undefined },
-          shutdown: async () => {
-            released.push('shutdown');
-          },
-        })),
+        startTelemetry: vi.fn(async () =>
+          mock<RunTelemetry>({
+            shutdown: async () => {
+              released.push('shutdown');
+            },
+          }),
+        ),
         openScope: vi.fn(async () => (input.opened ? Result.err(input.opened) : Result.ok(scope))),
       }),
     } satisfies RunCapabilities;
