@@ -4,7 +4,8 @@ import type { MetricsSummary, OperationalTotals } from '../domain/metrics.js';
 /**
  * One line for a PR footer or a status line, e.g. "whole run: 9 agent calls · 412k tokens ·
  * $1.84 · this machine: 2 slices · 1 review round · 18m 3s". Cost and tokens are what the agents
- * reported; a total that some calls did not report says how many calls it covers.
+ * reported; a total that some calls did not report says how many calls it covers, and one that
+ * holds calls whose accounting fell short says how many.
  */
 export function formatSummary({ wholeRun, thisMachine }: MetricsSummary): string {
   return [
@@ -28,7 +29,11 @@ function agentCallParts(totals: AgentCallTotals): string[] {
     totals.calls,
     (usd) => `$${usd.toFixed(2)}`,
   );
-  return [calls, tokens ?? 'tokens unknown', cost ?? 'cost unknown'];
+  return [
+    calls,
+    tokens ? `${tokens}${incompleteNote(totals.tokensIncomplete)}` : 'tokens unknown',
+    cost ?? 'cost unknown',
+  ];
 }
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
@@ -50,6 +55,11 @@ function compact(count: number): string {
   return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
     .format(count)
     .toLowerCase();
+}
+
+/** Calls whose accounting fell short make their tokens a lower bound, so the line says how many. */
+function incompleteNote(calls: number): string {
+  return calls > 0 ? ` (${plural(calls, 'call')} incomplete)` : '';
 }
 
 function operationalParts(totals: OperationalTotals): string[] {

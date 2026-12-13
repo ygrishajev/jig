@@ -17,6 +17,7 @@ describe('formatSummary', () => {
         costReported: 9,
         tokens: 412_000,
         tokensReported: 9,
+        tokensIncomplete: 0,
       },
       thisMachine: someOperationalTotals({
         slicesCommitted: 1,
@@ -33,7 +34,14 @@ describe('formatSummary', () => {
 
   it('says how many calls a partly reported total covers', () => {
     const summary = aMetricsSummary({
-      wholeRun: { calls: 5, costUsd: 0.5, costReported: 2, tokens: 1200, tokensReported: 3 },
+      wholeRun: {
+        calls: 5,
+        costUsd: 0.5,
+        costReported: 2,
+        tokens: 1200,
+        tokensReported: 3,
+        tokensIncomplete: 0,
+      },
     });
 
     expect(formatSummary(summary)).toMatch(
@@ -41,10 +49,26 @@ describe('formatSummary', () => {
     );
   });
 
+  it('labels a token total that holds calls whose accounting fell short as incomplete', () => {
+    const summary = aMetricsSummary({
+      wholeRun: {
+        calls: 4,
+        costReported: 0,
+        tokens: 2500,
+        tokensReported: 3,
+        tokensIncomplete: 2,
+      },
+    });
+
+    expect(formatSummary(summary)).toMatch(
+      /^whole run: 4 agent calls · 2\.5k tokens from 3 of 4 calls \(2 calls incomplete\) · cost unknown · /,
+    );
+  });
+
   it('shows cost and tokens no call reported as unknown, never as zero', () => {
     const calls = faker.number.int({ min: 1, max: 9 });
     const summary = aMetricsSummary({
-      wholeRun: { calls, costReported: 0, tokensReported: 0 },
+      wholeRun: { calls, costReported: 0, tokensReported: 0, tokensIncomplete: 0 },
     });
 
     expect(formatSummary(summary)).toMatch(

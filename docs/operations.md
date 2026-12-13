@@ -30,19 +30,42 @@ on a machine without the local report files.
 
 - **Whole run** (`wholeRun`): every agent call the run saved in its state, on any machine
   and in any invocation: `calls`, and `costUsd` and `tokens` with `costReported` and
-  `tokensReported`, the number of calls each total covers. Cost and tokens are what the
+  `tokensReported`, the number of calls each total covers, and `tokensIncomplete`, how many of
+  the calls in `tokens` hold an incomplete subtotal. Cost and tokens are what the
   agents reported; jig does not estimate them. A total is absent, and shown as unknown,
   when no call reported it, so unknown usage never reads as zero; a total that only some
-  calls reported names how many of them it covers.
+  calls reported names how many of them it covers, and one that holds incomplete subtotals
+  says how many calls are incomplete. `tokens` counts cached input once, as cache reads.
 - **This machine** (`thisMachine`): `steps`, `retries`, `reviewRounds`, `slicesCommitted`,
   `linesChanged` and `durationMs`, from `metrics.jsonl` on the machine that reports them.
 
 Each agent call, a correction after unusable output and each retried attempt included, is
 one record in the run's saved state. A record names the call's role, the agent and model
 alias the config chose for it, when it started, how long it took, whether it completed, went
-idle past `agentIdleTimeoutSeconds` or failed otherwise, and the usage the agent reported;
+idle past `agentIdleTimeoutSeconds` or failed otherwise, and the usage jig accepted for it;
 it holds no prompt or reply. The record schema is `agentCallSchema` in
 [`src/domain/agent-call.ts`](../src/domain/agent-call.ts).
+
+### Codex usage
+
+Codex reports no cost, so a Codex call's cost is unknown; jig does not price it from the model
+or the login. Each `turn.completed` event in the stream of `codex exec --json` carries the
+running total of its Codex session, not one turn's usage, so jig records each verified increase
+of that total: uncached input (`input_tokens` minus `cached_input_tokens`) as `input`,
+`cached_input_tokens` as `cacheRead` and `output_tokens` as `output`. Cache writes and
+reasoning tokens stay unknown. A fresh call counts from zero; a correction, which resumes the
+last Codex session with `codex exec resume --last`, counts only what it adds to the total the
+call before it ended on, provided both name the same `thread.started` thread. A repeated total
+within a call counts once.
+
+A call loses its accounting at the first line that is not JSON, a completion or thread event
+without valid counts, a thread it cannot match, a total that falls, a first completion that adds
+nothing to the total it starts from, or a failure or idle timeout; a call that ends without a valid completion has none
+to lose. Its record keeps what was accepted before the gap, marked `tokensIncomplete: true`, and
+a call with nothing accepted has no usage at all. The resume after such a call cannot split the
+session total between the two calls, so its usage is unknown too. A gap retracts no usage
+already reported and adds no usage event of its own. Claude and opencode report what
+each event used, so their usage events add up.
 
 Call records reach the saved state with the saves the run already makes: after each step,
 when a step blocks the run, and when a run leaves a pause. A call still running when the

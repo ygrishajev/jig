@@ -38,12 +38,12 @@ import type { SessionCloseFailure } from '../../ports/run-session.js';
 import type { SandboxGit } from '../../ports/sandbox-git.js';
 import { refuseSymlinks } from '../find-symlink.js';
 import { AgentCallInProgress, type AgentCallRecording } from './agent-call-recording.js';
-import type { AgentLauncher } from './agents.js';
+import { type AgentLauncher, runsCodex } from './agents.js';
 import { type CodexAuthCache, openCodexAuthCache } from './codex-auth.js';
 import { hookManagerOf } from './git-hooks.js';
 import { type PrivateClone, privateCloneDocker, shellQuote } from './private-clone-docker.js';
 import { extractOutput, OUTPUT_TAG, outputInstruction } from './structured-output.js';
-import { usageFromStreamLine } from './usage.js';
+import { SessionUsageAccountant, type UsageSink } from './usage-accounting.js';
 
 /**
  * Why a sandbox did not open. The configuration, credential, preparation and local file failures
@@ -104,6 +104,8 @@ interface SetupStep {
  * container, over a private clone; sandcastle keeps a worktree of the run branch on the host.
  */
 export class SandcastleSession implements AgentSession, SandboxGit {
+  private readonly usage = new SessionUsageAccountant();
+
   private constructor(
     private readonly sandbox: Sandbox,
     private readonly options: SandcastleSessionOptions,
@@ -181,7 +183,14 @@ export class SandcastleSession implements AgentSession, SandboxGit {
   }: AgentInvocation): Promise<Result<string, AgentRunFailed>> {
     const agent = this.agentFor(role);
     const call = new AgentCallInProgress(role, this.options.callRecording);
-    const reply = await this.reply(role, continues ? continuing(agent) : agent, prompt, call);
+    const reply = await this.usage.account(
+      { agent, continues },
+      this.usageSinkFor(role, call),
+      (readLine) =>
+        this.reply(role, continues ? continuing(agent) : agent, prompt, (event) =>
+          this.publishAgentEvent(role, event, readLine),
+        ),
+    );
     call.ended(reply.isOk() ? 'completed' : reply.error.ending);
     return reply.mapError(({ failure }) => failure);
   }
@@ -190,11 +199,23 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     return this.options.agents[role].launch(this.options.traceContext?.currentTraceparent());
   }
 
+  /** Each accepted measurement goes to the call's record and out as a run event, once. */
+  private usageSinkFor(role: AgentRole, call: AgentCallInProgress): UsageSink {
+    const { runId, events } = this.options;
+    return {
+      reported: (usage) => {
+        call.reported(usage);
+        events.publish({ type: 'agentUsage', runId, role, ...usage });
+      },
+      tokensIncomplete: () => call.tokensIncomplete(),
+    };
+  }
+
   private reply(
     role: AgentRole,
     agent: AgentProvider,
     prompt: string,
-    call: AgentCallInProgress,
+    onAgentStreamEvent: (event: AgentStreamEvent) => void,
   ): Promise<Result<string, InvocationFailure>> {
     return Result.tryPromise({
       try: async () => {
@@ -202,11 +223,7 @@ export class SandcastleSession implements AgentSession, SandboxGit {
           agent,
           prompt,
           idleTimeoutSeconds: this.options.idleTimeoutSeconds,
-          logging: {
-            type: 'file',
-            path: this.options.agentLogFile,
-            onAgentStreamEvent: (event) => this.publishAgentEvent(role, call, event),
-          },
+          logging: { type: 'file', path: this.options.agentLogFile, onAgentStreamEvent },
         });
         return result.stdout;
       },
@@ -221,19 +238,13 @@ export class SandcastleSession implements AgentSession, SandboxGit {
 
   private publishAgentEvent(
     role: AgentRole,
-    call: AgentCallInProgress,
     event: AgentStreamEvent,
+    readLine: (line: string) => void,
   ): void {
     const { runId, events } = this.options;
     if (event.type === 'text')
       events.publish({ type: 'agentMessage', runId, role, text: event.message });
-    if (event.type === 'raw') {
-      const usage = usageFromStreamLine(event.line);
-      if (usage) {
-        call.reported(usage);
-        events.publish({ type: 'agentUsage', runId, role, ...usage });
-      }
-    }
+    if (event.type === 'raw') readLine(event.line);
     if (event.type === 'toolCall') {
       events.publish({
         type: 'agentToolCall',
@@ -489,7 +500,7 @@ function continuing(agent: AgentProvider): AgentProvider {
     ...agent,
     buildPrintCommand: (options) => {
       const built = agent.buildPrintCommand(options);
-      if (agent.name === 'codex') {
+      if (runsCodex(agent)) {
         return {
           ...built,
           command: `${built.command.replace(/^codex exec\b/, 'codex exec resume --last')} -`,

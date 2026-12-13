@@ -484,6 +484,7 @@ export function someAgentCallTotals({
     costReported: calls,
     tokens: faker.number.int({ min: 0, max: 2_000_000 }),
     tokensReported: calls,
+    tokensIncomplete: 0,
     ...rest,
   };
 }

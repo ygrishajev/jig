@@ -505,8 +505,8 @@ svg text{font-family:var(--sans)}
     ["sandbox.run", "the agent for the role — claude, opencode or codex — with an idle timeout.", "ext"],
     ["Read the tagged result", "the last <jig-output> JSON in the reply, validated with zod.", "domain"],
     ["Unusable result", "one correction in the same session (--continue; codex exec resume --last).", "fail"],
-    ["Stream events", "tool calls, messages and usage, published as run events.", "infra"],
-    ["Record the call", "each finished call, a correction included, goes to the run's PendingAgentCalls with its role, configured agent and model, timing, ending and reported usage; no prompt or reply.", "domain"]
+    ["Stream events", "tool calls, messages and usage, published as run events; Codex session totals count only their verified increases (usage-accounting.ts).", "infra"],
+    ["Record the call", "each finished call, a correction included, goes to the run's PendingAgentCalls with its role, configured agent and model, timing, ending and accepted usage, marked tokensIncomplete after an accounting gap; no prompt or reply.", "domain"]
   ]);
   var cFExec = flowCv("xe", "Exec", "Commands in the run's container.", [
     ["sandbox.exec", "verifyCommand and init's checks, in the same warm container.", "ext"],

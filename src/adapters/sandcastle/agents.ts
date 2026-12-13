@@ -100,6 +100,10 @@ function modelProvider(model: string): string {
   return model.split('/')[0] ?? model;
 }
 
+export function runsCodex(agent: AgentProvider): boolean {
+  return agent.name === 'codex';
+}
+
 /** Checks the step's model once; the launcher it returns builds only from the resolved one. */
 export function agentLauncher(
   provider: AgentName,
