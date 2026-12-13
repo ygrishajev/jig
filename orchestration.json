@@ -156,7 +156,8 @@
     "refactor-domain-assign-error-ownership-8ba14cb6:blocked:d0b3398d0e2f4b82d49a1e2e2adbb7219eabcf0b": "https://github.com/ygrishajev/jig/issues/56#issuecomment-7102796645",
     "refactor-domain-assign-error-ownership-8ba14cb6:blocked:6e3d86459ac56af34bce7ea1719451089718a4c2": "https://github.com/ygrishajev/jig/issues/56#issuecomment-7103273553",
     "refactor-cli-public-application-api-and-4843ab3b:blocked:0730c317ea7894061d4ae8a638792d513b7c9557": "https://github.com/ygrishajev/jig/issues/58#issuecomment-7146227914",
-    "feat-pr-show-a-plain-summary-of-each-92c35b22:stuck:c8c2bc81dbb182fb938768c76244db58422b2e25": "https://github.com/ygrishajev/jig/issues/95#issuecomment-7352718576"
+    "feat-pr-show-a-plain-summary-of-each-92c35b22:stuck:c8c2bc81dbb182fb938768c76244db58422b2e25": "https://github.com/ygrishajev/jig/issues/95#issuecomment-7352718576",
+    "end-every-finished-run-as-done-merged-or-19a8f99f:blocked:7d2002b054b4cbe79a585e48d826f1a9aede1a30": "https://github.com/ygrishajev/jig/issues/96#issuecomment-7673049543"
   },
   "refusals": {
     "ygrishajev/jig#59@451ecbb1482615de2b63cd96047bf473d3af2252": {
