@@ -28,6 +28,7 @@ describe('totalAgentCalls', () => {
       costReported: 2,
       tokens: 127,
       tokensReported: 2,
+      tokensIncomplete: 0,
     });
   });
 
@@ -37,7 +38,7 @@ describe('totalAgentCalls', () => {
       anAgentCall({ usage: { tokens: {} } }),
     ]);
 
-    expect(totals).toEqual({ calls: 2, costReported: 0, tokensReported: 0 });
+    expect(totals).toEqual({ calls: 2, costReported: 0, tokensReported: 0, tokensIncomplete: 0 });
   });
 
   it('keeps a reported zero apart from what calls did not report', () => {
@@ -54,6 +55,27 @@ describe('totalAgentCalls', () => {
       costReported: 1,
       tokens,
       tokensReported: 1,
+      tokensIncomplete: 0,
+    });
+  });
+
+  it('adds an incomplete subtotal to the tokens once, and counts the calls that hold one', () => {
+    const input = faker.number.int({ min: 1, max: 10_000 });
+    const cacheRead = faker.number.int({ min: 1, max: 10_000 });
+    const output = faker.number.int({ min: 1, max: 10_000 });
+
+    const totals = totalAgentCalls([
+      anAgentCall({ usage: { tokens: { input, cacheRead }, tokensIncomplete: true } }),
+      anAgentCall({ usage: { tokens: { output } } }),
+      anAgentCall({ usage: undefined }),
+    ]);
+
+    expect(totals).toEqual({
+      calls: 3,
+      costReported: 0,
+      tokens: input + cacheRead + output,
+      tokensReported: 2,
+      tokensIncomplete: 1,
     });
   });
 });

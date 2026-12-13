@@ -5,6 +5,11 @@ import type {
   SandboxRunOptions,
 } from '@ai-hero/sandcastle';
 import { faker } from '@faker-js/faker';
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+} from '@opentelemetry/sdk-trace-base';
 import { panic } from 'better-result';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -13,13 +18,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
-import { runId } from '../../../tests/support/builders.js';
-import { RecordingEventSink, SteppingClock } from '../../../tests/support/fakes.js';
+import { aFeaturePlan, aRunState, runId } from '../../../tests/support/builders.js';
+import {
+  InMemoryRunStore,
+  RecordingEventSink,
+  SteppingClock,
+} from '../../../tests/support/fakes.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import type { AgentChoice } from '../../config/agent-policy.js';
 import { AGENT_NAMES } from '../../domain/agent-name.js';
 import { byRole } from '../../domain/agent-role.js';
+import { checkpointWithAgentCalls } from '../../flow/checkpoint.js';
+import { TracingObserver } from '../../observers/tracing-observer.js';
 import {
   AgentOutputInvalid,
   type AgentRole,
@@ -29,12 +40,13 @@ import {
   SetupCommandFailed,
 } from '../../ports/agent-session.js';
 import { LocalPreparationFailed } from '../../ports/local-state.js';
-import type { CurrentTraceContext } from '../../ports/observability.js';
+import type { CurrentTraceContext, EventSink } from '../../ports/observability.js';
 import { InMemoryPendingAgentCalls } from '../run-store/in-memory-pending-agent-calls.js';
 import { type AgentLauncher, agentLauncher } from './agents.js';
 import { openCodexAuthCache } from './codex-auth.js';
 import { type SandboxFactory, SandcastleSession } from './sandcastle-session.js';
 import { OUTPUT_TAG } from './structured-output.js';
+import type { CodexTotal } from './usage.js';
 
 describe('SandcastleSession', () => {
   it('uses Codex resume syntax when correcting invalid output', async () => {
@@ -317,6 +329,142 @@ describe('SandcastleSession', () => {
     expect(calls.snapshot()).toEqual([]);
   });
 
+  it('saves one record per Codex call with only the verified increase of each, and publishes each once', async () => {
+    const threadId = faker.string.uuid();
+    const first = { input: 400, cachedInput: 100, output: 50 };
+    const second = { input: 700, cachedInput: 250, output: 90 };
+    const { open, events, calls, agents } = await setup({
+      replies: [
+        {
+          stdout: faker.lorem.paragraph(),
+          events: [codexThread(threadId), codexCompletion(first), codexCompletion(first)],
+        },
+        {
+          stdout: tagged(outputAnswer()),
+          events: [codexThread(threadId), codexCompletion(second)],
+        },
+      ],
+    });
+    agents.planner = unwrap(agentLauncher('codex', faker.word.noun()));
+
+    await (await open()).runForOutput(outputCall());
+
+    const usages = [
+      { tokens: { input: 300, cacheRead: 100, output: 50 } },
+      { tokens: { input: 150, cacheRead: 150, output: 40 } },
+    ];
+    expect((await checkpointed(calls)).map((call) => call.usage)).toStrictEqual(usages);
+    expect(events.ofType('agentUsage').map(({ costUsd, tokens }) => ({ costUsd, tokens }))).toEqual(
+      usages,
+    );
+  });
+
+  it('keeps the total a Codex call accepted before a truncated completion, and leaves its resume unknown', async () => {
+    const threadId = faker.string.uuid();
+    const { open, events, calls, agents } = await setup({
+      replies: [
+        {
+          stdout: faker.lorem.paragraph(),
+          events: [
+            codexThread(threadId),
+            codexCompletion({ input: 100, cachedInput: 0, output: 0 }),
+            rawLine(codexCompletionLine({ input: 140, cachedInput: 0, output: 0 }).slice(0, 30)),
+          ],
+        },
+        {
+          stdout: tagged(outputAnswer()),
+          events: [
+            codexThread(threadId),
+            codexCompletion({ input: 180, cachedInput: 0, output: 0 }),
+          ],
+        },
+      ],
+    });
+    agents.planner = unwrap(agentLauncher('codex', faker.word.noun()));
+
+    await (await open()).runForOutput(outputCall());
+
+    const saved = await checkpointed(calls);
+    expect(saved).toHaveLength(2);
+    expect(saved[0].usage).toStrictEqual({
+      tokens: { input: 100, cacheRead: 0, output: 0 },
+      tokensIncomplete: true,
+    });
+    expect(saved[1]).not.toHaveProperty('usage');
+    expect(events.ofType('agentUsage').map(({ tokens }) => tokens)).toEqual([
+      { input: 100, cacheRead: 0, output: 0 },
+    ]);
+  });
+
+  it('marks the usage of a Codex call that went quiet after a total as incomplete', async () => {
+    const { open, calls, agents } = await setup({
+      replies: [
+        {
+          fail: sandcastleFailure('AgentIdleTimeoutError'),
+          events: [
+            codexThread(faker.string.uuid()),
+            codexCompletion({ input: 20, cachedInput: 5, output: 3 }),
+          ],
+        },
+      ],
+    });
+    agents.implementer = unwrap(agentLauncher('codex', faker.word.noun()));
+
+    await (await open()).run({ role: 'implementer', prompt: faker.lorem.paragraph() });
+
+    expect(calls.snapshot()).toMatchObject([
+      {
+        ending: 'idleTimeout',
+        usage: { tokens: { input: 15, cacheRead: 5, output: 3 }, tokensIncomplete: true },
+      },
+    ]);
+  });
+
+  it("puts each accepted Codex increase on the open step's span as reported, and nothing for a call without usage", async () => {
+    const exporter = new InMemorySpanExporter();
+    const tracing = new TracingObserver(
+      new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }).getTracer(
+        'test',
+      ),
+    );
+    const { open, agents, id } = await setup({
+      events: { publish: (event) => tracing.handle(event) },
+      replies: [
+        {
+          stdout: '',
+          events: [
+            codexThread(faker.string.uuid()),
+            codexCompletion({ input: 60, cachedInput: 10, output: 7 }),
+          ],
+        },
+        { stdout: '', events: [codexThread(faker.string.uuid())] },
+      ],
+    });
+    agents.reviewer = unwrap(agentLauncher('codex', faker.word.noun()));
+    const at = { phase: 'planning', sliceId: undefined, sliceStatus: undefined } as const;
+    const session = await open();
+
+    tracing.handle({ type: 'stepStarted', runId: id, at });
+    await session.run({ role: 'reviewer', prompt: faker.lorem.paragraph() });
+    await session.run({ role: 'reviewer', prompt: faker.lorem.paragraph() });
+    tracing.handle({
+      type: 'stepFinished',
+      runId: id,
+      at,
+      outcome: { type: 'featurePlanned', plan: aFeaturePlan() },
+      durationMs: 1,
+    });
+
+    expect(exporter.getFinishedSpans()[0].events.map((event) => event.attributes)).toStrictEqual([
+      {
+        'gen_ai.agent.name': 'reviewer',
+        'gen_ai.usage.input_tokens': 50,
+        'gen_ai.usage.output_tokens': 7,
+        'jig.usage.cache_read_tokens': 10,
+      },
+    ]);
+  });
+
   it("returns a command's exit code with its stdout and stderr together", async () => {
     const stdout = faker.lorem.sentence();
     const stderr = faker.lorem.sentence();
@@ -505,6 +653,7 @@ describe('SandcastleSession', () => {
     execResults?: { exitCode: number; stderr?: string }[];
     outsideARun?: boolean;
     traceparents?: (string | undefined)[];
+    events?: EventSink;
   }) {
     const repoRoot = await tempDirectory('jig-session-');
     if (input.husky) await mkdir(path.join(repoRoot, '.husky'));
@@ -576,7 +725,7 @@ describe('SandcastleSession', () => {
           setupTimeoutSeconds: input.setupTimeoutSeconds ?? 60,
           idleTimeoutSeconds: 60,
           agentLogFile: path.join(repoRoot, 'agents.log'),
-          events,
+          events: input.events ?? events,
           traceContext: input.traceparents && changingTraceContext(input.traceparents),
           logger: pino({ level: 'silent' }),
           callRecording: input.outsideARun
@@ -662,6 +811,39 @@ function usageLine({ cost, input }: { cost: number; input: number }) {
     timestamp: new Date(),
   };
   return { event, input };
+}
+
+function rawLine(line: string): AgentStreamEvent {
+  return { type: 'raw', line, iteration: 1, timestamp: new Date() };
+}
+
+function codexThread(threadId: string) {
+  return rawLine(JSON.stringify({ type: 'thread.started', thread_id: threadId }));
+}
+
+/** A Codex `turn.completed` line carrying the session's running total. */
+function codexCompletionLine(total: CodexTotal) {
+  return JSON.stringify({
+    type: 'turn.completed',
+    usage: {
+      input_tokens: total.input,
+      cached_input_tokens: total.cachedInput,
+      output_tokens: total.output,
+    },
+  });
+}
+
+function codexCompletion(total: CodexTotal) {
+  return rawLine(codexCompletionLine(total));
+}
+
+/** The agent calls a run saves at its next checkpoint, as its saved state holds them. */
+async function checkpointed(calls: InMemoryPendingAgentCalls) {
+  const saved = await checkpointWithAgentCalls(aRunState({ agentCalls: [] }), {
+    store: new InMemoryRunStore(),
+    calls,
+  });
+  return unwrap(saved).agentCalls;
 }
 
 /** Where a fake launcher records the traceparent a provider was launched with. */

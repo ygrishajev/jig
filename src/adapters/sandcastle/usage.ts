@@ -1,20 +1,33 @@
+import { Result } from 'better-result';
 import { z } from 'zod';
 
 import type { AgentUsage } from '../../domain/usage.js';
+import { messageOf } from '../../failures/messages.js';
+
+/** What one raw line of `codex exec --json` means for usage accounting. */
+export type CodexStreamLine =
+  | { kind: 'thread'; threadId: string }
+  | { kind: 'completion'; total: CodexTotal }
+  | { kind: 'invalidAccounting' }
+  | { kind: 'unrelated' }
+  | { kind: 'unparseable' };
+
+/** The running session total a Codex `turn.completed` reports; `input` includes `cachedInput`. */
+export interface CodexTotal {
+  input: number;
+  cachedInput: number;
+  output: number;
+}
 
 /**
- * The usage an agent's raw stream line reports, if it reports any; agents price their own calls.
- * A count the line leaves out stays unknown rather than becoming zero.
+ * The usage a Claude or opencode raw stream line reports, if it reports any; agents price their
+ * own calls. A count the line leaves out stays unknown rather than becoming zero.
  */
 export function usageFromStreamLine(line: string): AgentUsage | undefined {
-  let event: unknown;
-  try {
-    event = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
+  const event = jsonOf(line);
+  if (event.isErr()) return undefined;
 
-  const claude = claudeResultSchema.safeParse(event);
+  const claude = claudeResultSchema.safeParse(event.value);
   if (claude.success) {
     const usage = claude.data.usage;
     return onlyReported({
@@ -29,7 +42,7 @@ export function usageFromStreamLine(line: string): AgentUsage | undefined {
     });
   }
 
-  const opencode = opencodeStepSchema.safeParse(event);
+  const opencode = opencodeStepSchema.safeParse(event.value);
   if (opencode.success) {
     const { cost, tokens } = opencode.data.part;
     return onlyReported({
@@ -44,6 +57,10 @@ export function usageFromStreamLine(line: string): AgentUsage | undefined {
     });
   }
   return undefined;
+}
+
+function jsonOf(line: string): Result<unknown, string> {
+  return Result.try({ try: (): unknown => JSON.parse(line), catch: messageOf });
 }
 
 const tokenCount = z.number().int().nonnegative().optional();
@@ -81,3 +98,45 @@ const opencodeStepSchema = z.object({
     }),
   }),
 });
+
+export function codexStreamLine(line: string): CodexStreamLine {
+  const event = jsonOf(line);
+  if (event.isErr()) return { kind: 'unparseable' };
+  const typed = typedEventSchema.safeParse(event.value);
+  if (!typed.success) return { kind: 'unrelated' };
+  if (typed.data.type === 'thread.started') {
+    const thread = codexThreadSchema.safeParse(event.value);
+    return thread.success
+      ? { kind: 'thread', threadId: thread.data.thread_id }
+      : { kind: 'invalidAccounting' };
+  }
+  if (typed.data.type === 'turn.completed') {
+    const completion = codexCompletionSchema.safeParse(event.value);
+    return completion.success
+      ? { kind: 'completion', total: completion.data }
+      : { kind: 'invalidAccounting' };
+  }
+  return { kind: 'unrelated' };
+}
+
+const typedEventSchema = z.object({ type: z.string() });
+
+const codexThreadSchema = z.object({ thread_id: z.string().min(1) });
+
+const codexCount = z.number().int().nonnegative().safe();
+
+/** Codex copies the session's running total into each `turn.completed`, not that turn's usage. */
+const codexCompletionSchema = z
+  .object({
+    usage: z.object({
+      input_tokens: codexCount,
+      cached_input_tokens: codexCount,
+      output_tokens: codexCount,
+    }),
+  })
+  .refine(({ usage }) => usage.cached_input_tokens <= usage.input_tokens)
+  .transform(({ usage }): CodexTotal => ({
+    input: usage.input_tokens,
+    cachedInput: usage.cached_input_tokens,
+    output: usage.output_tokens,
+  }));
