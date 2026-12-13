@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import { Result } from 'better-result';
+import { panic, Result } from 'better-result';
 import path from 'node:path';
 import type { Logger } from 'pino';
 import { simpleGit } from 'simple-git';
@@ -131,7 +131,7 @@ describe('implementGithubIssue on real git', () => {
       agent.script('describer', aDescription());
     } else scriptWholeRun(agent);
     const sessionCredentials: Record<string, string>[] = [];
-    const openSandboxedRuntime = runRuntimeFactory({
+    const openSandboxedRuntime = runRuntimeFactory(faker.system.semver(), {
       logLevel: 'silent',
       consoleLog: () => logger,
       runSettings: (config) => ({
@@ -140,11 +140,12 @@ describe('implementGithubIssue on real git', () => {
         retryDelayMs: 0,
       }),
       openSession: async (context, input) => {
-        const { run, events } = input;
+        const { run, agentCalls } = input;
         const options = unwrap(sandcastleSessionOptions({ ...context, imageName }, input));
         sessionCredentials.push(options.credentials);
         await openRunWorktree({ repoRoot: context.repoRoot, ...run });
-        return Result.ok(agent.reportUsageTo(events, run.runId));
+        if (!agentCalls) panic('A run opened its sandbox without recording its agent calls');
+        return Result.ok(agent.recordCallsTo(agentCalls.calls));
       },
     });
     const openRuntime = (request: RuntimeRequest): RunRuntime =>

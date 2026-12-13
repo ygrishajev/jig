@@ -12,6 +12,7 @@ import type {
   RunTelemetry,
   WarningLog,
 } from '../ports/observability.js';
+import type { PendingAgentCalls } from '../ports/pending-agent-calls.js';
 import type { RunSession } from '../ports/run-session.js';
 import type { RunStore } from '../ports/run-store.js';
 import type { Workspace } from '../ports/workspace.js';
@@ -30,10 +31,13 @@ export interface RunScopeParts {
   readonly log: WarningLog;
   /** The run's events, heard by its observers and by `telemetry`'s, and its own log. */
   reportingFor(run: RunIdentity, telemetry: RunTelemetry | undefined): RunReporting;
+  /** Holds the agent calls the run's sandbox finishes until its engine saves them. */
+  pendingAgentCalls(): PendingAgentCalls;
   /** `traceContext` is the run's step context, which the session asks at each agent call. */
   openSession(
     run: RunIdentity,
     events: EventSink,
+    calls: PendingAgentCalls,
     traceContext: CurrentTraceContext | undefined,
   ): Promise<Result<RunSession, SandboxOpenFailure>>;
   workspaceFor(run: RunIdentity, session: RunSession): Workspace;
@@ -64,12 +68,13 @@ export async function acquireRunScope(
 ): Promise<Result<RunScope, SandboxOpenFailure>> {
   const run: RunIdentity = { runId, baseBranch };
   const reporting = parts.reportingFor(run, telemetry);
+  const calls = parts.pendingAgentCalls();
   const disposeReporting: Release<never> = async () => {
     await reporting.dispose();
     return Result.ok();
   };
   const opened = await releasingOnPanic(
-    () => openSessionRetrying(parts, run, reporting, telemetry?.observer),
+    () => openSessionRetrying(parts, { run, reporting, calls, traceContext: telemetry?.observer }),
     [disposeReporting],
     parts.log,
   );
@@ -79,7 +84,7 @@ export async function acquireRunScope(
   }
   const session = opened.value;
   return releasingOnPanic(
-    async () => Result.ok(scopeOver(parts, { run, store, reporting, session })),
+    async () => Result.ok(scopeOver(parts, { run, store, reporting, session, calls })),
     [() => session.close(), disposeReporting],
     parts.log,
   );
@@ -91,12 +96,20 @@ export async function acquireRunScope(
  */
 function openSessionRetrying(
   parts: RunScopeParts,
-  run: RunIdentity,
-  reporting: RunReporting,
-  traceContext: CurrentTraceContext | undefined,
+  {
+    run,
+    reporting,
+    calls,
+    traceContext,
+  }: {
+    run: RunIdentity;
+    reporting: RunReporting;
+    calls: PendingAgentCalls;
+    traceContext: CurrentTraceContext | undefined;
+  },
 ): Promise<Result<RunSession, SandboxOpenFailure>> {
   return retryResult<RunSession, SandboxOpenFailure>(
-    () => parts.openSession(run, reporting.events, traceContext),
+    () => parts.openSession(run, reporting.events, calls, traceContext),
     {
       ...transientRetryPolicy(parts.settings),
       onFailedAttempt: ({ error, attempt }) =>
@@ -112,11 +125,19 @@ function scopeOver(
     store,
     reporting,
     session,
-  }: { run: RunIdentity; store: RunStore; reporting: RunReporting; session: RunSession },
+    calls,
+  }: {
+    run: RunIdentity;
+    store: RunStore;
+    reporting: RunReporting;
+    session: RunSession;
+    calls: PendingAgentCalls;
+  },
 ): RunScope {
   const engineDependencies: EngineDependencies = {
     ports: { agent: session, workspace: parts.workspaceFor(run, session) },
     store,
+    calls,
     events: reporting.events,
     clock: parts.clock,
     settings: parts.settings,

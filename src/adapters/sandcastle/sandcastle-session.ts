@@ -15,6 +15,7 @@ import type { Logger } from 'pino';
 import { z, type ZodType } from 'zod';
 
 import type { ConfigInvalid } from '../../config/errors.js';
+import type { AgentCallEnding } from '../../domain/agent-call.js';
 import type { RunId } from '../../domain/run-id.js';
 import { runBranchFor } from '../../domain/run-state.js';
 import { messageOf } from '../../failures/messages.js';
@@ -36,6 +37,7 @@ import type { CurrentTraceContext, EventSink } from '../../ports/observability.j
 import type { SessionCloseFailure } from '../../ports/run-session.js';
 import type { SandboxGit } from '../../ports/sandbox-git.js';
 import { refuseSymlinks } from '../find-symlink.js';
+import { AgentCallInProgress, type AgentCallRecording } from './agent-call-recording.js';
 import type { AgentLauncher } from './agents.js';
 import { type CodexAuthCache, openCodexAuthCache } from './codex-auth.js';
 import { hookManagerOf } from './git-hooks.js';
@@ -74,6 +76,14 @@ export interface SandcastleSessionOptions {
   /** Which step an agent call runs in, asked when the call starts; absent when telemetry is off. */
   traceContext?: CurrentTraceContext;
   logger: Logger;
+  /** Where each finished agent call is recorded; a sandbox outside a run records none. */
+  callRecording?: AgentCallRecording;
+}
+
+/** A call the sandbox did not finish, classified before its cause becomes an `AgentRunFailed`. */
+interface InvocationFailure {
+  ending: Exclude<AgentCallEnding, 'replied'>;
+  failure: AgentRunFailed;
 }
 
 /** One prompt to a role's agent; `continues` resumes its last conversation in this sandbox. */
@@ -164,13 +174,16 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     return reply.map(() => undefined);
   }
 
-  private invoke({
+  private async invoke({
     role,
     prompt,
     continues,
   }: AgentInvocation): Promise<Result<string, AgentRunFailed>> {
     const agent = this.agentFor(role);
-    return this.reply(role, continues ? continuing(agent) : agent, prompt);
+    const call = new AgentCallInProgress(role, this.options.callRecording);
+    const reply = await this.reply(role, continues ? continuing(agent) : agent, prompt, call);
+    call.ended(reply.isOk() ? 'replied' : reply.error.ending);
+    return reply.mapError(({ failure }) => failure);
   }
 
   private agentFor(role: AgentRole): AgentProvider {
@@ -181,7 +194,8 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     role: AgentRole,
     agent: AgentProvider,
     prompt: string,
-  ): Promise<Result<string, AgentRunFailed>> {
+    call: AgentCallInProgress,
+  ): Promise<Result<string, InvocationFailure>> {
     return Result.tryPromise({
       try: async () => {
         const result = await this.sandbox.run({
@@ -191,23 +205,34 @@ export class SandcastleSession implements AgentSession, SandboxGit {
           logging: {
             type: 'file',
             path: this.options.agentLogFile,
-            onAgentStreamEvent: (event) => this.publishAgentEvent(role, event),
+            onAgentStreamEvent: (event) => this.publishAgentEvent(role, call, event),
           },
         });
         return result.stdout;
       },
-      catch: (error) =>
-        new AgentRunFailed({ message: `The ${role} agent failed: ${messageOf(error)}` }),
+      catch: (error): InvocationFailure => ({
+        ending: sandcastleFailureTag(error) === IDLE_TIMEOUT_TAG ? 'idleTimeout' : 'failed',
+        failure: new AgentRunFailed({
+          message: `The ${role} agent failed: ${messageOf(error)}`,
+        }),
+      }),
     });
   }
 
-  private publishAgentEvent(role: AgentRole, event: AgentStreamEvent): void {
+  private publishAgentEvent(
+    role: AgentRole,
+    call: AgentCallInProgress,
+    event: AgentStreamEvent,
+  ): void {
     const { runId, events } = this.options;
     if (event.type === 'text')
       events.publish({ type: 'agentMessage', runId, role, text: event.message });
     if (event.type === 'raw') {
       const usage = usageFromStreamLine(event.line);
-      if (usage) events.publish({ type: 'agentUsage', runId, role, ...usage });
+      if (usage) {
+        call.reported(usage);
+        events.publish({ type: 'agentUsage', runId, role, ...usage });
+      }
     }
     if (event.type === 'toolCall') {
       events.publish({
@@ -474,6 +499,9 @@ function continuing(agent: AgentProvider): AgentProvider {
     },
   };
 }
+
+/** Sandcastle's failure for an agent that printed nothing for `idleTimeoutSeconds`. */
+const IDLE_TIMEOUT_TAG = 'AgentIdleTimeoutError';
 
 /** How many times an agent is asked, in its own session, to correct output that did not parse. */
 const OUTPUT_CORRECTIONS = 1;

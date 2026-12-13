@@ -32,6 +32,7 @@ import type {
 import { RepositoryInvalid } from '../../src/ports/git-failures.js';
 import type { OperationLog } from '../../src/ports/observability.js';
 import type { SandboxImages } from '../../src/ports/sandbox-images.js';
+import { aSaveStamping } from './builders.js';
 import { InMemoryPresetSource } from './fakes.js';
 
 /**
@@ -85,7 +86,7 @@ export function realStatusCapabilities(
     ...realRepositorySources(),
     context: () => operationContextIn(cwd),
     runRecordsAt: (repoRoot) => new LocalRunRecords(repoRoot),
-    runStoresAt: (repoRoot) => new RepositoryRunStores(repoRoot),
+    runStoresAt: (repoRoot) => new RepositoryRunStores(repoRoot, aSaveStamping()),
     ...overrides,
   };
 }
@@ -103,12 +104,14 @@ export function localRunRuntime(
   }: { sandbox: RunSandbox; log: RunLog; startingPoint?: RunCapabilities['startingPoint'] },
 ) {
   let disposed = false;
+  const stamping = aSaveStamping();
   const runtime: RunRuntime = {
     run: {
       config,
+      ...stamping,
       log,
       lockRun: (runId) => lockRun(repoRoot, runId),
-      runStores: new RepositoryRunStores(repoRoot),
+      runStores: new RepositoryRunStores(repoRoot, stamping),
       startingPoint:
         startingPoint ??
         (async () => {

@@ -1,9 +1,10 @@
 import { Result } from 'better-result';
 import { z } from 'zod';
 
+import { AGENT_NAMES } from '../domain/agent-name.js';
 import { type AgentRole, agentRoleSchema, byRole } from '../domain/agent-role.js';
 import type { RunSettings } from '../domain/settings.js';
-import { AGENT_NAMES, agentNameSchema, resolvedModel } from './agent-policy.js';
+import { agentNameSchema, resolvedModel } from './agent-policy.js';
 import {
   type ConfigContents,
   ConfigNotJson,

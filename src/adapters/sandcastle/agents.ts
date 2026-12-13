@@ -3,11 +3,11 @@ import { Result } from 'better-result';
 
 import {
   type AgentChoice,
-  type AgentName,
   DEFAULT_CLAUDE_MODEL,
   type MissingCredential,
 } from '../../config/agent-policy.js';
 import { ConfigInvalid } from '../../config/errors.js';
+import type { AgentName } from '../../domain/agent-name.js';
 import { SandboxCredentialsInvalid } from '../../ports/agent-session.js';
 import { CREDENTIALS_FILE } from '../local-store/credentials-file.js';
 import { codexLoginProblem } from './codex-auth.js';

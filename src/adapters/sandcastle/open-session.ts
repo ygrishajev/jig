@@ -1,13 +1,15 @@
 import { Result } from 'better-result';
 import type { Logger } from 'pino';
 
+import { resolvedModel } from '../../config/agent-policy.js';
 import type { JigEnvironment } from '../../config/environment.js';
 import type { ConfigInvalid } from '../../config/errors.js';
 import { configuredSteps, type JigConfig, type StepConfig } from '../../config/load-config.js';
-import type { AgentRole } from '../../domain/agent-role.js';
+import { type AgentRole, byRole } from '../../domain/agent-role.js';
 import type { RunIdentity } from '../../domain/run-state.js';
 import type { SandboxCredentialsInvalid } from '../../ports/agent-session.js';
-import type { CurrentTraceContext, EventSink } from '../../ports/observability.js';
+import type { Clock, CurrentTraceContext, EventSink } from '../../ports/observability.js';
+import type { PendingAgentCalls } from '../../ports/pending-agent-calls.js';
 import { agentLogFile } from '../local-store/run-paths.js';
 import { sandboxTelemetryEnvironment } from '../telemetry/open-telemetry.js';
 import { type AgentLauncher, agentLauncher, collectCredentials } from './agents.js';
@@ -25,6 +27,8 @@ export interface OpenSessionInput {
   traceContext?: CurrentTraceContext;
   /** Overrides the configured setup command; `null` starts the sandbox without one. */
   setupCommand?: string | null;
+  /** Where a run's sandbox records each agent call it finishes, timed by `clock`. */
+  agentCalls?: { calls: PendingAgentCalls; clock: Clock };
 }
 
 /** What every sandbox of this repository is started from; `imageName` is the one to run. */
@@ -61,7 +65,7 @@ export async function warnWhenSandcastleEnvAddsVariables(
 /** What the run's sandbox is started with: the configured agents, their credentials and limits. */
 export function sandcastleSessionOptions(
   { repoRoot, config, environment, imageName, logger }: SandcastleContext & { logger: Logger },
-  { run, events, traceContext, setupCommand }: OpenSessionInput,
+  { run, events, traceContext, setupCommand, agentCalls }: OpenSessionInput,
 ): Result<SandcastleSessionOptions, ConfigInvalid | SandboxCredentialsInvalid> {
   const configured = configuredSteps(config);
   if (configured.isErr()) return Result.err(configured.error);
@@ -89,6 +93,13 @@ export function sandcastleSessionOptions(
     events,
     traceContext,
     logger,
+    callRecording: agentCalls && {
+      ...agentCalls,
+      choices: byRole((role) => ({
+        provider: steps[role].provider,
+        model: resolvedModel(steps[role]),
+      })),
+    },
   });
 }
 

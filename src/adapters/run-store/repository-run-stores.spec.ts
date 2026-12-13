@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { aRunState } from '../../../tests/support/builders.js';
+import { aRunState, aSaveStamping } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import { RunStateInvalid } from '../../ports/run-state-failures.js';
@@ -23,7 +23,7 @@ describe('RepositoryRunStores', () => {
     );
     const name = 'load-only-store.mjs';
 
-    const store = unwrap(await new RepositoryRunStores(repoRoot).storeNamed(name));
+    const store = unwrap(await new RepositoryRunStores(repoRoot, aSaveStamping()).storeNamed(name));
 
     expect((await store.peek(state.runId)).unwrap()).toEqual(state);
   });
@@ -42,7 +42,9 @@ describe('RepositoryRunStores', () => {
     const name = 'file-store.mjs';
     const state = aRunState();
 
-    await unwrap(await new RepositoryRunStores(repoRoot).storeNamed(name)).save(state);
+    await unwrap(await new RepositoryRunStores(repoRoot, aSaveStamping()).storeNamed(name)).save(
+      state,
+    );
 
     expect(JSON.parse(await readFile(path.join(repoRoot, 'saved.json'), 'utf-8'))).toMatchObject({
       runId: state.runId,
@@ -59,7 +61,9 @@ describe('RepositoryRunStores', () => {
       );
       const name = 'empty-store.mjs';
 
-      const store = unwrap(await new RepositoryRunStores(repoRoot).storeNamed(name));
+      const store = unwrap(
+        await new RepositoryRunStores(repoRoot, aSaveStamping()).storeNamed(name),
+      );
 
       expect((await store.load(aRunState().runId)).unwrap()).toBeUndefined();
     },
@@ -72,7 +76,7 @@ describe('RepositoryRunStores', () => {
       `export default () => ({ load: async () => ({ phase: 'nowhere' }), save: async () => {} });`,
     );
     const name = 'broken-store.mjs';
-    const store = unwrap(await new RepositoryRunStores(repoRoot).storeNamed(name));
+    const store = unwrap(await new RepositoryRunStores(repoRoot, aSaveStamping()).storeNamed(name));
 
     const loaded = await store.load(aRunState().runId);
 
@@ -89,7 +93,7 @@ describe('RepositoryRunStores', () => {
        });`,
     );
     const name = 'throwing-store.mjs';
-    const store = unwrap(await new RepositoryRunStores(repoRoot).storeNamed(name));
+    const store = unwrap(await new RepositoryRunStores(repoRoot, aSaveStamping()).storeNamed(name));
 
     const loaded = await store.load(aRunState().runId);
 
@@ -110,7 +114,7 @@ describe('RepositoryRunStores', () => {
        });`,
     );
     const name = 'unsaving-store.mjs';
-    const store = unwrap(await new RepositoryRunStores(repoRoot).storeNamed(name));
+    const store = unwrap(await new RepositoryRunStores(repoRoot, aSaveStamping()).storeNamed(name));
 
     const saved = await store.save(aRunState());
 
@@ -129,7 +133,7 @@ describe('RepositoryRunStores', () => {
     );
     const name = 'exploding-store.mjs';
 
-    const opened = await new RepositoryRunStores(repoRoot).storeNamed(name);
+    const opened = await new RepositoryRunStores(repoRoot, aSaveStamping()).storeNamed(name);
 
     expect(opened.isErr() && opened.error).toBeInstanceOf(RunStoreSetupInvalid);
     expect(opened.isErr() && opened.error.message).toBe(
@@ -145,7 +149,7 @@ describe('RepositoryRunStores', () => {
     );
     const name = 'half-a-store.mjs';
 
-    const opened = await new RepositoryRunStores(repoRoot).storeNamed(name);
+    const opened = await new RepositoryRunStores(repoRoot, aSaveStamping()).storeNamed(name);
 
     expect(opened.isErr() && opened.error).toBeInstanceOf(RunStoreSetupInvalid);
     expect(opened.isErr() && opened.error.message).toBe(
@@ -158,7 +162,7 @@ describe('RepositoryRunStores', () => {
     await writeFile(path.join(repoRoot, 'not-a-store.mjs'), 'export const store = {};');
     const name = 'not-a-store.mjs';
 
-    const opened = await new RepositoryRunStores(repoRoot).storeNamed(name);
+    const opened = await new RepositoryRunStores(repoRoot, aSaveStamping()).storeNamed(name);
 
     expect(opened.isErr() && opened.error).toBeInstanceOf(RunStoreSetupInvalid);
   });

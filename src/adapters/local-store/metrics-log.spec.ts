@@ -3,7 +3,7 @@ import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { aCommit, runId, sliceId, tokenUsage } from '../../../tests/support/builders.js';
+import { aCommit, runId, sliceId } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import type { MetricRecord } from '../../domain/metrics.js';
 import type { RunId } from '../../domain/run-id.js';
@@ -14,7 +14,7 @@ import { stateDirectory } from './run-paths.js';
 describe('MetricsLog', () => {
   it('reads back every record it appended, in order', async () => {
     const { log, id } = await setup();
-    const records = [stepRecord(id), agentCallRecord(id), retryRecord(id)];
+    const records = [stepRecord(id), retryRecord(id), stepRecord(id)];
 
     for (const record of records) log.append(record);
 
@@ -27,21 +27,9 @@ describe('MetricsLog', () => {
     expect(log.readAll().unwrap()).toEqual([]);
   });
 
-  it('sums up every step, agent call and retry it holds', async () => {
-    const { log, id } = await setup();
-    const steps = [stepRecord(id), stepRecord(id)];
-    for (const record of [...steps, agentCallRecord(id), retryRecord(id)]) log.append(record);
-
-    expect(log.summary().unwrap()).toMatchObject({
-      steps: steps.length,
-      agentCalls: 1,
-      retries: 1,
-    });
-  });
-
   it('leaves out a last line cut short by a process killed mid-append', async () => {
     const { log, id, appendRaw } = await setup();
-    const complete = [stepRecord(id), agentCallRecord(id)];
+    const complete = [stepRecord(id), retryRecord(id)];
     for (const record of complete) log.append(record);
 
     appendRaw(tornLine(stepRecord(id)));
@@ -53,7 +41,7 @@ describe('MetricsLog', () => {
     const { log, id, appendRaw, reopen } = await setup();
     const first = stepRecord(id);
     log.append(first);
-    appendRaw(tornLine(agentCallRecord(id)));
+    appendRaw(tornLine(stepRecord(id)));
     const next = retryRecord(id);
 
     reopen().append(next);
@@ -110,18 +98,6 @@ function stepRecord(id: RunId): MetricRecord {
     outcome: 'implemented',
     durationMs: faker.number.int({ min: 1, max: 600_000 }),
     commit: aCommit(),
-  };
-}
-
-function agentCallRecord(id: RunId): MetricRecord {
-  return {
-    kind: 'agentCall',
-    at: faker.date.recent().toISOString(),
-    runId: id,
-    location: { phase: 'planning' },
-    role: 'planner',
-    costUsd: faker.number.float({ min: 0, max: 5, fractionDigits: 4 }),
-    tokens: tokenUsage(),
   };
 }
 

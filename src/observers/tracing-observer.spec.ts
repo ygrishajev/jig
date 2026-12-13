@@ -96,6 +96,23 @@ describe('TracingObserver', () => {
     });
   });
 
+  it('puts only the usage an agent reported on its call, a reported zero included', () => {
+    const { observe, spans } = setup();
+    const id = runId();
+    const at = { phase: 'planning', sliceId: undefined, sliceStatus: undefined } as const;
+    const output = faker.number.int({ min: 1, max: 5000 });
+
+    observe({ type: 'stepStarted', runId: id, at });
+    observe({ type: 'agentUsage', runId: id, role: 'planner', tokens: { input: 0, output } });
+    observe({ type: 'stepFinished', runId: id, at, outcome: anImplementation(), durationMs: 1 });
+
+    expect(spans()[0].events[0].attributes).toStrictEqual({
+      'gen_ai.agent.name': 'planner',
+      'gen_ai.usage.input_tokens': 0,
+      'gen_ai.usage.output_tokens': output,
+    });
+  });
+
   it('ends every attempt of a retried step, marking the failed ones as errors', () => {
     const { observe, spans } = setup();
     const id = runId();

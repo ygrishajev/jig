@@ -14,7 +14,13 @@ import type { Logger } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { aJigConfig, everyStepOn, runId, runSettings } from '../../tests/support/builders.js';
+import {
+  aJigConfig,
+  aRunState,
+  everyStepOn,
+  runId,
+  runSettings,
+} from '../../tests/support/builders.js';
 import {
   FakeAgentSession,
   InMemoryConfigSource,
@@ -99,12 +105,24 @@ describe('runRuntimeFactory', () => {
     publishRetries(first.engineDependencies.events, firstRun.runId, firstRetries);
     publishRetries(second.engineDependencies.events, secondRun.runId, secondRetries);
 
-    expect(unwrap(records.metricsSummary(firstRun.runId)).retries).toBe(firstRetries);
-    expect(unwrap(records.metricsSummary(secondRun.runId)).retries).toBe(secondRetries);
+    const metricsOf = ({ runId: id }: { runId: RunId }) =>
+      unwrap(records.metricsSummary(aRunState({ runId: id }))).thisMachine;
+    expect(metricsOf(firstRun).retries).toBe(firstRetries);
+    expect(metricsOf(secondRun).retries).toBe(secondRetries);
     expect(second.engineDependencies.ports.workspace).not.toBe(
       first.engineDependencies.ports.workspace,
     );
     expect(openSession.mock.calls.map(([context]) => context.logger)).toEqual([log, log]);
+  });
+
+  it("records each run's agent calls where its engine saves them, and starts runs as its jig version", async () => {
+    const { openRuntime, openSession, jigVersion } = await setup({});
+    const { run } = openRuntime();
+
+    const scope = unwrap(await run.sandbox.openScope(aRun(), new InMemoryRunStore(), undefined));
+
+    expect(openSession.mock.calls[0]?.[1].agentCalls?.calls).toBe(scope.engineDependencies.calls);
+    expect(run.jigVersion).toBe(jigVersion);
   });
 
   it("lets the run's telemetry hear the run's events until the scope is disposed", async () => {
@@ -192,14 +210,23 @@ describe('runRuntimeFactory', () => {
       config: aJigConfig({ ...everyStepOn(), ...input.config }),
       presetSource: new InMemoryPresetSource(),
     };
-    const open = runRuntimeFactory({
+    const jigVersion = faker.system.semver();
+    const open = runRuntimeFactory(jigVersion, {
       logLevel: 'silent',
       consoleLog,
       images,
       openSession,
       ...(input.runSettings && { runSettings: input.runSettings }),
     });
-    return { openRuntime: () => open(request), openSession, images, consoleLog, request, repoRoot };
+    return {
+      openRuntime: () => open(request),
+      openSession,
+      images,
+      consoleLog,
+      request,
+      repoRoot,
+      jigVersion,
+    };
   }
 });
 

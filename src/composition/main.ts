@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 import { configDestination, configFileSource } from '../adapters/filesystem/config-source.js';
+import { jigPackageVersion } from '../adapters/filesystem/package-version.js';
 import { presetDirectoriesSource } from '../adapters/filesystem/preset-source.js';
 import { githubOriginName } from '../adapters/git/github-origin.js';
 import { GitOrchestrationStore } from '../adapters/git/orchestration-ref.js';
@@ -36,10 +37,11 @@ import { exitWhenDone } from '../cli/exit-when-done.js';
 import { buildCli } from '../cli/main.js';
 import type { FailureOutput } from '../cli/with-error-handling.js';
 import { runRuntimeFactory } from './run-runtime.js';
+import { systemClock } from './runtime-wiring.js';
 import { sandboxRuntimeFactory } from './sandbox-runtime.js';
 
 export function buildJigCli(failureOutput?: FailureOutput): Command {
-  const program = buildCli(operations, commandIo, failureOutput);
+  const program = buildCli(operations, commandIo, jigVersion, failureOutput);
   registerGithubCommands(program, operations.implementIssue, commandIo, failureOutput);
   return program;
 }
@@ -59,7 +61,9 @@ const processContext = (): OperationContext => ({
   fallbackHomeDirectory: homedir(),
 });
 
-const openRunRuntime = runRuntimeFactory();
+const jigVersion = jigPackageVersion();
+
+const openRunRuntime = runRuntimeFactory(jigVersion);
 
 const openSandboxRuntime = sandboxRuntimeFactory();
 
@@ -75,7 +79,8 @@ const operations: JigOperations = {
         ...repositorySources,
         context: processContext,
         runRecordsAt: (repoRoot) => new LocalRunRecords(repoRoot),
-        runStoresAt: (repoRoot) => new RepositoryRunStores(repoRoot),
+        runStoresAt: (repoRoot) =>
+          new RepositoryRunStores(repoRoot, { jigVersion, clock: systemClock }),
       },
       input,
     ),

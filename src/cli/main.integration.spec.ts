@@ -19,7 +19,7 @@ describe('buildCli', () => {
     const coreBuilder = new URL('./main.ts', import.meta.url).href;
     const script = [
       `import { buildCli } from ${JSON.stringify(coreBuilder)};`,
-      `await buildCli({}, {}).parseAsync(['run', '--help'], { from: 'user' });`,
+      `await buildCli({}, {}, '0.0.0').parseAsync(['run', '--help'], { from: 'user' });`,
     ].join('\n');
     return {
       printRunHelp: () =>

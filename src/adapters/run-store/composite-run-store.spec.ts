@@ -14,6 +14,8 @@ import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import type { RunId } from '../../domain/run-id.js';
 import { type RunState } from '../../domain/run-state.js';
+import { RemoteUnavailable } from '../../ports/git-failures.js';
+import type { Clock } from '../../ports/observability.js';
 import type { RunCode } from '../../ports/run-code.js';
 import { RunCodeUnavailable } from '../../ports/run-state-failures.js';
 import type { RunStore, RunStoreFailure } from '../../ports/run-store.js';
@@ -73,14 +75,58 @@ describe('CompositeRunStore', () => {
 
   it('starts a run it never loaded from the revision it was given', async () => {
     const state = aRunState({ revision: faker.number.int({ min: 0, max: 50 }) });
-    const { store, stores } = await setup({ copies: [undefined] });
+    const { store, stores, jigVersion } = await setup({ copies: [undefined] });
 
     await store.save(state);
 
     expect((await stores[0].load(state.runId)).unwrap()).toEqual({
       ...state,
       revision: state.revision + 1,
+      jigVersion,
+      savedAt: expect.any(String),
     });
+  });
+
+  it('stamps every copy of one save with the same jig version and save time', async () => {
+    const state = aRunState();
+    const { store, stores, jigVersion, clock } = await setup({ copies: [undefined, undefined] });
+
+    await store.save(state);
+
+    const copies = await Promise.all(
+      stores.map(async (each) => unwrap(await each.load(state.runId))),
+    );
+    const savedAt = new Date(clock.readings[0]).toISOString();
+    expect(clock.readings).toHaveLength(1);
+    for (const copy of copies) expect(copy).toMatchObject({ jigVersion, savedAt });
+  });
+
+  it('stamps each save with its own time and the next revision', async () => {
+    const state = aRunState();
+    const { store, stores, clock } = await setup({ copies: [undefined] });
+
+    await store.save(state);
+    const first = unwrap(await stores[0].load(state.runId));
+    await store.save(state);
+    const second = unwrap(await stores[0].load(state.runId));
+
+    expect(second?.revision).toBe(state.revision + 2);
+    expect(second?.savedAt).toBe(new Date(clock.readings[1]).toISOString());
+    expect(second?.savedAt).not.toBe(first?.savedAt);
+  });
+
+  it('spends the revision of a save one store refused, so the retry never reuses it', async () => {
+    const state = aRunState();
+    const failure = new RemoteUnavailable({ message: faker.lorem.sentence() });
+    const { store, stores } = await setup({ copies: [undefined, undefined] });
+    stores[1].save.mockResolvedValueOnce(Result.err(failure));
+
+    const refused = await store.save(state);
+    await store.save(state);
+
+    expect(refused.isErr() && refused.error).toBe(failure);
+    expect(unwrap(await stores[0].load(state.runId))?.revision).toBe(state.revision + 2);
+    expect(unwrap(await stores[1].load(state.runId))?.revision).toBe(state.revision + 2);
   });
 
   it('peeks at the freshest copy through every store without loading any of them', async () => {
@@ -295,6 +341,25 @@ describe('CompositeRunStore', () => {
       checkpoint: vi.fn().mockResolvedValue(Result.ok(input.checkpoint)),
       restore: vi.fn().mockResolvedValue(input.restored ?? Result.ok()),
     });
-    return { store: new CompositeRunStore(stores, code), stores, code };
+    const jigVersion = faker.system.semver();
+    const clock = new ReadingClock();
+    return {
+      store: new CompositeRunStore(stores, code, { jigVersion, clock }),
+      stores,
+      code,
+      jigVersion,
+      clock,
+    };
   }
 });
+
+/** A clock that moves on with each reading and keeps them, so a spec can read back when it saved. */
+class ReadingClock implements Clock {
+  readonly readings: number[] = [];
+
+  now() {
+    const reading = faker.date.recent().getTime() + this.readings.length;
+    this.readings.push(reading);
+    return reading;
+  }
+}

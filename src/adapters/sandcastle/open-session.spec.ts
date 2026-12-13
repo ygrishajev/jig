@@ -6,13 +6,15 @@ import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { aJigConfig, everyStepOn, runId } from '../../../tests/support/builders.js';
-import { RecordingEventSink } from '../../../tests/support/fakes.js';
+import { RecordingEventSink, SteppingClock } from '../../../tests/support/fakes.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
+import { DEFAULT_CLAUDE_MODEL } from '../../config/agent-policy.js';
 import { parseEnvironment } from '../../config/environment.js';
 import { type JigConfig } from '../../config/load-config.js';
 import type { CurrentTraceContext } from '../../ports/observability.js';
 import { stateDirectory } from '../local-store/run-paths.js';
+import { InMemoryPendingAgentCalls } from '../run-store/in-memory-pending-agent-calls.js';
 import {
   type OpenSessionInput,
   sandcastleSessionOptions,
@@ -38,6 +40,28 @@ describe('sandcastleSessionOptions', () => {
     expect(
       reviewer.buildPrintCommand({ prompt: '', dangerouslySkipPermissions: true }).command,
     ).toContain(model);
+  });
+
+  it("records a run's calls under each role's configured agent and the model alias it runs", async () => {
+    const model = `openrouter/${faker.word.noun()}`;
+    const calls = new InMemoryPendingAgentCalls();
+    const { options } = await setup({
+      config: { reviewer: { provider: 'opencode', model }, implementer: { provider: 'claude' } },
+      environment: {
+        CLAUDE_CODE_OAUTH_TOKEN: faker.string.alphanumeric(20),
+        OPENROUTER_API_KEY: faker.string.alphanumeric(20),
+      },
+    });
+
+    const { callRecording } = options({ agentCalls: { calls, clock: new SteppingClock() } });
+
+    expect(callRecording?.calls).toBe(calls);
+    expect(callRecording?.choices.reviewer).toEqual({ provider: 'opencode', model });
+    expect(callRecording?.choices.implementer).toEqual({
+      provider: 'claude',
+      model: DEFAULT_CLAUDE_MODEL,
+    });
+    expect(options().callRecording).toBeUndefined();
   });
 
   it("hands the session the run's trace context without asking it for a step", async () => {

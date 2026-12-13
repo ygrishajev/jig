@@ -3,7 +3,7 @@ import type { Result } from 'better-result';
 import type { InvocationStatus } from '../domain/invocation-status.js';
 import type { MetricsSummary } from '../domain/metrics.js';
 import type { RunId } from '../domain/run-id.js';
-import type { RunPhase } from '../domain/run-state.js';
+import type { RunPhase, RunState } from '../domain/run-state.js';
 import type { LocalStateUnwritable } from './local-state.js';
 import type { MetricsLogCorrupt } from './run-state-failures.js';
 
@@ -15,8 +15,8 @@ export interface InvocationRecords extends RunRecords {
 
 /** This machine's record of the invocations it ran for a run, read without changing it. */
 export interface RunRecords {
-  /** The run's totals so far, across every invocation this machine ran. */
-  metricsSummary(runId: RunId): Result<MetricsSummary, MetricsLogCorrupt>;
+  /** The agent calls `state` saved, and the steps every invocation on this machine ran. */
+  metricsSummary(state: RunState): Result<MetricsSummary, MetricsLogCorrupt>;
   /** The documents this machine holds for the run; a run that has not produced one has no file. */
   documents(runId: RunId): RunDocumentFile[];
 }

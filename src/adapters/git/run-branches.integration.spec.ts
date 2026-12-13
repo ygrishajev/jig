@@ -5,7 +5,7 @@ import path from 'node:path';
 import { simpleGit } from 'simple-git';
 import { describe, expect, it } from 'vitest';
 
-import { aRunState, runId } from '../../../tests/support/builders.js';
+import { aRunState, aSaveStamping, runId } from '../../../tests/support/builders.js';
 import { createRemote } from '../../../tests/support/temp-repo.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import { runBranchFor } from '../../domain/run-state.js';
@@ -203,7 +203,7 @@ describe('GitRunBranches', () => {
       const startingCommit = await git.revparse(['HEAD']);
       const state = aRunState({ startingCommit, codePublication: 'deferred' });
       const freshStore = () =>
-        new CompositeRunStore([new GitRemoteRunStore(here)], new GitRunCode(here));
+        new CompositeRunStore([new GitRemoteRunStore(here)], new GitRunCode(here), aSaveStamping());
       unwrap(await freshStore().save(state));
       await git.commit(faker.git.commitMessage(), ['--allow-empty']);
       await git.push('origin', 'main');

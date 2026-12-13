@@ -44,6 +44,8 @@ export function describeRun({ state, documents, metrics, metricsLine }: RunStatu
     `${'branch'.padEnd(18)} ${runBranchFor(state.runId)}`,
     ...documents.map((document) => `${document.name.padEnd(18)} ${document.path}`),
     ...(slices.length > 0 ? ['Slices:', ...slices] : []),
-    ...(metrics.steps > 0 ? [`So far: ${metricsLine}`] : []),
+    ...(metrics.thisMachine.steps > 0 || metrics.wholeRun.calls > 0
+      ? [`So far: ${metricsLine}`]
+      : []),
   ].join('\n');
 }

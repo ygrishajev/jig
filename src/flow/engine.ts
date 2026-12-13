@@ -17,7 +17,9 @@ import type { RunSettings } from '../domain/settings.js';
 import { messageOf, rootCause } from '../failures/messages.js';
 import { retryResult } from '../failures/retry.js';
 import type { Clock, EventSink } from '../ports/observability.js';
+import type { PendingAgentCalls } from '../ports/pending-agent-calls.js';
 import type { RunStore, RunStoreFailure } from '../ports/run-store.js';
+import { checkpointWithAgentCalls } from './checkpoint.js';
 import type {
   FatalStepFailure,
   FinalOutcome,
@@ -37,6 +39,8 @@ import { transientRetryPolicy } from './retry-policy.js';
 export interface EngineDependencies {
   ports: StepPorts;
   store: RunStore;
+  /** The agent calls finished since the last save, which each save takes along. */
+  calls: PendingAgentCalls;
   events: EventSink;
   clock: Clock;
   settings: RunSettings;
@@ -124,10 +128,9 @@ class Engine {
 
   /** The one place the engine saves a run; a run that fails is reported where it was last saved. */
   private async checkpoint<S extends RunState>(state: S): Promise<Result<S, RunStoreFailure>> {
-    const saved = await this.dependencies.store.save(state);
-    if (saved.isErr()) return Result.err(saved.error);
-    this.lastCheckpoint = state;
-    return Result.ok(state);
+    const saved = await checkpointWithAgentCalls(state, this.dependencies);
+    if (saved.isOk()) this.lastCheckpoint = saved.value;
+    return saved;
   }
 
   /** `from` is where the run stood before its outcome applied, which may already have moved it. */

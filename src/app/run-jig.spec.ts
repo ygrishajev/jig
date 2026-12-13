@@ -5,6 +5,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { aJigConfig, aMetricsSummary, aRunState, runId } from '../../tests/support/builders.js';
 import { unwrap } from '../../tests/support/unwrap.js';
+import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import { type JigConfig, runSettingsFrom, validationWarnings } from '../config/load-config.js';
 import type { RunId } from '../domain/run-id.js';
 import type { RunPhase, RunState } from '../domain/run-state.js';
@@ -110,6 +111,7 @@ describe('runJig over supplied capabilities', () => {
       expect(capabilities.sandbox.checkCredentials).not.toHaveBeenCalled();
       expect(capabilities.sandbox.ensureImage).not.toHaveBeenCalled();
       expect(capabilities.sandbox.openScope).not.toHaveBeenCalled();
+      expect(capabilities.records.metricsSummary).toHaveBeenCalledWith(state);
       expect(capabilities.records.recordInvocation).toHaveBeenCalledWith(
         invocationRecord(state, phase, metrics),
       );
@@ -145,7 +147,7 @@ describe('runJig over supplied capabilities', () => {
   });
 
   it('saves a new run on the branch and commit it starts from, with the choice not to merge', async () => {
-    const { start, capabilities, saved } = setup({
+    const { start, capabilities, saved, startedAt } = setup({
       unsaved: true,
       credentials: new SandboxCredentialsInvalid({ message: faker.lorem.sentence() }),
     });
@@ -159,7 +161,15 @@ describe('runJig over supplied capabilities', () => {
 
     await start({ text, merge: false }, id);
 
-    expect(saved()[0]).toMatchObject({ ...startingPoint, runId: id, request: text, merge: false });
+    expect(saved()[0]).toMatchObject({
+      ...startingPoint,
+      runId: id,
+      request: text,
+      merge: false,
+      agentCalls: [],
+      jigVersion: capabilities.jigVersion,
+      savedAt: new Date(startedAt).toISOString(),
+    });
   });
 
   it('names a run after the heading of a request text that has no file', async () => {
@@ -349,10 +359,12 @@ describe('runJig over supplied capabilities', () => {
       ...runSettingsFrom(config),
       ...(input.checkpoint ? { designGate: 'checkpoint' as const } : {}),
     };
+    const startedAt = faker.date.recent().getTime();
     const scope: RunScope = {
       engineDependencies: {
         ports: { agent: mock<AgentSession>(), workspace: mock<Workspace>() },
         store,
+        calls: new InMemoryPendingAgentCalls(),
         events: new RunEvents(),
         clock: { now: () => Date.now() },
         settings,
@@ -368,6 +380,8 @@ describe('runJig over supplied capabilities', () => {
     const log = mock<RunLog>();
     const capabilities = {
       config,
+      jigVersion: faker.system.semver(),
+      clock: { now: () => startedAt },
       log,
       lockRun: vi.fn<RunCapabilities['lockRun']>(async () =>
         input.locked
@@ -406,6 +420,7 @@ describe('runJig over supplied capabilities', () => {
       metrics,
       log,
       capabilities,
+      startedAt,
       releases: () => released,
       saved: () => savedStates,
       expectedWarnings: validationWarnings(config),

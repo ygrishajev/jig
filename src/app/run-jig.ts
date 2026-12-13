@@ -22,7 +22,7 @@ import type {
 } from '../ports/agent-session.js';
 import type { GitCommandFailed, RepositoryInvalid } from '../ports/git-failures.js';
 import type { LocalStateUnwritable } from '../ports/local-state.js';
-import type { RunTelemetry, WarningLog } from '../ports/observability.js';
+import type { Clock, RunTelemetry, WarningLog } from '../ports/observability.js';
 import type { InvocationRecords } from '../ports/run-records.js';
 import type { SessionCloseFailure } from '../ports/run-session.js';
 import type { MetricsLogCorrupt, RunInProgress } from '../ports/run-state-failures.js';
@@ -81,6 +81,9 @@ type AdvanceFailure =
 /** What a run needs from the repository it runs in, its stores, this machine and the sandbox. */
 export interface RunCapabilities {
   config: JigConfig;
+  /** The version of this jig, which a run it starts records. */
+  jigVersion: string;
+  clock: Clock;
   log: RunLog;
   /** Makes this process the run's only writer until the returned release is called. */
   lockRun(runId: RunId): Promise<Result<() => Promise<void>, RunInProgress | LocalStateUnwritable>>;
@@ -218,13 +221,18 @@ async function startOrResume(
 }
 
 async function startNewRun(
-  { startingPoint }: RunCapabilities,
+  { startingPoint, jigVersion, clock }: RunCapabilities,
   store: RunStore,
   input: Omit<RunTarget, 'requiredStores'> & { request: string },
 ): Promise<Result<RunState, RunStoreFailure | RepositoryInvalid | GitCommandFailed>> {
   const start = await startingPoint();
   if (start.isErr()) return Result.err(start.error);
-  const started = startRun({ ...input, ...start.value });
+  const started = startRun({
+    ...input,
+    ...start.value,
+    jigVersion,
+    startedAt: new Date(clock.now()).toISOString(),
+  });
   const saved = await store.save(started);
   return saved.isErr() ? Result.err(saved.error) : Result.ok(started);
 }
@@ -295,7 +303,7 @@ async function recordInvocation(
   report: RunReport,
 ): Promise<Result<void, MetricsLogCorrupt | LocalStateUnwritable>> {
   const { state, status } = report;
-  const metrics = records.metricsSummary(state.runId);
+  const metrics = records.metricsSummary(state);
   if (metrics.isErr()) return Result.err(metrics.error);
   return records.recordInvocation(invocationRecord(state, status, metrics.value));
 }

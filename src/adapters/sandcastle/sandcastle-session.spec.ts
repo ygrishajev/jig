@@ -14,9 +14,12 @@ import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
 import { runId } from '../../../tests/support/builders.js';
-import { RecordingEventSink } from '../../../tests/support/fakes.js';
+import { RecordingEventSink, SteppingClock } from '../../../tests/support/fakes.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
+import type { AgentChoice } from '../../config/agent-policy.js';
+import { AGENT_NAMES } from '../../domain/agent-name.js';
+import { byRole } from '../../domain/agent-role.js';
 import {
   AgentOutputInvalid,
   type AgentRole,
@@ -27,6 +30,7 @@ import {
 } from '../../ports/agent-session.js';
 import { LocalPreparationFailed } from '../../ports/local-state.js';
 import type { CurrentTraceContext } from '../../ports/observability.js';
+import { InMemoryPendingAgentCalls } from '../run-store/in-memory-pending-agent-calls.js';
 import { type AgentLauncher, agentLauncher } from './agents.js';
 import { openCodexAuthCache } from './codex-auth.js';
 import { type SandboxFactory, SandcastleSession } from './sandcastle-session.js';
@@ -72,7 +76,7 @@ describe('SandcastleSession', () => {
   });
 
   it('asks once for a correction, then reports output it cannot parse', async () => {
-    const { open, runs } = await setup({
+    const { open, runs, calls } = await setup({
       replies: [{ stdout: tagged({ wrong: 1 }) }, { stdout: tagged({ wrong: 2 }) }],
     });
 
@@ -80,10 +84,11 @@ describe('SandcastleSession', () => {
 
     expect(result.isErr() && result.error).toBeInstanceOf(AgentOutputInvalid);
     expect(runs).toHaveLength(2);
+    expect(calls.snapshot().map((call) => call.ending)).toEqual(['replied', 'replied']);
   });
 
   it('reports a correction the sandbox could not run as a failed agent run', async () => {
-    const { open, runs } = await setup({
+    const { open, runs, calls } = await setup({
       replies: [{ stdout: faker.lorem.paragraph() }, { fail: new Error(faker.lorem.sentence()) }],
     });
 
@@ -91,6 +96,7 @@ describe('SandcastleSession', () => {
 
     expect(result.isErr() && result.error).toBeInstanceOf(AgentRunFailed);
     expect(runs).toHaveLength(2);
+    expect(calls.snapshot().map((call) => call.ending)).toEqual(['replied', 'failed']);
   });
 
   it("publishes a correction's agent messages as run events for its role", async () => {
@@ -222,9 +228,93 @@ describe('SandcastleSession', () => {
         runId: id,
         role: 'implementer',
         costUsd,
-        tokens: { input, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 },
+        tokens: { input },
       },
     ]);
+  });
+
+  it("records a finished call with its role's configured agent and model, its timing and summed usage", async () => {
+    const reported = [
+      usageLine({ cost: 0, input: count() }),
+      usageLine({ cost: 0.5, input: count() }),
+    ];
+    const { open, calls, choices, clockStepMs } = await setup({
+      replies: [{ stdout: faker.lorem.sentence(), events: reported.map(({ event }) => event) }],
+    });
+
+    await (await open()).run({ role: 'reviewer', prompt: faker.lorem.paragraph() });
+
+    expect(calls.snapshot()).toStrictEqual([
+      {
+        id: expect.any(String),
+        role: 'reviewer',
+        agent: choices.reviewer.provider,
+        model: choices.reviewer.model,
+        startedAt: new Date(clockStepMs).toISOString(),
+        durationMs: clockStepMs,
+        ending: 'replied',
+        usage: {
+          costUsd: 0.5,
+          tokens: { input: reported[0].input + reported[1].input },
+        },
+      },
+    ]);
+  });
+
+  it('records a call whose agent reported no usage without any', async () => {
+    const { open, calls } = await setup({ replies: [{ stdout: '' }] });
+
+    await (await open()).run({ role: 'implementer', prompt: faker.lorem.paragraph() });
+
+    expect(calls.snapshot()).toHaveLength(1);
+    expect(calls.snapshot()[0]).not.toHaveProperty('usage');
+  });
+
+  it('records the first reply and its correction as two calls, each with its own id', async () => {
+    const { open, calls } = await setup({
+      replies: [
+        { stdout: faker.lorem.paragraph() },
+        { stdout: tagged({ summary: faker.lorem.word() }) },
+      ],
+    });
+
+    await (await open()).runForOutput(outputCall());
+
+    const recorded = calls.snapshot();
+    expect(recorded.map((call) => call.ending)).toEqual(['replied', 'replied']);
+    expect(new Set(recorded.map((call) => call.id)).size).toBe(2);
+  });
+
+  it('records an agent that went quiet as an idle timeout, with the usage it reported first', async () => {
+    const { event, input } = usageLine({ cost: 0.1, input: count() });
+    const { open, calls } = await setup({
+      replies: [{ fail: sandcastleFailure('AgentIdleTimeoutError'), events: [event] }],
+    });
+
+    const result = await (await open()).run({ role: 'planner', prompt: faker.lorem.paragraph() });
+
+    expect(result.isErr() && result.error).toBeInstanceOf(AgentRunFailed);
+    expect(calls.snapshot()).toMatchObject([
+      { ending: 'idleTimeout', usage: { costUsd: 0.1, tokens: { input } } },
+    ]);
+  });
+
+  it('records a call the sandbox could not finish for another reason as failed', async () => {
+    const { open, calls } = await setup({
+      replies: [{ fail: sandcastleFailure('AgentError') }],
+    });
+
+    await (await open()).run({ role: 'planner', prompt: faker.lorem.paragraph() });
+
+    expect(calls.snapshot().map((call) => call.ending)).toEqual(['failed']);
+  });
+
+  it('records no call for a sandbox outside a run', async () => {
+    const { open, calls } = await setup({ replies: [{ stdout: '' }], outsideARun: true });
+
+    await (await open()).run({ role: 'planner', prompt: faker.lorem.paragraph() });
+
+    expect(calls.snapshot()).toEqual([]);
   });
 
   it("returns a command's exit code with its stdout and stderr together", async () => {
@@ -413,6 +503,7 @@ describe('SandcastleSession', () => {
     withCodexLogin?: boolean;
     husky?: boolean;
     execResults?: { exitCode: number; stderr?: string }[];
+    outsideARun?: boolean;
     traceparents?: (string | undefined)[];
   }) {
     const repoRoot = await tempDirectory('jig-session-');
@@ -440,10 +531,10 @@ describe('SandcastleSession', () => {
         runs.push(options);
         const reply = replies.shift();
         if (!reply) panic('No sandbox reply scripted');
-        if ('fail' in reply) throw reply.fail;
         for (const event of reply.events ?? []) {
           if (options.logging?.type === 'file') options.logging.onAgentStreamEvent?.(event);
         }
+        if ('fail' in reply) throw reply.fail;
         return { iterations: [], stdout: reply.stdout, commits: [] };
       }),
       close: input.closeFails
@@ -465,6 +556,12 @@ describe('SandcastleSession', () => {
       reviewer: anAgent(),
       describer: anAgent(),
     };
+    const calls = new InMemoryPendingAgentCalls();
+    const clockStepMs = faker.number.int({ min: 1, max: 60_000 });
+    const choices = byRole((): AgentChoice => ({
+      provider: faker.helpers.arrayElement(AGENT_NAMES),
+      model: faker.word.noun(),
+    }));
     const tryOpen = () =>
       SandcastleSession.open(
         {
@@ -482,6 +579,9 @@ describe('SandcastleSession', () => {
           events,
           traceContext: input.traceparents && changingTraceContext(input.traceparents),
           logger: pino({ level: 'silent' }),
+          callRecording: input.outsideARun
+            ? undefined
+            : { calls, clock: new SteppingClock(clockStepMs), choices },
         },
         start,
       );
@@ -508,6 +608,9 @@ describe('SandcastleSession', () => {
       events,
       id,
       repoRoot,
+      calls,
+      choices,
+      clockStepMs,
       launchedIn: (agent: AgentProvider) => agent.env[LAUNCHED_IN],
     };
   }
@@ -543,6 +646,24 @@ function sandcastleFailure(tag: string) {
   return failure;
 }
 
+type Reply =
+  { stdout: string; events?: AgentStreamEvent[] } | { fail: Error; events?: AgentStreamEvent[] };
+
+function count() {
+  return faker.number.int({ min: 0, max: 50_000 });
+}
+
+/** A Claude closing event reporting `cost` and `input` tokens, as the agent's raw stream carries it. */
+function usageLine({ cost, input }: { cost: number; input: number }) {
+  const event: AgentStreamEvent = {
+    type: 'raw',
+    line: JSON.stringify({ type: 'result', total_cost_usd: cost, usage: { input_tokens: input } }),
+    iteration: 1,
+    timestamp: new Date(),
+  };
+  return { event, input };
+}
+
 /** Where a fake launcher records the traceparent a provider was launched with. */
 const LAUNCHED_IN = 'launchedIn';
 
@@ -566,8 +687,6 @@ function changingTraceContext(traceparents: (string | undefined)[]): CurrentTrac
     },
   };
 }
-
-type Reply = { stdout: string; events?: AgentStreamEvent[] } | { fail: Error };
 
 const answerSchema = z.object({ summary: z.string() });
 

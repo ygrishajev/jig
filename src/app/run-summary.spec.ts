@@ -1,28 +1,68 @@
 import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
-import { aMetricsSummary, tokenUsage } from '../../tests/support/builders.js';
+import {
+  aMetricsSummary,
+  someAgentCallTotals,
+  someOperationalTotals,
+} from '../../tests/support/builders.js';
 import { formatSummary } from './run-summary.js';
 
 describe('formatSummary', () => {
-  it('reads as one line', () => {
+  it("reads as one line, the whole run's agent calls apart from this machine's steps", () => {
     const summary = aMetricsSummary({
-      slicesCommitted: 1,
-      reviewRounds: 0,
-      tokens: tokenUsage({ input: 400_000, output: 12_000, cacheRead: 0, cacheWrite: 0 }),
-      costUsd: 1.844,
-      durationMs: 125_000,
-      retries: 0,
+      wholeRun: {
+        calls: 9,
+        costUsd: 1.844,
+        costReported: 9,
+        tokens: 412_000,
+        tokensReported: 9,
+      },
+      thisMachine: someOperationalTotals({
+        slicesCommitted: 1,
+        reviewRounds: 0,
+        durationMs: 125_000,
+        retries: 0,
+      }),
     });
 
-    expect(formatSummary(summary)).toBe('1 slice · 0 review rounds · 412k tokens · $1.84 · 2m 5s');
+    expect(formatSummary(summary)).toBe(
+      'whole run: 9 agent calls · 412k tokens · $1.84 · this machine: 1 slice · 0 review rounds · 2m 5s',
+    );
+  });
+
+  it('says how many calls a partly reported total covers', () => {
+    const summary = aMetricsSummary({
+      wholeRun: { calls: 5, costUsd: 0.5, costReported: 2, tokens: 1200, tokensReported: 3 },
+    });
+
+    expect(formatSummary(summary)).toMatch(
+      /^whole run: 5 agent calls · 1\.2k tokens from 3 of 5 calls · \$0\.50 from 2 of 5 calls · /,
+    );
+  });
+
+  it('shows cost and tokens no call reported as unknown, never as zero', () => {
+    const calls = faker.number.int({ min: 1, max: 9 });
+    const summary = aMetricsSummary({
+      wholeRun: { calls, costReported: 0, tokensReported: 0 },
+    });
+
+    expect(formatSummary(summary)).toMatch(
+      new RegExp(`^whole run: ${calls} agent calls? · tokens unknown · cost unknown · `),
+    );
+  });
+
+  it('shows a reported zero cost as zero', () => {
+    const summary = aMetricsSummary({ wholeRun: someAgentCallTotals({ calls: 1, costUsd: 0 }) });
+
+    expect(formatSummary(summary)).toMatch(/ · \$0\.00 · this machine: /);
   });
 
   it('counts retries once a run has had one', () => {
     const retries = faker.number.int({ min: 2, max: 9 });
 
-    expect(formatSummary(aMetricsSummary({ retries }))).toMatch(
-      new RegExp(` · ${retries} retries$`),
-    );
+    expect(
+      formatSummary(aMetricsSummary({ thisMachine: someOperationalTotals({ retries }) })),
+    ).toMatch(new RegExp(` · ${retries} retries$`));
   });
 });

@@ -2,16 +2,19 @@ import { Command } from 'commander';
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import { jigPackageVersion } from '../adapters/filesystem/package-version.js';
 import type { JigOperations } from '../app/api.js';
 import type { CommandIo } from '../cli/command-io.js';
-import { buildCli, packageVersion } from '../cli/main.js';
+import { buildCli } from '../cli/main.js';
 import { buildJigCli, runJigExecutable } from './main.js';
 
 describe('buildJigCli', () => {
   it('includes every core command alongside the GitHub command', () => {
-    const coreCommandNames = buildCli(mock<JigOperations>(), mock<CommandIo>()).commands.map(
-      (command) => command.name(),
-    );
+    const coreCommandNames = buildCli(
+      mock<JigOperations>(),
+      mock<CommandIo>(),
+      jigPackageVersion(),
+    ).commands.map((command) => command.name());
 
     const composedCommandNames = buildJigCli().commands.map((command) => command.name());
 
@@ -31,7 +34,7 @@ describe('buildJigCli', () => {
     expect(() => parse(['--version'])).toThrow(
       expect.objectContaining({ code: 'commander.version', exitCode: 0 }),
     );
-    expect(printed().trim()).toBe(packageVersion());
+    expect(printed().trim()).toBe(jigPackageVersion());
   });
 
   it('flushes the output only after the command has released what it built', async () => {

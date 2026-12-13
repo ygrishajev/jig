@@ -3,17 +3,16 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, truncateSync } fro
 import path from 'node:path';
 import { z } from 'zod';
 
-import { agentRoleSchema } from '../../domain/agent-role.js';
 import { stepLocationSchema } from '../../domain/events.js';
-import { type MetricRecord, type MetricsSummary, summarizeMetrics } from '../../domain/metrics.js';
+import type { MetricRecord } from '../../domain/metrics.js';
 import { outcomeTypeSchema } from '../../domain/outcome.js';
 import { type RunId, runIdSchema } from '../../domain/run-id.js';
 import { MetricsLogCorrupt } from '../../ports/run-state-failures.js';
 import { stateDirectory } from './run-paths.js';
 
 /**
- * Appends metric records to `.jig/<runId>/state/metrics.jsonl`, one JSON object per line,
- * across every invocation of the run. Appends are synchronous so records keep event order.
+ * Appends step and retry records to `.jig/<runId>/state/metrics.jsonl`, one JSON object per line,
+ * across every invocation of the run on this machine. Appends are synchronous so records keep event order.
  * A record counts once its line is complete: a process killed mid-append can only leave the
  * last line without its newline, so that tail is ignored on read and cut off before the next
  * append. A complete line that is not a record cannot come from a crash, so it is reported as `MetricsLogCorrupt`.
@@ -41,11 +40,6 @@ export class MetricsLog {
     const contents = readFileSync(this.file);
     const completeLength = contents.lastIndexOf('\n') + 1;
     if (completeLength < contents.length) truncateSync(this.file, completeLength);
-  }
-
-  /** The run's totals so far, across every invocation this machine ran. */
-  summary(): Result<MetricsSummary, MetricsLogCorrupt> {
-    return this.readAll().map(summarizeMetrics);
   }
 
   readAll(): Result<MetricRecord[], MetricsLogCorrupt> {
@@ -95,21 +89,6 @@ const metricRecordSchema: z.ZodType<MetricRecord, z.ZodTypeDef, unknown> = z.dis
           deletions: z.number(),
         })
         .optional(),
-    }),
-    z.object({
-      kind: z.literal('agentCall'),
-      at: z.string(),
-      runId: runIdSchema,
-      location: stepLocationSchema.optional(),
-      role: agentRoleSchema,
-      costUsd: z.number().optional(),
-      tokens: z.object({
-        input: z.number(),
-        output: z.number(),
-        cacheRead: z.number(),
-        cacheWrite: z.number(),
-        reasoning: z.number(),
-      }),
     }),
     z.object({
       kind: z.literal('retry'),

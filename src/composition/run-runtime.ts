@@ -8,6 +8,7 @@ import { MetricsLog } from '../adapters/local-store/metrics-log.js';
 import { lockRun } from '../adapters/local-store/run-lock.js';
 import { runLogFile } from '../adapters/local-store/run-paths.js';
 import { createRunLogger } from '../adapters/logging/create-logger.js';
+import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import { RepositoryRunStores } from '../adapters/run-store/repository-run-stores.js';
 import { stepCredentials } from '../adapters/sandcastle/open-session.js';
 import { startTelemetry, type Telemetry } from '../adapters/telemetry/open-telemetry.js';
@@ -19,7 +20,7 @@ import { LoggingObserver } from '../observers/logging-observer.js';
 import { MetricsObserver } from '../observers/metrics.js';
 import { TracingObserver } from '../observers/tracing-observer.js';
 import type { GitCommandFailed, RepositoryInvalid } from '../ports/git-failures.js';
-import type { Clock, LogFormat, RunTelemetry } from '../ports/observability.js';
+import type { LogFormat, RunTelemetry } from '../ports/observability.js';
 import { observedEvents } from './observed-events.js';
 import {
   type ConsoleWiring,
@@ -33,6 +34,7 @@ import {
   sessionContext,
   type SessionWiring,
   type SettingsWiring,
+  systemClock,
 } from './runtime-wiring.js';
 
 export type RunRuntimeWiring = ConsoleWiring & ImageWiring & SessionWiring & SettingsWiring;
@@ -41,10 +43,11 @@ export type RunRuntimeWiring = ConsoleWiring & ImageWiring & SessionWiring & Set
 type ScopeWiring = Pick<ConsoleWiring, 'logLevel'> & SessionWiring & SettingsWiring;
 
 /**
- * Opens what a run works with over `wiring`. Opening it builds nothing that needs releasing: the
- * image, the sandbox and the run's log are only made when the run asks for them.
+ * Opens what a run works with over `wiring`, as jig `jigVersion`. Opening it builds nothing that
+ * needs releasing: the image, the sandbox and the run's log are only made when the run asks for them.
  */
 export function runRuntimeFactory(
+  jigVersion: string,
   overrides: Partial<RunRuntimeWiring> = {},
 ): (request: RuntimeRequest) => RunRuntime {
   const wiring: RunRuntimeWiring = {
@@ -54,11 +57,12 @@ export function runRuntimeFactory(
     ...productionSettings,
     ...overrides,
   };
-  return (request) => openRunRuntime(wiring, request);
+  return (request) => openRunRuntime(wiring, jigVersion, request);
 }
 
 function openRunRuntime(
   wiring: RunRuntimeWiring,
+  jigVersion: string,
   { repoRoot, config, environment, logFormat }: RuntimeRequest,
 ): RunRuntime {
   const log = wiring.consoleLog(logFormat, wiring.logLevel);
@@ -66,9 +70,11 @@ function openRunRuntime(
   return {
     run: {
       config,
+      jigVersion,
+      clock: systemClock,
       log,
       lockRun: (runId) => lockRun(repoRoot, runId),
-      runStores: new RepositoryRunStores(repoRoot),
+      runStores: new RepositoryRunStores(repoRoot, { jigVersion, clock: systemClock }),
       startingPoint: () => startingPointOf(repoRoot),
       records: new LocalRunRecords(repoRoot),
       sandbox: runSandbox(wiring, setting, logFormat),
@@ -120,8 +126,14 @@ function runScopeParts(
     log,
     reportingFor: (run, telemetry) =>
       runReporting({ repoRoot, logFormat, logLevel }, run, telemetry),
-    openSession: (run, events, traceContext) =>
-      openSession(sessionContext(setting), { run, events, traceContext }),
+    pendingAgentCalls: () => new InMemoryPendingAgentCalls(),
+    openSession: (run, events, calls, traceContext) =>
+      openSession(sessionContext(setting), {
+        run,
+        events,
+        traceContext,
+        agentCalls: { calls, clock: systemClock },
+      }),
     workspaceFor: (run, session) =>
       new GitWorkspace({
         repoRoot,
@@ -132,8 +144,6 @@ function runScopeParts(
       }),
   };
 }
-
-const systemClock: Clock = { now: () => Date.now() };
 
 /**
  * The run's own log file, which the console also hears, its metrics and its events. The log file

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   aCompletionEvidence,
   aFirstDesignReview,
+  anAgentCall,
   anApprovedDesignReview,
   aRevisedDesignReview,
   aRevisionAwaitingReReview,
@@ -21,6 +22,7 @@ import {
   type RunPhase,
   runPhaseSchema,
   runStateSchema,
+  savedRunIdentificationSchema,
   startRun,
   stuckSlice,
 } from './run-state.js';
@@ -61,6 +63,30 @@ describe('runStateSchema', () => {
     const { [missing]: _dropped, ...saved } = aRunState({ phase });
 
     expect(runStateSchema.safeParse(saved).success).toBe(false);
+  });
+
+  it.each(['agentCalls', 'jigVersion', 'savedAt'] as const)(
+    'refuses a run saved without its %s, whatever its phase',
+    (missing) => {
+      const { [missing]: _dropped, ...saved } = aRunState({
+        phase: faker.helpers.arrayElement(runPhaseSchema.options),
+      });
+
+      expect(runStateSchema.safeParse(saved).success).toBe(false);
+    },
+  );
+
+  it('loads the agent calls a run saved, unreported usage and reported zeros as they were', () => {
+    const calls = [
+      anAgentCall({ usage: undefined, ending: 'idleTimeout' }),
+      anAgentCall({ usage: { costUsd: 0, tokens: { input: 0, output: faker.number.int() } } }),
+      anAgentCall({ model: undefined }),
+    ];
+    const state = aRunState({ agentCalls: calls });
+
+    const loaded = runStateSchema.parse(JSON.parse(JSON.stringify(state)));
+
+    expect(loaded.agentCalls).toStrictEqual(calls);
   });
 
   it.each(['awaitingMerge', 'completed'])(
@@ -124,6 +150,19 @@ describe('runStateSchema', () => {
     const parsed = runStateSchema.safeParse(saved);
 
     expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([['designReview']]);
+  });
+
+  it('starts a run with no agent calls, stamped with its jig version and start time', () => {
+    const start = aStart();
+
+    const started = startRun(start);
+
+    expect(runStateSchema.parse(started)).toMatchObject({
+      agentCalls: [],
+      jigVersion: start.jigVersion,
+      savedAt: start.startedAt,
+      revision: 0,
+    });
   });
 
   it('starts a run that merges under automatic merging unless told otherwise', () => {
@@ -203,8 +242,29 @@ function aStart() {
     runId: runId(),
     baseBranch: 'main',
     request: faker.lorem.paragraph(),
+    jigVersion: faker.system.semver(),
+    startedAt: faker.date.recent().toISOString(),
   };
 }
+
+describe('savedRunIdentificationSchema', () => {
+  it('names the run, revision and jig version of a copy the full schema refuses', () => {
+    const { agentCalls: _older, ...saved } = aRunState();
+
+    expect(runStateSchema.safeParse(saved).success).toBe(false);
+    expect(savedRunIdentificationSchema.parse(saved)).toEqual({
+      runId: saved.runId,
+      revision: saved.revision,
+      jigVersion: saved.jigVersion,
+    });
+  });
+
+  it('refuses a copy that does not name the jig that saved it', () => {
+    const { jigVersion: _missing, ...saved } = aRunState();
+
+    expect(savedRunIdentificationSchema.safeParse(saved).success).toBe(false);
+  });
+});
 
 describe('canRecoverInitialCheckpoint', () => {
   it('accepts untouched state independently of persistence revision', () => {

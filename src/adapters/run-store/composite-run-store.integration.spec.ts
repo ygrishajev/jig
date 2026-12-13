@@ -5,7 +5,7 @@ import path from 'node:path';
 import { simpleGit } from 'simple-git';
 import { describe, expect, it } from 'vitest';
 
-import { aRunState } from '../../../tests/support/builders.js';
+import { aRunState, aSaveStamping } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { createRemote } from '../../../tests/support/temp-repo.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
@@ -26,7 +26,11 @@ describe('CompositeRunStore on real git', () => {
     unwrap(await new GitRemoteRunStore(here).save(state));
     await git.commit(faker.git.commitMessage(), ['--allow-empty']);
     await git.push('origin', 'main');
-    const store = new CompositeRunStore([new GitRemoteRunStore(here)], new GitRunCode(here));
+    const store = new CompositeRunStore(
+      [new GitRemoteRunStore(here)],
+      new GitRunCode(here),
+      aSaveStamping(),
+    );
 
     expect(unwrap(await store.load(state.runId))).toEqual({
       ...state,
@@ -47,6 +51,7 @@ describe('CompositeRunStore on real git', () => {
       new CompositeRunStore(
         [new LocalRunStore(repo), new GitRemoteRunStore(repo)],
         new GitRunCode(repo),
+        aSaveStamping(),
       );
     unwrap(await freshStore(here).save(state));
     await git.commit(faker.git.commitMessage(), ['--allow-empty']);

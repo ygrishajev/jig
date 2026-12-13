@@ -23,10 +23,10 @@ import {
   PresetUnreadable,
 } from '../../src/config/preset-source.js';
 import type { PresetName } from '../../src/config/presets.js';
+import type { AgentCall as RecordedAgentCall } from '../../src/domain/agent-call.js';
 import type { RunEvent } from '../../src/domain/events.js';
 import type { RunId } from '../../src/domain/run-id.js';
 import type { RunState } from '../../src/domain/run-state.js';
-import type { TokenUsage } from '../../src/domain/usage.js';
 import {
   AgentOutputInvalid,
   type AgentRole,
@@ -38,9 +38,10 @@ import {
 } from '../../src/ports/agent-session.js';
 import type { GitCommandFailed } from '../../src/ports/git-failures.js';
 import type { Clock, EventSink } from '../../src/ports/observability.js';
+import type { PendingAgentCalls } from '../../src/ports/pending-agent-calls.js';
 import type { StandardInput } from '../../src/ports/request-inputs.js';
 import type { RunStore, RunStoreFailure } from '../../src/ports/run-store.js';
-import { aPresetLabel, tokenUsage } from './builders.js';
+import { anAgentCall, aPresetLabel } from './builders.js';
 
 /**
  * What the fake agent does for one call: write files into the worktree, return structured output,
@@ -62,20 +63,13 @@ export interface AgentCall extends AgentRunInput {
   kind: 'run' | 'runForOutput';
 }
 
-/** What one agent call cost, as the real session reports it from the agent's stream. */
-export interface AgentUsage {
-  role: AgentRole;
-  costUsd: number;
-  tokens: TokenUsage;
-}
-
 /** Plays scripted turns per role, in order, the way a real agent working in `worktreePath` would. */
 export class FakeAgentSession implements AgentSession {
   readonly calls: AgentCall[] = [];
   readonly commands: string[] = [];
-  readonly usage: AgentUsage[] = [];
+  readonly recorded: RecordedAgentCall[] = [];
   private readonly queues = new Map<AgentRole, AgentScript[]>();
-  private usageReport?: { events: EventSink; runId: RunId };
+  private recording?: PendingAgentCalls;
 
   sandboxDown?: SandboxUnavailable;
 
@@ -101,9 +95,9 @@ export class FakeAgentSession implements AgentSession {
     return this;
   }
 
-  /** Publishes each call's usage on `events`, the way the real session does for its run. */
-  reportUsageTo(events: EventSink, runId: RunId) {
-    this.usageReport = { events, runId };
+  /** Records each call it finishes in `calls`, the way the real session does for its run. */
+  recordCallsTo(calls: PendingAgentCalls) {
+    this.recording = calls;
     return this;
   }
 
@@ -184,23 +178,15 @@ export class FakeAgentSession implements AgentSession {
   private nextTurn(role: AgentRole) {
     const turn = this.queues.get(role)?.shift();
     if (!turn) throw new Error(`The fake agent has no turn scripted for ${role}`);
-    this.reportUsage(role);
+    this.recordCall(role);
     return turn;
   }
 
-  private reportUsage(role: AgentRole) {
-    if (!this.usageReport) return;
-    const usage = {
-      role,
-      costUsd: faker.number.float({ max: 2, fractionDigits: 2 }),
-      tokens: tokenUsage(),
-    };
-    this.usage.push(usage);
-    this.usageReport.events.publish({
-      type: 'agentUsage',
-      runId: this.usageReport.runId,
-      ...usage,
-    });
+  private recordCall(role: AgentRole) {
+    if (!this.recording) return;
+    const call = anAgentCall({ role });
+    this.recorded.push(call);
+    this.recording.record(call);
   }
 
   private async work(turn: { files: Record<string, string>; deletes?: string[] }) {

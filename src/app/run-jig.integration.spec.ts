@@ -42,7 +42,7 @@ import { type JigConfig, runSettingsFrom } from '../config/load-config.js';
 import { designReviewStage } from '../domain/design-review.js';
 import { designReviewReport } from '../domain/design-review-report.js';
 import { type RunId, runIdSchema } from '../domain/run-id.js';
-import { runBranchFor, type RunPhase } from '../domain/run-state.js';
+import { runBranchFor } from '../domain/run-state.js';
 import {
   SandboxPreparationInvalid,
   SandboxUnavailable,
@@ -232,22 +232,23 @@ describe('runJig', () => {
     expect(await readDocument(repo.dir, id, 'design.md')).toBe(revised.design);
   });
 
-  it("counts the design reviewer's and planner's calls and steps in the run's metrics", async () => {
+  it("saves the design reviewer's and planner's calls in the run's state and its steps in this machine's log", async () => {
     const { capabilities, aRequest, agentFor, repo } = await setup();
     const id = runId();
     const agent = agentFor(id);
     scriptRevisedDesign(agent, designFindings(aDesignFinding()));
 
-    (await runJig(capabilities(), { start: { text: aRequest() }, runId: id })).unwrap();
+    const report = (
+      await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
+    ).unwrap();
 
+    const saved = unwrap(await new LocalRunStore(repo.dir).load(id));
+    expect(saved?.agentCalls).toEqual(agent.recorded);
+    expect(report.state.agentCalls).toEqual(agent.recorded);
+    expect(agent.recorded.map((call) => call.role)).toEqual(agent.calls.map((call) => call.role));
     const records = unwrap(new MetricsLog(repo.dir, id).readAll());
-    const rolesCalledIn = (phase: RunPhase) =>
-      records.flatMap((record) =>
-        record.kind === 'agentCall' && record.location?.phase === phase ? [record.role] : [],
-      );
-    expect(rolesCalledIn('reviewingDesign')).toEqual(['reviewer', 'reviewer']);
-    expect(rolesCalledIn('revisingDesign')).toEqual(['planner']);
     const steps = records.filter((record) => record.kind === 'step');
+    expect(steps).toEqual(records);
     expect(steps.map((step) => step.location.phase)).toEqual([
       'context',
       'planning',
@@ -257,10 +258,11 @@ describe('runJig', () => {
       'reviewingDesign',
     ]);
     const { metrics } = await readResult(repo.dir, id);
-    expect(metrics.agentCalls).toBe(agent.usage.length);
-    expect(metrics.tokens.input).toBe(sum(agent.usage.map((usage) => usage.tokens.input)));
-    expect(metrics.costUsd).toBeCloseTo(sum(agent.usage.map((usage) => usage.costUsd)));
-    expect(metrics.durationMs).toBe(sum(steps.map((step) => step.durationMs)));
+    expect(metrics.wholeRun.calls).toBe(agent.recorded.length);
+    expect(metrics.wholeRun.costUsd).toBeCloseTo(
+      sum(agent.recorded.map((call) => call.usage?.costUsd ?? 0)),
+    );
+    expect(metrics.thisMachine.durationMs).toBe(sum(steps.map((step) => step.durationMs)));
   });
 
   async function setup(
@@ -300,12 +302,12 @@ describe('runJig', () => {
     const sandboxImage = options.managedImage ? undefined : `sandcastle:${faker.word.noun()}`;
     const logger = mock<Logger>();
     const images = mock<SandboxImages>();
-    const openRuntime = runRuntimeFactory({
+    const openRuntime = runRuntimeFactory(faker.system.semver(), {
       logLevel: 'silent',
       consoleLog: () => logger,
       images: () => images,
       runSettings: (config) => ({ ...runSettingsFrom(config), retryDelayMs: 0 }),
-      openSession: async (_context, { run, events }) => {
+      openSession: async (_context, { run, agentCalls }) => {
         sessionsOpened++;
         const failure = sessionFailures.shift();
         if (failure) return Result.err(failure);
@@ -316,7 +318,8 @@ describe('runJig', () => {
         holding?.opened();
         await holding?.released;
         await openRunWorktree({ repoRoot: repo.dir, ...run });
-        return Result.ok(agent.reportUsageTo(events, run.runId));
+        if (!agentCalls) panic('A run opened its sandbox without recording its agent calls');
+        return Result.ok(agent.recordCallsTo(agentCalls.calls));
       },
     });
     const request: RuntimeRequest = {

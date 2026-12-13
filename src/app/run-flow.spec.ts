@@ -41,6 +41,7 @@ import {
 } from '../../tests/support/fakes.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
+import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import type { AgentRole } from '../domain/agent-role.js';
 import { enterPhase, type RunPhase, type RunState, startRun } from '../domain/run-state.js';
 import {
@@ -95,21 +96,31 @@ describe('runFlow', () => {
     uninterrupted.agent.script('reviewer', approval(), approval(), fulfillment());
     uninterrupted.agent.script('describer', aDescription());
     await uninterrupted.run(uninterrupted.start);
-    const { agent, run, start, savedRun, workspace } = await setup();
+    const { agent, run, start, savedRun, workspace, resumeInAFreshProcess } = await setup();
     scriptPlanning(agent, slices);
     agent.script('implementer', ...work);
     agent.script('reviewer', approval(), { crash: new Error(faker.lorem.sentence()) });
 
     await expect(run(start)).rejects.toThrow(Panic);
     const saved = await savedRun();
+    const cutOff = agent.recorded.at(-1);
+    const madeBeforeResuming = agent.recorded.length;
     agent.script('reviewer', approval(), fulfillment());
     agent.script('describer', aDescription());
-    const finished = await run(saved);
+    const finished = await resumeInAFreshProcess(saved);
 
     expect(saved.slices.map((slice) => slice.status)).toEqual(['approved', 'in_review']);
     expect(finished.status).toBe('done');
     expect(workspace.history).toEqual(uninterrupted.workspace.history);
     expect(workspace.history).toHaveLength(slices.length);
+    expect(finished.state.agentCalls).toEqual([
+      ...saved.agentCalls,
+      ...agent.recorded.slice(madeBeforeResuming),
+    ]);
+    expect(finished.state.agentCalls).not.toContainEqual(cutOff);
+    expect(new Set(finished.state.agentCalls.map((call) => call.id)).size).toBe(
+      finished.state.agentCalls.length,
+    );
   });
 
   describe('designing', () => {
@@ -523,9 +534,12 @@ describe('runFlow', () => {
     const workspace = new FakeWorkspace(agent);
     const store = new InMemoryRunStore();
     const events = new RecordingEventSink();
+    const calls = new InMemoryPendingAgentCalls();
+    agent.recordCallsTo(calls);
     const dependencies = {
       ports: { agent, workspace },
       store,
+      calls,
       events,
       clock: new SteppingClock(),
       settings: runSettings(settings),
@@ -534,8 +548,15 @@ describe('runFlow', () => {
       runId: runId(),
       baseBranch: 'main',
       request: faker.lorem.paragraph(),
+      jigVersion: faker.system.semver(),
+      startedAt: faker.date.recent().toISOString(),
     });
     const run = async (state: RunState) => unwrap(await runEngine(runFlow, state, dependencies));
+    const resumeInAFreshProcess = async (state: RunState) => {
+      const freshCalls = new InMemoryPendingAgentCalls();
+      agent.recordCallsTo(freshCalls);
+      return unwrap(await runEngine(runFlow, state, { ...dependencies, calls: freshCalls }));
+    };
     const phases = () => events.ofType('phaseChanged').map(({ to }) => to);
     const callsOf = (role: AgentRole) => agent.calls.filter((call) => call.role === role);
     const savedRun = async () => store.saved.at(-1) ?? panic('The run was never saved');
@@ -580,6 +601,7 @@ describe('runFlow', () => {
       savedRun,
       reusedRunIn,
       failAttempt,
+      resumeInAFreshProcess,
     };
   }
 });

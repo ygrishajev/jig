@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { tempDirectory } from '../../tests/support/temp-directory.js';
-import { packageVersion } from '../cli/main.js';
+import { jigPackageVersion } from '../adapters/filesystem/package-version.js';
 
 describe('jig executable', () => {
   it('shows the GitHub command help outside a repository and without a token', async () => {
@@ -34,7 +34,7 @@ describe('jig executable', () => {
     const result = await runThroughSymlink(['--version']);
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.trim()).toBe(packageVersion());
+    expect(result.stdout.trim()).toBe(jigPackageVersion());
   }, 30_000);
 
   function setup() {

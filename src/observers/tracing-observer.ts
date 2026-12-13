@@ -57,15 +57,21 @@ export class TracingObserver implements RunEventObserver, CurrentTraceContext {
     );
   }
 
-  private recordAgentUsage(event: Extract<RunEvent, { type: 'agentUsage' }>): void {
+  private recordAgentUsage({
+    role,
+    tokens,
+    costUsd,
+  }: Extract<RunEvent, { type: 'agentUsage' }>): void {
     this.stepSpan?.addEvent('agent call', {
-      'gen_ai.agent.name': event.role,
-      'gen_ai.usage.input_tokens': event.tokens.input,
-      'gen_ai.usage.output_tokens': event.tokens.output,
-      'jig.usage.cache_read_tokens': event.tokens.cacheRead,
-      'jig.usage.cache_write_tokens': event.tokens.cacheWrite,
-      'jig.usage.reasoning_tokens': event.tokens.reasoning,
-      ...(event.costUsd !== undefined ? { 'jig.usage.cost_usd': event.costUsd } : {}),
+      'gen_ai.agent.name': role,
+      ...reportedAttributes({
+        'gen_ai.usage.input_tokens': tokens.input,
+        'gen_ai.usage.output_tokens': tokens.output,
+        'jig.usage.cache_read_tokens': tokens.cacheRead,
+        'jig.usage.cache_write_tokens': tokens.cacheWrite,
+        'jig.usage.reasoning_tokens': tokens.reasoning,
+        'jig.usage.cost_usd': costUsd,
+      }),
     });
   }
 
@@ -116,6 +122,11 @@ function locationAttributes(at: StepLocation): Attributes {
       ? { 'jig.slice.id': at.sliceId, 'jig.slice.status': at.sliceStatus }
       : {}),
   };
+}
+
+/** Only what the agent reported: a count it left out is not an observed zero. */
+function reportedAttributes(values: Record<string, number | undefined>): Attributes {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 }
 
 /** Writes a step's context as the W3C `traceparent` an agent call joins. */

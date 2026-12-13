@@ -11,6 +11,7 @@ import {
 import { InMemoryRunStore, RecordingEventSink, SteppingClock } from '../../tests/support/fakes.js';
 import { createRunWorktree } from '../../tests/support/run-worktree.js';
 import { unwrap } from '../../tests/support/unwrap.js';
+import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import { runEngine } from '../flow/engine.js';
 import { runFlow } from './run-flow.js';
 
@@ -26,6 +27,7 @@ describe('runFlow on real git', () => {
       await runEngine(runFlow, aRunState({ runId: id }), {
         ports: { agent, workspace },
         store: new InMemoryRunStore(),
+        calls: new InMemoryPendingAgentCalls(),
         events: new RecordingEventSink(),
         clock: new SteppingClock(),
         settings: runSettings({ mergeMode: 'auto' }),

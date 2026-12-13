@@ -1,6 +1,7 @@
 import { checkbox, input, select } from '@inquirer/prompts';
 
-import { AGENT_NAMES, type AgentChoice, type AgentName } from '../../config/agent-policy.js';
+import type { AgentChoice } from '../../config/agent-policy.js';
+import { AGENT_NAMES, type AgentName } from '../../domain/agent-name.js';
 import type { AgentRole } from '../../domain/agent-role.js';
 import { AGENTS, modelProblem } from '../sandcastle/agents.js';
 import { askInTerminal, PROCESS_TERMINAL, type Terminal } from './terminal.js';

@@ -11,6 +11,8 @@ import {
   aRunState,
   aSlice,
   runId,
+  someAgentCallTotals,
+  someOperationalTotals,
 } from '../../../tests/support/builders.js';
 import { type JigOperations, RunRequestInvalid, type RunStatus } from '../../app/api.js';
 import type { RunState } from '../../domain/run-state.js';
@@ -122,18 +124,27 @@ describe('describeRun', () => {
     expect(shown).toContain(path);
   });
 
-  it('sums up the run so far once a step has run', () => {
+  it.each([
+    ['a step has run here', { steps: 1 }, { calls: 0 }],
+    ['the run saved an agent call elsewhere', { steps: 0 }, { calls: 1 }],
+  ])('sums up the run so far once %s', (_case, operational, calls) => {
     const metricsLine = faker.lorem.sentence();
-    const metrics = aMetricsSummary({ steps: faker.number.int({ min: 1, max: 30 }) });
+    const metrics = aMetricsSummary({
+      thisMachine: someOperationalTotals(operational),
+      wholeRun: someAgentCallTotals(calls),
+    });
 
     const lines = describeRun(aStatus({ state: aRunState(), metrics, metricsLine })).split('\n');
 
     expect(lines.at(-1)).toBe(`So far: ${metricsLine}`);
   });
 
-  it('shows no summary before any step has run', () => {
+  it('shows no summary before any step or agent call', () => {
     const metricsLine = faker.lorem.sentence();
-    const metrics = aMetricsSummary({ steps: 0 });
+    const metrics = aMetricsSummary({
+      thisMachine: someOperationalTotals({ steps: 0 }),
+      wholeRun: someAgentCallTotals({ calls: 0 }),
+    });
 
     const shown = describeRun(aStatus({ state: aRunState(), metrics, metricsLine }));
 

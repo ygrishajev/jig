@@ -15,7 +15,7 @@ import {
 } from '../../ports/run-store.js';
 import { GitRunCode } from '../git/run-code.js';
 import { LocalRunStore } from '../local-store/local-run-store.js';
-import { CompositeRunStore } from './composite-run-store.js';
+import { CompositeRunStore, type SaveStamping } from './composite-run-store.js';
 import { GitRemoteRunStore } from './git-remote-run-store.js';
 
 /**
@@ -39,14 +39,17 @@ type ModuleStoreFailure = RunStoreOperationFailed | RunStateInvalid;
  * are parsed as they come in.
  */
 export class RepositoryRunStores implements RunStoreCatalog {
-  constructor(private readonly repoRoot: string) {}
+  constructor(
+    private readonly repoRoot: string,
+    private readonly stamping: SaveStamping,
+  ) {}
 
   storeNamed(name: string): Promise<Result<RunStore, RunStoreSetupInvalid>> {
     return storeNamed(this.repoRoot, name);
   }
 
   combined(stores: RunStore[]): RunStore {
-    return new CompositeRunStore(stores, new GitRunCode(this.repoRoot));
+    return new CompositeRunStore(stores, new GitRunCode(this.repoRoot), this.stamping);
   }
 }
 
