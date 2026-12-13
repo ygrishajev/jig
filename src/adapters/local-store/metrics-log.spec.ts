@@ -3,7 +3,7 @@ import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { aCommit, runId, sliceId } from '../../../tests/support/builders.js';
+import { aCommit, aSliceStepLocation, runId, sliceId } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import type { MetricRecord } from '../../domain/metrics.js';
 import type { RunId } from '../../domain/run-id.js';
@@ -60,6 +60,21 @@ describe('MetricsLog', () => {
       },
     ],
     [
+      'names a slice step without its attempt',
+      () => {
+        const { location, ...record } = stepRecord(runId());
+        return JSON.stringify({ ...record, location: { ...location, sliceAttempt: undefined } });
+      },
+    ],
+    [
+      'names a slice step whose attempt is not a positive whole number',
+      () => {
+        const sliceAttempt = faker.helpers.arrayElement([0, -1, 1.5]);
+        const { location, ...record } = stepRecord(runId());
+        return JSON.stringify({ ...record, location: { ...location, sliceAttempt } });
+      },
+    ],
+    [
       'names an outcome no step reports',
       () => JSON.stringify({ ...stepRecord(runId()), outcome: faker.lorem.word() }),
     ],
@@ -94,7 +109,7 @@ function stepRecord(id: RunId): MetricRecord {
     kind: 'step',
     at: faker.date.recent().toISOString(),
     runId: id,
-    location: { phase: 'slices', sliceId: sliceId(), sliceStatus: 'pending' },
+    location: aSliceStepLocation(),
     outcome: 'implemented',
     durationMs: faker.number.int({ min: 1, max: 600_000 }),
     commit: aCommit(),

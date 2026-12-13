@@ -20,6 +20,9 @@ export interface RunIdentity {
 /** A run in phase `P`, with everything that phase guarantees. */
 export type RunStateIn<P extends RunPhase> = RunState & { phase: P };
 
+/** The part of the run a phase's step belongs to; a halt or final phase runs no step in any. */
+export type RunStage = 'planning' | 'implementing' | 'delivering';
+
 /** A new run, not yet saved: `startedAt` stands in for the save time until its first save. */
 export function startRun({
   startedAt,
@@ -198,6 +201,29 @@ export const runStateSchema = z.discriminatedUnion('phase', [
 ]);
 
 export type RunState = z.infer<typeof runStateSchema>;
+
+export function runStageOf(phase: RunPhase): RunStage | undefined {
+  return STAGE_OF_PHASE[phase];
+}
+
+const STAGE_OF_PHASE: Record<RunPhase, RunStage | undefined> = {
+  context: 'planning',
+  planning: 'planning',
+  designing: 'planning',
+  reviewingDesign: 'planning',
+  revisingDesign: 'planning',
+  resolvingDesign: 'planning',
+  slicing: 'planning',
+  gate: 'planning',
+  paused: undefined,
+  slices: 'implementing',
+  checkingReuse: 'delivering',
+  finalCheck: 'delivering',
+  describing: 'delivering',
+  merging: 'delivering',
+  done: undefined,
+  stuck: undefined,
+};
 
 /**
  * Which run a saved copy is, how often it was saved and by which jig, read without the rest of

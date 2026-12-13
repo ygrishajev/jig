@@ -6,7 +6,7 @@ import { captureOutput } from './diagnostics.js';
 import { recordFinalCheck } from './final-check.js';
 import type { Outcome } from './outcome.js';
 import { currentSlice, enterPhase, type RunState } from './run-state.js';
-import { type Slice, sliceFromPlan } from './slice.js';
+import { type SendBackCounter, type Slice, sliceFromPlan } from './slice.js';
 
 /**
  * Folds a step's outcome into run state. Only data changes here — which phase or slice
@@ -31,7 +31,7 @@ const ATTEMPT_COUNTER_OF = {
   verificationFailed: 'verificationFailures',
   nothingChanged: 'emptyAttempts',
   rulesFixRequested: 'ruleFixCycles',
-} as const satisfies Partial<Record<Outcome['type'], keyof Slice>>;
+} as const satisfies Partial<Record<Outcome['type'], SendBackCounter>>;
 
 type SendBack = Extract<Outcome, { type: keyof typeof ATTEMPT_COUNTER_OF }> & {
   completion?: CompletionEvidence;

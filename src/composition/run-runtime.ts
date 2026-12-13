@@ -18,7 +18,6 @@ import { ensureSandboxImage } from '../app/sandbox-image.js';
 import type { RunIdentity } from '../domain/run-state.js';
 import { LoggingObserver } from '../observers/logging-observer.js';
 import { MetricsObserver } from '../observers/metrics.js';
-import { TracingObserver } from '../observers/tracing-observer.js';
 import type { GitCommandFailed, RepositoryInvalid } from '../ports/git-failures.js';
 import type { LogFormat, RunTelemetry } from '../ports/observability.js';
 import { observedEvents } from './observed-events.js';
@@ -109,8 +108,12 @@ function runSandbox(
   };
 }
 
-function tracingTelemetry(telemetry: Telemetry | undefined): RunTelemetry | undefined {
+/** Loads the tracing observer only when telemetry is on, so a run without it never imports OpenTelemetry. */
+export async function tracingTelemetry(
+  telemetry: Telemetry | undefined,
+): Promise<RunTelemetry | undefined> {
   if (!telemetry) return undefined;
+  const { TracingObserver } = await import('../observers/tracing-observer.js');
   return { observer: new TracingObserver(telemetry.tracer), shutdown: () => telemetry.shutdown() };
 }
 

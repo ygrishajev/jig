@@ -558,7 +558,8 @@ describe('SandcastleSession', () => {
       durationMs: 1,
     });
 
-    expect(exporter.getFinishedSpans()[0].events.map((event) => event.attributes)).toStrictEqual([
+    const step = exporter.getFinishedSpans().find((span) => span.name === 'jig.step planning');
+    expect(step?.events.map((event) => event.attributes)).toStrictEqual([
       {
         'gen_ai.agent.name': 'reviewer',
         'gen_ai.usage.input_tokens': 50,

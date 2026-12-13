@@ -26,6 +26,7 @@ import { DesignUnresolved, PlanNotCovered } from '../domain/errors.js';
 import type { Outcome } from '../domain/outcome.js';
 import { type RunState } from '../domain/run-state.js';
 import type { RunSettings } from '../domain/settings.js';
+import { sliceAttempt } from '../domain/slice.js';
 import { RunEvents } from '../observers/run-events.js';
 import { TracingObserver } from '../observers/tracing-observer.js';
 import {
@@ -334,6 +335,50 @@ describe('runEngine', () => {
     ]);
   });
 
+  it('places every event of a slice step at its attempt, and the step after a send-back at the next one', async () => {
+    const slice = aSlice({
+      status: 'pending',
+      reviewCycles: faker.number.int({ min: 0, max: 2 }),
+      hookFailures: faker.number.int({ min: 0, max: 2 }),
+    });
+    const reviews: Outcome[] = [
+      { type: 'changesRequested', feedback: faker.lorem.sentence() },
+      { type: 'approved' },
+    ];
+    let implementations = 0;
+    const { settle, events } = setup({
+      settings: runSettings({ maxStepRetries: 1, reviewCycleCap: slice.reviewCycles + 2 }),
+      flow: sliceOnlyFlow({
+        pending: async () =>
+          ++implementations === 1
+            ? Result.err(new AgentRunFailed({ message: faker.lorem.sentence() }))
+            : Result.ok(anImplementation()),
+        in_review: async () => Result.ok(reviews.shift() ?? { type: 'approved' }),
+      }),
+    });
+
+    await settle(aDescribedRun({ phase: 'slices', slices: [slice] }));
+
+    const first = sliceAttempt(slice);
+    expect(
+      events.events.flatMap((event) =>
+        'at' in event ? [[event.type, event.at.sliceStatus, event.at.sliceAttempt]] : [],
+      ),
+    ).toEqual([
+      ['stepStarted', 'pending', first],
+      ['stepFailed', 'pending', first],
+      ['stepRetried', 'pending', first],
+      ['stepStarted', 'pending', first],
+      ['stepFinished', 'pending', first],
+      ['stepStarted', 'in_review', first],
+      ['stepFinished', 'in_review', first],
+      ['stepStarted', 'pending', first + 1],
+      ['stepFinished', 'pending', first + 1],
+      ['stepStarted', 'in_review', first + 1],
+      ['stepFinished', 'in_review', first + 1],
+    ]);
+  });
+
   it('gives up on a flow that never settles', async () => {
     const { run } = setup({
       flow: flowWith({
@@ -448,6 +493,7 @@ describe('runEngine', () => {
 
     expect(exporter.getFinishedSpans().map((span) => span.name)).toEqual([
       'jig.step context',
+      'jig.stage planning',
       'jig.run',
     ]);
   });

@@ -16,6 +16,7 @@ import {
   resolveDesignReview,
 } from '../../src/domain/design-review.js';
 import type { CapturedOutput, RejectedReview } from '../../src/domain/diagnostics.js';
+import type { StepLocation } from '../../src/domain/events.js';
 import { INVOCATION_STATUSES } from '../../src/domain/invocation-status.js';
 import type { MetricsSummary, OperationalTotals } from '../../src/domain/metrics.js';
 import type { Outcome } from '../../src/domain/outcome.js';
@@ -65,6 +66,17 @@ export function sliceId() {
 
 export function runId() {
   return runIdSchema.parse(faker.string.hexadecimal({ length: 8, casing: 'lower', prefix: '' }));
+}
+
+type SliceStepLocation = Extract<StepLocation, { sliceId: string }>;
+
+export function aSliceStepLocation({
+  phase = 'slices',
+  sliceId: id = sliceId(),
+  sliceStatus = 'pending',
+  sliceAttempt = faker.number.int({ min: 1, max: 12 }),
+}: Partial<SliceStepLocation> = {}): SliceStepLocation {
+  return { phase, sliceId: id, sliceStatus, sliceAttempt };
 }
 
 export function aPlannedSlice({

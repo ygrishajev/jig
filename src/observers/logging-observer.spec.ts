@@ -3,8 +3,8 @@ import { Writable } from 'node:stream';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 
-import { aFeaturePlan, runId, sliceId } from '../../tests/support/builders.js';
-import type { RunEvent, StepLocation } from '../domain/events.js';
+import { aFeaturePlan, aSliceStepLocation, runId } from '../../tests/support/builders.js';
+import type { RunEvent } from '../domain/events.js';
 import { LoggingObserver } from './logging-observer.js';
 
 describe('LoggingObserver', () => {
@@ -44,7 +44,7 @@ describe('LoggingObserver', () => {
   });
 
   it('keeps the slice a step works on as fields', () => {
-    const at: StepLocation = { phase: 'slices', sliceId: sliceId(), sliceStatus: 'in_review' };
+    const at = aSliceStepLocation({ sliceStatus: 'in_review' });
     const { observe, lines } = setup();
 
     observe({ type: 'stepStarted', runId: runId(), at });

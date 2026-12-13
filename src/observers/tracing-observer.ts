@@ -1,9 +1,10 @@
 import {
   type Attributes,
-  context,
+  type Context,
   defaultTextMapSetter,
   ROOT_CONTEXT,
   type Span,
+  type SpanStatus,
   SpanStatusCode,
   trace,
   type Tracer,
@@ -11,16 +12,25 @@ import {
 import { TRACE_PARENT_HEADER, W3CTraceContextPropagator } from '@opentelemetry/core';
 
 import type { RunEvent, StepLocation } from '../domain/events.js';
+import { type RunPhase, type RunStage, runStageOf } from '../domain/run-state.js';
+import { sliceAction } from '../domain/slice.js';
 import type { CurrentTraceContext, RunEventObserver } from '../ports/observability.js';
 
 /**
- * Turns run events into a trace: one span per invocation of a run, one child span per step, with
- * agent token usage and cost on the step it belongs to, named after OpenTelemetry's GenAI
- * conventions where one exists. The open step's span is held here rather than made active, so its
- * context is read from that span alone.
+ * Turns run events into a trace: one span per invocation of a run, a span per stage of the run
+ * inside it, a span per slice inside the implementing stage, and a span per step beneath the
+ * stage or slice it ran in, with agent token usage and cost on the step it belongs to, named
+ * after OpenTelemetry's GenAI conventions where one exists. A stage or slice span opens with its
+ * first step and stays open until a step outside it starts or the run ends. The open spans are
+ * held here rather than made active, so every parent is passed explicitly and the agent's context
+ * is read from the open step's span alone.
  */
 export class TracingObserver implements RunEventObserver, CurrentTraceContext {
   private runSpan?: Span;
+
+  private stage?: { name: RunStage; span: Span };
+
+  private slice?: { id: string; span: Span };
 
   private stepSpan?: Span;
 
@@ -33,8 +43,7 @@ export class TracingObserver implements RunEventObserver, CurrentTraceContext {
       case 'agentUsage':
         return this.recordAgentUsage(event);
       case 'stepFailed':
-        this.stepSpan?.setStatus({ code: SpanStatusCode.ERROR, message: event.reason });
-        return this.endStep();
+        return this.endStep({ code: SpanStatusCode.ERROR, message: event.reason });
       case 'stepRetried':
         this.runSpan?.addEvent('retry', {
           'jig.retry.attempt': event.attempt,
@@ -50,11 +59,49 @@ export class TracingObserver implements RunEventObserver, CurrentTraceContext {
   }
 
   private startStep(at: StepLocation): void {
-    this.stepSpan = this.tracer.startSpan(
-      stepName(at),
-      { attributes: locationAttributes(at) },
-      this.runSpan ? trace.setSpan(context.active(), this.runSpan) : undefined,
+    this.stepSpan = this.startChild(stepName(at), stepAttributes(at), this.enclosingSpanOf(at));
+  }
+
+  private startChild(name: string, attributes: Attributes, parent: Span | undefined): Span {
+    return this.tracer.startSpan(name, { attributes }, childContextOf(parent));
+  }
+
+  /** The span a step at `at` belongs under, ending the stage or slice it leaves and opening the ones it enters. */
+  private enclosingSpanOf(at: StepLocation): Span | undefined {
+    this.enterStage(runStageOf(at.phase));
+    this.enterSlice(at.sliceId);
+    return this.slice?.span ?? this.stage?.span ?? this.runSpan;
+  }
+
+  private enterStage(stage: RunStage | undefined): void {
+    if (this.stage?.name === stage) return;
+    this.endStage();
+    if (stage === undefined) return;
+    const span = this.startChild(`jig.stage ${stage}`, { 'jig.stage': stage }, this.runSpan);
+    this.stage = { name: stage, span };
+  }
+
+  private endStage(status?: SpanStatus): void {
+    this.endSlice(status);
+    endSpan(this.stage?.span, status);
+    this.stage = undefined;
+  }
+
+  private endSlice(status?: SpanStatus): void {
+    endSpan(this.slice?.span, status);
+    this.slice = undefined;
+  }
+
+  private enterSlice(sliceId: string | undefined): void {
+    if (this.slice?.id === sliceId) return;
+    this.endSlice();
+    if (sliceId === undefined) return;
+    const span = this.startChild(
+      `jig.slice ${sliceId}`,
+      { 'jig.slice.id': sliceId },
+      this.stage?.span ?? this.runSpan,
     );
+    this.slice = { id: sliceId, span };
   }
 
   private recordAgentUsage({
@@ -75,53 +122,72 @@ export class TracingObserver implements RunEventObserver, CurrentTraceContext {
     });
   }
 
-  private endStep(): void {
-    this.stepSpan?.end();
+  private endStep(status?: SpanStatus): void {
+    endSpan(this.stepSpan, status);
     this.stepSpan = undefined;
   }
 
   private handleRunLifecycle(event: RunEvent): void {
     switch (event.type) {
       case 'runResumed':
-        this.runSpan = this.tracer.startSpan('jig.run', {
-          attributes: { 'jig.run_id': event.runId, 'jig.phase.start': event.phase },
-        });
+        this.runSpan = this.startChild(
+          'jig.run',
+          { 'jig.run_id': event.runId, 'jig.phase.start': event.phase },
+          undefined,
+        );
         return;
       case 'runBlocked':
       case 'runFailed':
-        this.runSpan?.setStatus({ code: SpanStatusCode.ERROR, message: event.reason });
-        return this.endRun(event.phase);
+        return this.endRun(event.phase, { code: SpanStatusCode.ERROR, message: event.reason });
       case 'runHalted':
       case 'runFinished':
         return this.endRun(event.phase);
     }
   }
 
-  private endRun(phase: string): void {
+  /** Ends the open step, slice, stage and run, innermost first, giving each still open `status`. */
+  private endRun(phase: RunPhase, status?: SpanStatus): void {
+    this.endStep(status);
+    this.endStage(status);
     this.runSpan?.setAttribute('jig.phase.end', phase);
-    this.runSpan?.end();
+    endSpan(this.runSpan, status);
     this.runSpan = undefined;
   }
 
   currentTraceparent(): string | undefined {
     if (!this.stepSpan) return undefined;
     const carrier: Record<string, string> = {};
-    propagator.inject(trace.setSpan(ROOT_CONTEXT, this.stepSpan), carrier, defaultTextMapSetter);
+    propagator.inject(childContextOf(this.stepSpan), carrier, defaultTextMapSetter);
     return carrier[TRACE_PARENT_HEADER];
   }
 }
 
 function stepName(at: StepLocation): string {
-  return at.sliceId !== undefined ? `jig.step ${at.sliceStatus}` : `jig.step ${at.phase}`;
+  const action = at.sliceId === undefined ? undefined : sliceAction(at.sliceStatus);
+  return `jig.step ${action ?? at.phase}`;
 }
 
-function locationAttributes(at: StepLocation): Attributes {
+function stepAttributes(at: StepLocation): Attributes {
   return {
     'jig.phase': at.phase,
     ...(at.sliceId !== undefined
-      ? { 'jig.slice.id': at.sliceId, 'jig.slice.status': at.sliceStatus }
+      ? {
+          'jig.slice.id': at.sliceId,
+          'jig.slice.status': at.sliceStatus,
+          'jig.slice.attempt': at.sliceAttempt,
+        }
       : {}),
   };
+}
+
+/** A context whose only span is `parent`; a span with no parent starts a trace of its own. */
+function childContextOf(parent: Span | undefined): Context {
+  return parent ? trace.setSpan(ROOT_CONTEXT, parent) : ROOT_CONTEXT;
+}
+
+function endSpan(span: Span | undefined, status: SpanStatus | undefined): void {
+  if (status) span?.setStatus(status);
+  span?.end();
 }
 
 /** Only what the agent reported: a count it left out is not an observed zero. */

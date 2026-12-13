@@ -14,6 +14,7 @@ import {
   type RunStateIn,
 } from '../domain/run-state.js';
 import type { RunSettings } from '../domain/settings.js';
+import { sliceAttempt } from '../domain/slice.js';
 import { messageOf, rootCause } from '../failures/messages.js';
 import { retryResult } from '../failures/retry.js';
 import type { Clock, EventSink } from '../ports/observability.js';
@@ -185,7 +186,12 @@ class Engine {
       return Result.ok({ state: this.changePhase(state, node.on.sliceStuck) });
     }
 
-    const at: StepLocation = { phase: state.phase, sliceId: slice.id, sliceStatus: slice.status };
+    const at: StepLocation = {
+      phase: state.phase,
+      sliceId: slice.id,
+      sliceStatus: slice.status,
+      sliceAttempt: sliceAttempt(slice),
+    };
     const attempted = await this.attempt(at, state.runId, () =>
       sliceNode.step({
         state,
