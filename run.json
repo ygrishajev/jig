@@ -1,8 +1,8 @@
 {
   "runId": "feat-telemetry-export-jig-s-logs-with-6997d4e8",
-  "revision": 12,
+  "revision": 13,
   "jigVersion": "1.8.0",
-  "savedAt": "2026-12-13T20:12:03.239Z",
+  "savedAt": "2026-12-13T20:13:10.600Z",
   "baseBranch": "main",
   "request": "# feat(telemetry): export jig's logs with the step's trace and span ids\n\n**Treat this request as self-contained**: everything needed is below. It builds on a separate change that passes the open step span's trace context into Claude Code agent calls; if that change has landed, reuse the \"current trace context\" it added rather than adding a second one.\n\n## What\n\nWhen telemetry is on, every line jig itself logs goes to the same collector as its traces: the run's events, and everything around the run, such as configuration warnings, publishing the run branch and opening the pull request. Each line written during a run carries the trace id and span id of the step it was written in. Opening a step in Grafana (Tempo) and choosing \"logs for this span\" shows jig's own lines for that step: step start and finish, slice status changes, agent tool calls, retries and failures.\n\n## Why\n\nToday jig's log lines exist only on the console and in `.jig/<run id>/state/run.log` on the machine that ran jig. When jig runs in GitHub Actions, both are gone with the runner. The collector receives jig's spans and the Claude Code agents' log events, but never a line from jig itself. So a trace shows how long a step took but not what jig reported during it, and the step's errors are visible only as a span status message.\n\n## Context — read this first\n\njig is a Node CLI tested with Vitest. Specs sit beside the code they cover (`create-logger.ts` → `create-logger.spec.ts`). Read `docs/ownership.md` for what each owner under `src/` may import; the rules are enforced by lint (`allowedOwners`). Only adapters, observers and composition may import Pino or OpenTelemetry.\n\nHow logging and telemetry work now:\n\n- jig has two kinds of logger, both in `src/adapters/logging/create-logger.ts`. `createConsoleLogger` builds the **process loggers**, which write to the console only: command output, configuration warnings, and in `jig github implement` the work before and after the run (publishing the run branch, opening the pull request). `createRunLogger` builds the **run logger** over `pino.multistream`, with one stream for the console and one for the run's JSON log file; it writes the run's events.\n- `src/app/run-jig.ts`: `advance` starts telemetry just before the run's steps (`telemetryLifetime`) and shuts it down right after them. Nothing logged before or after the steps can be exported today.\n- `src/app/repository-preparation.ts`: `prepareRepository` checks the repository root, then parses the environment (`parseEnvironment`, the one place jig reads variables), the saved credentials and the config. Each command does this before it opens its runtime.\n- `src/composition/main.ts`: every operation releases what it built before its command resolves; `runJigExecutable` then calls `exitWhenDone` (`src/cli/exit-when-done.ts`), which ends the process with `process.exit()`.\n- `src/composition/run-runtime.ts`: `runReporting` creates that logger (`.child({ runId })`) and wires the run's observers, in this order: `LoggingObserver`, `MetricsObserver`, then the tracing observer when telemetry is on.\n- `src/observers/logging-observer.ts`: `LoggingObserver` turns run events into log lines.\n- `src/observers/tracing-observer.ts`: `TracingObserver` turns the same events into spans, one `jig.run` span per invocation and one `jig.step …` span per step. It starts spans with `tracer.startSpan` and keeps the open ones in fields (`runSpan`, `stepSpan`). It never makes a span the *active* OpenTelemetry context.\n- `src/adapters/telemetry/open-telemetry.ts`: `startTelemetry` starts the OpenTelemetry SDK (`NodeSDK`) with an OTLP/HTTP trace exporter. Because it passes no log processors, `NodeSDK` also builds a logger provider from the `OTEL_*` variables, which nothing writes to yet. Telemetry is on when `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set (`src/config/environment.ts`).\n\n## Decisions already made\n\n- **Export through the OpenTelemetry SDK jig already runs.** `startTelemetry` creates a `NodeSDK` with a trace exporter and no log processors. Given no log processors, `NodeSDK` (0.223.0, see `configureLoggerProviderFromEnv` in `node_modules/@opentelemetry/sdk-node/build/src/sdk.js`) already builds a global logger provider from the `OTEL_*` variables: OTLP by default, honouring `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_LOGS_EXPORTER`, with batching. Its `shutdown()` already shuts that provider down and waits for the export. Use it: get a logger from `@opentelemetry/api-logs` and emit each of jig's log records to it. Add no other export package.\n- **Log export needs a log endpoint.** Export jig's logs only when `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` is set and `OTEL_LOGS_EXPORTER` is not `none`. With only `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` set, runs are traced and jig's logs are not exported; the SDK's default of `localhost:4318` is never used. Decide this in `src/config/environment.ts`, which already decides whether tracing starts, so the SDK is told whether to build a log exporter rather than guessing from the environment.\n- **No worker thread and no pino transport.** Do not use `pino-opentelemetry-transport` or any `pino.transport` target. Their worker thread (thread-stream) closes through `end()`, which blocks the main thread for up to 10 seconds and then terminates the worker, dropping unexported records. Working around that needs a redefined `flush`, a keep-alive timer and a throwaway logger; a previous attempt did exactly that and was rejected.\n- **A thin pino destination, in-process, built by the telemetry adapter.** The telemetry adapter builds the destination inside `startTelemetry`'s lazy import and hands it out through `RunTelemetry`. `createConsoleLogger` and `createRunLogger` take it as an optional extra stream and import nothing from OpenTelemetry, so a run without telemetry still loads no OpenTelemetry package. It turns each JSON line into a log record: `time` becomes the record's timestamp; `level` becomes its severity, both number and text; `msg` becomes the body; `pid` and `hostname` are dropped, because the resource already carries the host; every other field becomes an attribute, nested objects kept as maps; and the line's span becomes the record's `context` (a context carrying that span context). Records come from a logger whose scope name is `jig`, so they can be told apart from Claude Code's events, which share `service_name=jig`. This glue is jig's own because the transport package's worker cannot be shut down reliably; keep it small and let the SDK do batching, encoding and export.\n- **Telemetry lives for each command, from its runtime to its end.** When telemetry is on, a command starts the SDK from the environment `prepareRepository` already parsed, when it opens its runtime, and shuts it down with everything else it built, before the command resolves. Composition gains no process-level start or stop, and the environment is parsed in one place. A run no longer starts or stops the SDK itself; it gets the command's tracer and log destination for its trace. The run's `jig.run` span still covers one invocation's steps, as today.\n- **Shutdown is the SDK's.** The command's telemetry release calls the SDK's `shutdown()`, which exports what is still buffered. The last line jig logs before exit reaches the collector, including `runFinished`, `runBlocked` and `runFailed` and anything the command logs after the run, such as the pull request being opened. Add no separate flush, timer or wait of your own.\n- **The tracing side owns the ids.** The logging side asks the tracing side for the span a line belongs to; it does not keep its own copy of the spans. Without telemetry, no ids are added and nothing is exported.\n- **A line belongs to the span its event opens or closes — for every event.** The tracing observer is registered first, ahead of the logging and metrics observers, and opens and ends spans immediately. The span the current event closed (`stepFinished`, `stepFailed`, `runFinished`, `runBlocked`, `runFailed`, `runHalted`) stays the line span until the tracing observer handles the next event, so its closing line still carries it; a span the event opened (`runResumed`, `stepStarted`) is already open when its line is written. A span's ids stay readable after it ends. Composition fixes the observer order; the event system gains no wrapping contract. Events are delivered synchronously, one at a time.\n- **Lines outside a step but inside a run** (run resumed, run finished) carry the `jig.run` span. **Lines outside a run** (configuration warnings, publishing the run branch, opening the pull request) are exported with no trace fields.\n- **Export what jig logs, at the level it logs it.** Every logger created while the command's telemetry runs exports, process loggers and run logger alike, each at its configured level. The console and the run log file are unchanged.\n- **Known costs, accepted:** `@opentelemetry/sdk-logs` and the `api-logs` package are still 0.x, so add `@opentelemetry/api-logs` as a direct dependency in `package.json`, at the version `@opentelemetry/sdk-node` 0.223.0 depends on, and keep it moving with `sdk-node`. `OTEL_LOGS_EXPORTER` is also forwarded to Claude Code in the sandbox, so `OTEL_LOGS_EXPORTER=none` turns off both jig's log export and the agents'; there is no separate switch for jig's logs. An unreachable collector delays jig's exit by the exporter's timeout, as it already does for traces.\n\n## Don't undo these\n\n- Credentials never appear in a log line. This change only adds fields and a destination; it doesn't log anything new.\n- Telemetry stays optional and loaded lazily: a run without `OTEL_EXPORTER_OTLP_ENDPOINT` loads no OpenTelemetry package (see `startTelemetry`).\n\n## Behaviour to protect\n\n- With telemetry on, a line written during a step carries that step's span id and the run's trace id. This includes the step's own `stepStarted` and `stepFinished` lines, and also holds for a slice step that repeats (`pending` → `in_review` → `pending`).\n- With telemetry on, run-level lines carry the `jig.run` span, and lines logged outside a run are exported with no trace fields.\n- With telemetry off, lines carry no trace fields, no OpenTelemetry package is loaded, and the loggers have the same streams as today.\n- The last line jig logs, during or after a run, reaches the exporter before the process exits.\n\nDon't test OTLP encoding, batching or export; the SDK owns those.\n\n## Docs\n\n`docs/operations.md`, in the paragraph about `OTEL_EXPORTER_OTLP_ENDPOINT`: state that jig also exports everything it logs as OpenTelemetry logs, and that each line written during a run carries the trace id and span id of its step. State that `OTEL_LOGS_EXPORTER=none` turns off log export for jig and the agents alike. Present tense; no history.\n\n## How to verify\n\nFrom the repo root:\n\n```sh\nnpm run validate -- --skip test:mutation\n```\n\nA full `npm run validate` also runs mutation testing and takes over 20 minutes; it is not needed here.\n\nOptional end-to-end check, with a collector and Loki: run jig with `OTEL_EXPORTER_OTLP_ENDPOINT` set, then query Loki with `{service_name=\"jig\"} | trace_id=\"<the run's trace id>\"`. jig's own step lines come back next to the agents' events.\n\n## Done when\n\n- [ ] With telemetry on, every line jig logs (process loggers and run logger) is exported over OTLP; run lines are exported with the trace id and span id of the span open when each was written, and specs pin the step, run-level and `stepStarted` cases.\n- [ ] With telemetry off, the loggers are unchanged and no OpenTelemetry package is loaded, and a spec pins that.\n- [ ] Telemetry starts when a command opens its runtime and shuts down when the command releases what it built, so lines the command logs after the run (such as opening the pull request) are exported too.\n- [ ] `docs/operations.md` describes the exported log and its trace fields.\n- [ ] `npm run validate -- --skip test:mutation` passes from the repo root.\n\n## Out of scope\n\n- **Failures while preparing the repository.** Argument errors, a directory that is not the repository root, an invalid environment, an unreadable saved-credentials file and an invalid config are logged before telemetry starts. They stay on the console (and in the GitHub Actions job log).\n- **The CLI's outcome lines.** `src/cli/commands/run.ts` and `src/cli/commands/sandbox.ts` print the command's outcome after the command has released telemetry. They stay console-only; the run's own finished, blocked and failed lines are exported.\n- **An interrupted process** (Ctrl-C, `SIGTERM`). Nothing guarantees telemetry shuts down on a signal, for traces either, so lines logged just before the interrupt may be lost.\n\n## Cleanup summary\n\n- **Log record fields.** `time` is the timestamp, `level` the severity, `msg` the body; `pid` and `hostname` are dropped; scope name `jig`. Resolved in the decisions above.\n- **Direct dependency.** `@opentelemetry/api-logs` is added to `package.json` at the version `sdk-node` uses. Resolved in \"Known costs\".\n- **Unreachable collector.** Delays exit by the exporter's timeout, as for traces. Stated in \"Known costs\".\n- **Context section.** States that `NodeSDK` already builds a logger provider. Edited in place.\n- **Span grouping.** A later change groups spans by stage and slice and moves lines between steps to the innermost open span; it updates this change's specs for run-level lines. No edit needed here.\n\n\nSource: https://github.com/ygrishajev/jig/issues/102\n",
   "merge": false,
@@ -47,7 +47,7 @@
       "title": "feat(telemetry): export correlated logs across command lifetimes",
       "description": "Implements plan steps 1-5. Treat this request as self-contained. Deliver in-process export of jig logs with step/run correlation and command-owned SDK lifetime, including final publication records. Review docs/ownership.md, docs/architecture.html and applicable house rules before editing; keep specs beside their owners. Extend parsed environment configuration with the logs endpoint and typed export eligibility while preserving tracing activation. Cover general, traces-only, combined and logs-only endpoints, exporter none, empty variables and invalid logs URLs in config specs without repeating the full grid elsewhere. Add @opentelemetry/api-logs 0.223.0 and update the lockfile. Use lazy SDK startup, explicitly disable log processors when ineligible, and otherwise obtain the jig logger from the SDK-created provider. Provide a portable synchronous JSON destination; verify timestamp, severity, body, nested attributes, omitted host/process fields and correlated or explicitly uncorrelated context through a recording API logger, without OTLP encoding or network export. Give TracingObserver a separate current-log-context accessor while preserving open-step-only currentTraceparent behavior. Reset retained context per event, select opened spans, retain immediately ended spans for closing records, and select the run span for terminal events. Wire optional destinations into console and run logger factories, apply configured levels to every added stream, preserve existing console/file streams, and register tracing before logging and metrics. Cover opening, ordinary and closing step events, repeated pending/in_review cycles, failures, retries, resumed and terminal runs, unchanged agent context after step closure, and observer ordering through an event-to-record composition test. Make run and sandbox runtime factories asynchronous and update all callers, fakes and specs. Start telemetry from parsed environment before runtime loggers, pass the destination through console wiring and reporting, and await shutdown during runtime disposal. Remove RunSandbox.startTelemetry and run-level SDK ownership. Dynamically load one invocation-owned tracing observer only on the enabled path, preserve its agent context through scope/session wiring, and clear retained log context when reporting ends. Use existing lifecycle helpers for partial acquisitions and preserve cleanup through success, expected failures and panics. Keep telemetry alive through session/scope cleanup, lock release, invocation recording and publication. Using injected capabilities rather than module mocks, prove startup precedes logging, configuration warnings are uncorrelated, run completion leaves the SDK alive, and sandbox/runtime disposal awaits shutdown. Extend existing command/publication scenarios with a recording destination and controllable shutdown: finished, blocked and failed records precede shutdown; publication uses the same destination without trace fields; command completion waits for shutdown. Add an integration-project fresh-process check of production runtime imports that detects any OpenTelemetry module load when telemetry is absent, paired with unchanged disabled logger stream coverage. Update docs/operations.md, docs/ownership.md and docs/architecture.html in place to describe current export eligibility, correlation, uncorrelated records outside runs, command SDK ownership, invocation spans, preserved traces-only/logs-only behavior and OTEL_LOGS_EXPORTER=none disabling both jig and agent log export. Inspect related guides and examples for conflicts. Done when all specified behavior is covered and npm run validate -- --skip test:mutation passes from the repository root; do not run mutation testing or require a collector.",
       "order": 0,
-      "status": "in_review",
+      "status": "approved",
       "reviewCycles": 1,
       "hookFailures": 0,
       "verificationFailures": 0,
@@ -85,10 +85,6 @@
             }
           }
         }
-      },
-      "rejectedReview": {
-        "feedback": "1. src/adapters/telemetry/open-telemetry.ts:44 — Ensure each command obtains a logger backed by its own live SDK provider across sequential command lifetimes. After shutdown, the global logger provider remains registered; a subsequent SDK cannot replace it, so logs.getLogger('jig') uses the shut-down provider and drops records. A focused two-lifetime check with OTEL_LOGS_EXPORTER=console emitted only the first command's record. Add a regression without network export; existing runtime tests inject telemetry and cannot catch this.\n2. src/adapters/telemetry/open-telemetry.spec.ts:24 — Add the planned narrow injected SDK boundary and assert SDK configuration and shutdown delegation. These tests only check destination presence and observer construction; deleting logRecordProcessors configuration or making shutdown a no-op would still satisfy their assertions. Pin explicitly empty processors when ineligible, SDK-managed processors when eligible, jig logger acquisition after startup, and awaited SDK shutdown.\n3. src/composition/run-runtime.spec.ts:283 — Restore the full agent context assertion, including traceId as well as spanId. The original protected test compared both fields; this edit weakens it without any requirement authorizing that reduction. Extend the recording helper as necessary and retain the original protection.\n4. src/app/run-jig.integration.spec.ts:204 and src/app/implement-issue.integration.spec.ts:63 — Complete the planned command-lifetime coverage for blocked and failed outcomes using existing scenarios. The blocked scenario invokes runJig directly, discards the runtime, and never shuts it down; the runFailed composition scenario publishes a synthetic event and likewise never exercises command disposal. Only the finished publication scenario proves final records precede shutdown and command completion waits. Exercise blocked and failed command outcomes with the recording destination and held shutdown, asserting final-record submission before shutdown and pending command completion until shutdown resolves.",
-        "at": 1
       }
     }
   ],
@@ -194,43 +190,47 @@
           "reasoning": 11972
         }
       }
+    },
+    {
+      "id": "666e1ec2-529a-4b4d-bf45-0a11a3542278",
+      "role": "reviewer",
+      "agent": "codex",
+      "model": "gpt-6.1-sol",
+      "startedAt": "2026-12-13T20:12:06.842Z",
+      "durationMs": 63482,
+      "ending": "completed"
     }
   ],
   "phase": "slices",
   "completionReuse": {
     "verdict": {
-      "fulfilled": false,
-      "gaps": [
-        "Sequential command runtimes in one process lose exported logs after the first SDK shuts down because logger acquisition resolves to the retained global provider.",
-        "The planned injected verification of SDK processor selection, logger acquisition, and shutdown delegation is missing.",
-        "The protected agent-context composition test drops its traceId assertion.",
-        "Blocked and failed command outcomes lack the planned final-record-before-shutdown and command-awaits-shutdown verification."
-      ]
+      "fulfilled": true,
+      "gaps": []
     },
     "verification": {
       "command": "npm run validate",
       "observed": {
         "before": {
           "host": {
-            "commit": "aa1be87139a317ffdeedf3a7cfaeb33e5a7a61ea",
-            "tree": "4577328c3bf63896d144b0cd78c5d2dfa4bc3a29",
+            "commit": "f758717fd72f67d0db083c1d8ea6fbc3473b2f46",
+            "tree": "fa3c47c7eb36c48b630353b5226473022d0c9d4a",
             "clean": true
           },
           "sandbox": {
-            "commit": "aa1be87139a317ffdeedf3a7cfaeb33e5a7a61ea",
-            "tree": "4577328c3bf63896d144b0cd78c5d2dfa4bc3a29",
+            "commit": "f758717fd72f67d0db083c1d8ea6fbc3473b2f46",
+            "tree": "fa3c47c7eb36c48b630353b5226473022d0c9d4a",
             "clean": true
           }
         },
         "after": {
           "host": {
-            "commit": "aa1be87139a317ffdeedf3a7cfaeb33e5a7a61ea",
-            "tree": "4577328c3bf63896d144b0cd78c5d2dfa4bc3a29",
+            "commit": "f758717fd72f67d0db083c1d8ea6fbc3473b2f46",
+            "tree": "fa3c47c7eb36c48b630353b5226473022d0c9d4a",
             "clean": true
           },
           "sandbox": {
-            "commit": "aa1be87139a317ffdeedf3a7cfaeb33e5a7a61ea",
-            "tree": "4577328c3bf63896d144b0cd78c5d2dfa4bc3a29",
+            "commit": "f758717fd72f67d0db083c1d8ea6fbc3473b2f46",
+            "tree": "fa3c47c7eb36c48b630353b5226473022d0c9d4a",
             "clean": true
           }
         }
@@ -238,31 +238,31 @@
     },
     "settingsIdentity": "441f48db6167547a1c3bcf2cc12b9a9ea2f5cefba0446213c7a10c7ada627a10",
     "checked": {
-      "commit": "aa1be87139a317ffdeedf3a7cfaeb33e5a7a61ea",
-      "tree": "4577328c3bf63896d144b0cd78c5d2dfa4bc3a29"
+      "commit": "f758717fd72f67d0db083c1d8ea6fbc3473b2f46",
+      "tree": "fa3c47c7eb36c48b630353b5226473022d0c9d4a"
     },
     "observed": {
       "before": {
         "host": {
-          "commit": "aa1be87139a317ffdeedf3a7cfaeb33e5a7a61ea",
-          "tree": "4577328c3bf63896d144b0cd78c5d2dfa4bc3a29",
+          "commit": "f758717fd72f67d0db083c1d8ea6fbc3473b2f46",
+          "tree": "fa3c47c7eb36c48b630353b5226473022d0c9d4a",
           "clean": true
         },
         "sandbox": {
-          "commit": "aa1be87139a317ffdeedf3a7cfaeb33e5a7a61ea",
-          "tree": "4577328c3bf63896d144b0cd78c5d2dfa4bc3a29",
+          "commit": "f758717fd72f67d0db083c1d8ea6fbc3473b2f46",
+          "tree": "fa3c47c7eb36c48b630353b5226473022d0c9d4a",
           "clean": true
         }
       },
       "after": {
         "host": {
-          "commit": "aa1be87139a317ffdeedf3a7cfaeb33e5a7a61ea",
-          "tree": "4577328c3bf63896d144b0cd78c5d2dfa4bc3a29",
+          "commit": "f758717fd72f67d0db083c1d8ea6fbc3473b2f46",
+          "tree": "fa3c47c7eb36c48b630353b5226473022d0c9d4a",
           "clean": true
         },
         "sandbox": {
-          "commit": "aa1be87139a317ffdeedf3a7cfaeb33e5a7a61ea",
-          "tree": "4577328c3bf63896d144b0cd78c5d2dfa4bc3a29",
+          "commit": "f758717fd72f67d0db083c1d8ea6fbc3473b2f46",
+          "tree": "fa3c47c7eb36c48b630353b5226473022d0c9d4a",
           "clean": true
         }
       }
@@ -272,7 +272,7 @@
       "plan": "d8529a9458a9ddccefdb590ea9e6edf4e98b17656abf71af39d6b4b3f7683a87",
       "range": {
         "start": "9ab11eec79a1db834982d8aca187934eab4fcaa8",
-        "end": "aa1be87139a317ffdeedf3a7cfaeb33e5a7a61ea"
+        "end": "f758717fd72f67d0db083c1d8ea6fbc3473b2f46"
       }
     }
   }
