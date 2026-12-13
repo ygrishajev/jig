@@ -164,7 +164,6 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     return reply.map(() => undefined);
   }
 
-  /** Every agent invocation, a correction included, starts and ends here. */
   private invoke({
     role,
     prompt,
