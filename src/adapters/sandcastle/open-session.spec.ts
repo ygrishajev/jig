@@ -11,6 +11,7 @@ import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import { parseEnvironment } from '../../config/environment.js';
 import { type JigConfig } from '../../config/load-config.js';
+import type { CurrentTraceContext } from '../../ports/observability.js';
 import { stateDirectory } from '../local-store/run-paths.js';
 import {
   type OpenSessionInput,
@@ -29,22 +30,32 @@ describe('sandcastleSessionOptions', () => {
       },
     });
 
-    const { agents } = options();
+    const reviewer = options().agents.reviewer.launch(undefined);
+    const implementer = options().agents.implementer.launch(undefined);
 
-    expect(agents.reviewer.name).toBe('opencode');
-    expect(agents.implementer.name).toBe('claude-code');
+    expect(reviewer.name).toBe('opencode');
+    expect(implementer.name).toBe('claude-code');
     expect(
-      agents.reviewer.buildPrintCommand({ prompt: '', dangerouslySkipPermissions: true }).command,
+      reviewer.buildPrintCommand({ prompt: '', dangerouslySkipPermissions: true }).command,
     ).toContain(model);
   });
 
-  it('passes only the credentials and telemetry variables the sandbox needs', async () => {
+  it("hands the session the run's trace context without asking it for a step", async () => {
+    const { options } = await setup({});
+    const traceContext = mock<CurrentTraceContext>();
+
+    expect(options({ traceContext }).traceContext).toBe(traceContext);
+    expect(traceContext.currentTraceparent).not.toHaveBeenCalled();
+  });
+
+  it("passes only the credentials and telemetry variables the sandbox needs, never the host's trace parent", async () => {
     const token = faker.string.alphanumeric(20);
     const endpoint = faker.internet.url();
     const { options } = await setup({
       environment: {
         CLAUDE_CODE_OAUTH_TOKEN: token,
         OTEL_EXPORTER_OTLP_ENDPOINT: endpoint,
+        TRACEPARENT: faker.string.uuid(),
         [faker.word.noun().toUpperCase()]: faker.lorem.word(),
       },
     });

@@ -21,7 +21,12 @@ import {
   SetupCommandFailed,
 } from '../ports/agent-session.js';
 import { LocalPreparationFailed } from '../ports/local-state.js';
-import type { RunTelemetry, WarningLog } from '../ports/observability.js';
+import type {
+  CurrentTraceContext,
+  EventSink,
+  RunTelemetry,
+  WarningLog,
+} from '../ports/observability.js';
 import { acquireRunScope, type SandboxStartLog } from './run-scope.js';
 import type { SandboxOpenFailure } from './sandbox-runtime.js';
 
@@ -57,6 +62,25 @@ describe('acquireRunScope', () => {
     expect(result.isOk()).toBe(true);
     expect(openAttempts()).toBe(2);
     expect(startLog.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands every start of the sandbox the telemetry's trace context, without asking it for a step", async () => {
+    const { open, startedWith } = setup({ failWith: [sandboxUnavailable()] });
+    const observer = mock<RunTelemetry['observer']>();
+
+    await open(new InMemoryRunStore(), { observer, shutdown: async () => {} });
+
+    expect(startedWith).toHaveLength(2);
+    for (const traceContext of startedWith) expect(traceContext).toBe(observer);
+    expect(observer.currentTraceparent).not.toHaveBeenCalled();
+  });
+
+  it('starts the sandbox with no trace context when the run has no telemetry', async () => {
+    const { open, startedWith } = setup({});
+
+    await open(new InMemoryRunStore());
+
+    expect(startedWith).toEqual([undefined]);
   });
 
   it('gives up opening the sandbox after the bounded retries with the last failure', async () => {
@@ -133,6 +157,7 @@ describe('acquireRunScope', () => {
     const state = { runId: runId(), baseBranch: faker.git.branch(), request: faker.lorem.word() };
     const reportedFor: unknown[] = [];
     const disposals: { sessionClosed: boolean }[] = [];
+    const startedWith: (CurrentTraceContext | undefined)[] = [];
     let attempts = 0;
     const parts = {
       settings: runSettings({ maxStepRetries: 2, retryDelayMs: 0 }),
@@ -148,7 +173,12 @@ describe('acquireRunScope', () => {
           },
         };
       },
-      openSession: async () => {
+      openSession: async (
+        _run: RunIdentity,
+        _events: EventSink,
+        traceContext: CurrentTraceContext | undefined,
+      ) => {
+        startedWith.push(traceContext);
         attempts++;
         if (input.openPanic) throw input.openPanic;
         const failure = failures.shift();
@@ -168,6 +198,7 @@ describe('acquireRunScope', () => {
       startLog,
       reportedFor,
       run: () => ({ runId: state.runId, baseBranch: state.baseBranch }),
+      startedWith,
       openAttempts: () => attempts,
       disposals: () => disposals,
     };

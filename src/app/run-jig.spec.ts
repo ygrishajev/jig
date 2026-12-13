@@ -393,7 +393,7 @@ describe('runJig over supplied capabilities', () => {
         ),
         ensureImage: vi.fn<RunSandbox['ensureImage']>(async () => Result.ok()),
         startTelemetry: vi.fn(async () => ({
-          observer: { handle: () => {} },
+          observer: { handle: () => {}, currentTraceparent: () => undefined },
           shutdown: async () => {
             released.push('shutdown');
           },

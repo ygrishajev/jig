@@ -1,20 +1,25 @@
 import {
   type Attributes,
   context,
+  defaultTextMapSetter,
+  ROOT_CONTEXT,
   type Span,
   SpanStatusCode,
   trace,
   type Tracer,
 } from '@opentelemetry/api';
+import { TRACE_PARENT_HEADER, W3CTraceContextPropagator } from '@opentelemetry/core';
 
 import type { RunEvent, StepLocation } from '../domain/events.js';
+import type { CurrentTraceContext, RunEventObserver } from '../ports/observability.js';
 
 /**
  * Turns run events into a trace: one span per invocation of a run, one child span per step, with
  * agent token usage and cost on the step it belongs to, named after OpenTelemetry's GenAI
- * conventions where one exists.
+ * conventions where one exists. The open step's span is held here rather than made active, so its
+ * context is read from that span alone.
  */
-export class TracingObserver {
+export class TracingObserver implements RunEventObserver, CurrentTraceContext {
   private runSpan?: Span;
 
   private stepSpan?: Span;
@@ -91,6 +96,13 @@ export class TracingObserver {
     this.runSpan?.end();
     this.runSpan = undefined;
   }
+
+  currentTraceparent(): string | undefined {
+    if (!this.stepSpan) return undefined;
+    const carrier: Record<string, string> = {};
+    propagator.inject(trace.setSpan(ROOT_CONTEXT, this.stepSpan), carrier, defaultTextMapSetter);
+    return carrier[TRACE_PARENT_HEADER];
+  }
 }
 
 function stepName(at: StepLocation): string {
@@ -105,3 +117,6 @@ function locationAttributes(at: StepLocation): Attributes {
       : {}),
   };
 }
+
+/** Writes a step's context as the W3C `traceparent` an agent call joins. */
+const propagator = new W3CTraceContextPropagator();

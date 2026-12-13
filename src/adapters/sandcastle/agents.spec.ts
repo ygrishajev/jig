@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { codexLogin } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
+import { AGENT_NAMES } from '../../config/agent-policy.js';
 import { ConfigInvalid } from '../../config/errors.js';
 import { SandboxCredentialsInvalid } from '../../ports/agent-session.js';
-import { AGENTS, collectCredentials } from './agents.js';
+import { agentLauncher, AGENTS, collectCredentials } from './agents.js';
 
 describe('collectCredentials', () => {
   it('passes the explicit Codex auth directory without forwarding unrelated credentials', async () => {
@@ -32,12 +33,6 @@ describe('collectCredentials', () => {
     expect(credentials.isErr() && credentials.error).toBeInstanceOf(SandboxCredentialsInvalid);
     expect(credentials.isErr() && credentials.error.message).toContain('JIG_CODEX_AUTH_DIR');
     expect(credentials.isErr() && credentials.error.message).toContain(directory);
-  });
-
-  it('requires an explicit model for Codex', () => {
-    const created = AGENTS.codex.create();
-
-    expect(created.isErr() && created.error).toBeInstanceOf(ConfigInvalid);
   });
 
   it('passes on whichever claude credential is set', () => {
@@ -97,22 +92,58 @@ describe('collectCredentials', () => {
   });
 });
 
-describe('AGENTS', () => {
-  it('constructs Claude with the shared default when the step omits its model', () => {
-    const options = { prompt: faker.lorem.sentence(), dangerouslySkipPermissions: true };
-    const defaultCommand = unwrap(AGENTS.claude.create(undefined)).buildPrintCommand(options);
-    const explicitCommand = unwrap(AGENTS.claude.create('opus')).buildPrintCommand(options);
-    const otherCommand = unwrap(AGENTS.claude.create('sonnet')).buildPrintCommand(options);
+describe('agentLauncher', () => {
+  it.each(['codex', 'opencode'] as const)(
+    'refuses %s without an explicit model before anything launches',
+    (provider) => {
+      const launcher = agentLauncher(provider);
 
-    expect(defaultCommand).toEqual(explicitCommand);
-    expect(defaultCommand).not.toEqual(otherCommand);
+      expect(launcher.isErr() && launcher.error).toBeInstanceOf(ConfigInvalid);
+    },
+  );
+
+  it('launches Claude on the shared default when the step omits its model', () => {
+    const options = { prompt: faker.lorem.sentence(), dangerouslySkipPermissions: true };
+    const command = (model?: string) =>
+      unwrap(agentLauncher('claude', model)).launch(undefined).buildPrintCommand(options);
+
+    expect(command(undefined)).toEqual(command('opus'));
+    expect(command(undefined)).not.toEqual(command('sonnet'));
   });
+
+  it('hands out one ordinary provider, with no trace parent, for calls outside a step', () => {
+    const launcher = unwrap(agentLauncher('claude'));
+
+    const ordinary = launcher.launch(undefined);
+
+    expect(launcher.launch(undefined)).toBe(ordinary);
+    expect(ordinary.env).toEqual({});
+  });
+
+  it.each(['claude', 'opencode', 'codex'] as const)(
+    "sets the step's trace parent on %s's environment for a call inside it",
+    (provider) => {
+      const model = `openrouter/${faker.word.noun()}`;
+      const traceparent = faker.string.uuid();
+      const launcher = unwrap(agentLauncher(provider, model));
+      const options = { prompt: faker.lorem.sentence(), dangerouslySkipPermissions: true };
+
+      const traced = launcher.launch(traceparent);
+
+      expect(traced.env).toEqual({ TRACEPARENT: traceparent });
+      expect(traced.buildPrintCommand(options)).toEqual(
+        launcher.launch(undefined).buildPrintCommand(options),
+      );
+    },
+  );
 
   it("leaves every agent's transcripts in the sandbox instead of copying them to the host", () => {
     const model = `openrouter/${faker.word.noun()}`;
 
-    for (const agent of Object.values(AGENTS)) {
-      expect(unwrap(agent.create(model)).captureSessions).toBe(false);
+    for (const provider of AGENT_NAMES) {
+      const launcher = unwrap(agentLauncher(provider, model));
+      expect(launcher.launch(undefined).captureSessions).toBe(false);
+      expect(launcher.launch(faker.string.uuid()).captureSessions).toBe(false);
     }
   });
 });

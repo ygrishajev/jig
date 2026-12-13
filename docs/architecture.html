@@ -490,7 +490,7 @@ svg text{font-family:var(--sans)}
     ["OTEL endpoint set?", "otherwise the SDK is never loaded.", "step"],
     ["TracingObserver", "a span per run and per step, GenAI token attributes.", "domain"],
     ["OTLP/HTTP export", "NodeSDK, flushed when the run ends.", "ext"],
-    ["Sandbox telemetry", "OTEL_* forwarded; Claude Code's own telemetry switched on.", "infra"]
+    ["Sandbox telemetry", "OTEL_* forwarded; Claude Code's own telemetry switched on; each agent call gets the open step's TRACEPARENT.", "infra"]
   ]);
 
   var cFOpen = flowCv("xo", "Open a private clone", "SandcastleSession.open and privateCloneDocker in src/adapters/sandcastle.", [

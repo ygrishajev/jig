@@ -26,7 +26,8 @@ import {
   SetupCommandFailed,
 } from '../../ports/agent-session.js';
 import { LocalPreparationFailed } from '../../ports/local-state.js';
-import { AGENTS } from './agents.js';
+import type { CurrentTraceContext } from '../../ports/observability.js';
+import { type AgentLauncher, agentLauncher } from './agents.js';
 import { openCodexAuthCache } from './codex-auth.js';
 import { type SandboxFactory, SandcastleSession } from './sandcastle-session.js';
 import { OUTPUT_TAG } from './structured-output.js';
@@ -37,7 +38,7 @@ describe('SandcastleSession', () => {
     const { open, runs, agents } = await setup({
       replies: [{ stdout: faker.lorem.sentence() }, { stdout: tagged(answer) }],
     });
-    agents.planner = unwrap(AGENTS.codex.create(faker.word.noun()));
+    agents.planner = unwrap(agentLauncher('codex', faker.word.noun()));
     expect(unwrap(await (await open()).runForOutput(outputCall()))).toEqual(answer);
     const prompt = faker.lorem.sentence();
     const command = runs[1].agent.buildPrintCommand({ ...printOptions(), prompt });
@@ -100,7 +101,50 @@ describe('SandcastleSession', () => {
 
     await (await open()).run({ role: 'reviewer', prompt });
 
-    expect(runs[0]).toMatchObject({ agent: agents.reviewer, prompt });
+    expect(runs[0]).toMatchObject({ agent: agents.reviewer.launch(undefined), prompt });
+  });
+
+  it('launches each call in the step running when it starts, and outside any once none is', async () => {
+    const first = faker.string.uuid();
+    const second = faker.string.uuid();
+    const { open, runs, launchedIn } = await setup({
+      replies: [{ stdout: '' }, { stdout: '' }, { stdout: '' }],
+      traceparents: [first, second, undefined],
+    });
+    const session = await open();
+
+    for (let call = 0; call < 3; call++) {
+      await session.run({ role: 'implementer', prompt: faker.lorem.paragraph() });
+    }
+
+    expect(runs.map(({ agent }) => launchedIn(agent))).toEqual([first, second, undefined]);
+  });
+
+  it('asks again for the step when it corrects structured output, continuing the same agent', async () => {
+    const asked = faker.string.uuid();
+    const corrected = faker.string.uuid();
+    const { open, runs, launchedIn, printCommand } = await setup({
+      replies: [{ stdout: faker.lorem.paragraph() }, { stdout: tagged(outputAnswer()) }],
+      traceparents: [asked, corrected],
+    });
+
+    await (await open()).runForOutput(outputCall());
+
+    expect(runs.map(({ agent }) => launchedIn(agent))).toEqual([asked, corrected]);
+    expect(runs[1].agent.buildPrintCommand(printOptions()).command).toBe(
+      `${printCommand} --continue`,
+    );
+  });
+
+  it('launches outside any step once the step that corrected output has closed', async () => {
+    const { open, runs, launchedIn } = await setup({
+      replies: [{ stdout: faker.lorem.paragraph() }, { stdout: tagged(outputAnswer()) }],
+      traceparents: [faker.string.uuid(), undefined],
+    });
+
+    await (await open()).runForOutput(outputCall());
+
+    expect(launchedIn(runs[1].agent)).toBeUndefined();
   });
 
   it("publishes the agent's messages, tool calls and usage as run events for its role", async () => {
@@ -339,6 +383,7 @@ describe('SandcastleSession', () => {
     withCodexLogin?: boolean;
     husky?: boolean;
     execResults?: { exitCode: number; stderr?: string }[];
+    traceparents?: (string | undefined)[];
   }) {
     const repoRoot = await tempDirectory('jig-session-');
     if (input.husky) await mkdir(path.join(repoRoot, '.husky'));
@@ -377,9 +422,14 @@ describe('SandcastleSession', () => {
     });
     const start: SandboxFactory = input.start ?? (async () => sandbox);
     const printCommand = `${faker.word.noun()} -p`;
-    const anAgent = () =>
-      mock<AgentProvider>({ buildPrintCommand: () => ({ command: printCommand }) });
-    const agents: Record<AgentRole, AgentProvider> = {
+    const anAgent = (): AgentLauncher => {
+      const ordinary = providerLaunchedIn(undefined, printCommand);
+      return {
+        launch: (traceparent) =>
+          traceparent === undefined ? ordinary : providerLaunchedIn(traceparent, printCommand),
+      };
+    };
+    const agents: Record<AgentRole, AgentLauncher> = {
       planner: anAgent(),
       implementer: anAgent(),
       reviewer: anAgent(),
@@ -400,6 +450,7 @@ describe('SandcastleSession', () => {
           idleTimeoutSeconds: 60,
           agentLogFile: path.join(repoRoot, 'agents.log'),
           events,
+          traceContext: input.traceparents && changingTraceContext(input.traceparents),
           logger: pino({ level: 'silent' }),
         },
         start,
@@ -427,6 +478,7 @@ describe('SandcastleSession', () => {
       events,
       id,
       repoRoot,
+      launchedIn: (agent: AgentProvider) => agent.env[LAUNCHED_IN],
     };
   }
 });
@@ -461,9 +513,37 @@ function sandcastleFailure(tag: string) {
   return failure;
 }
 
+/** Where a fake launcher records the traceparent a provider was launched with. */
+const LAUNCHED_IN = 'launchedIn';
+
+function providerLaunchedIn(traceparent: string | undefined, printCommand: string): AgentProvider {
+  return {
+    name: faker.word.noun(),
+    env: traceparent === undefined ? {} : { [LAUNCHED_IN]: traceparent },
+    captureSessions: false,
+    buildPrintCommand: () => ({ command: printCommand }),
+    parseStreamLine: () => [],
+  };
+}
+
+/** Answers each lookup with the next traceparent, as the open step changes between calls. */
+function changingTraceContext(traceparents: (string | undefined)[]): CurrentTraceContext {
+  const remaining = [...traceparents];
+  return {
+    currentTraceparent: () => {
+      if (remaining.length === 0) panic('No trace context scripted');
+      return remaining.shift();
+    },
+  };
+}
+
 type Reply = { stdout: string; events?: AgentStreamEvent[] } | { fail: Error };
 
 const answerSchema = z.object({ summary: z.string() });
+
+function outputAnswer() {
+  return { summary: faker.lorem.sentence() };
+}
 
 function outputCall() {
   const role: AgentRole = 'planner';
