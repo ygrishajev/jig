@@ -28,22 +28,20 @@ export const agentUsageSchema = z.object({
 
 export type AgentUsage = z.infer<typeof agentUsageSchema>;
 
-/**
- * Two usage reports of one call added up. A value only one of them reports stays unknown: the
- * other report's share of it is missing, so the sum would understate it.
- */
+/** Two usage reports of one call added up; a value neither of them reports stays absent. */
 export function addUsage(first: AgentUsage, second: AgentUsage): AgentUsage {
   const tokens: TokenUsage = {};
   for (const category of tokenUsageSchema.keyof().options) {
-    const total = knownSum(first.tokens[category], second.tokens[category]);
+    const total = reportedSum(first.tokens[category], second.tokens[category]);
     if (total !== undefined) tokens[category] = total;
   }
-  const costUsd = knownSum(first.costUsd, second.costUsd);
+  const costUsd = reportedSum(first.costUsd, second.costUsd);
   return costUsd === undefined ? { tokens } : { costUsd, tokens };
 }
 
-function knownSum(first: number | undefined, second: number | undefined): number | undefined {
-  return first === undefined || second === undefined ? undefined : first + second;
+function reportedSum(first: number | undefined, second: number | undefined): number | undefined {
+  if (first === undefined) return second;
+  return second === undefined ? first : first + second;
 }
 
 /** The tokens a call is charged for, if it reported any; reasoning is already in its output. */

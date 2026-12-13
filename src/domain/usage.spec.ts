@@ -12,13 +12,13 @@ describe('addUsage', () => {
     expect(total).toEqual({ costUsd: 0.5, tokens: { input: 15, output: 3 } });
   });
 
-  it('leaves a value unknown when one report does not carry it', () => {
+  it('keeps a value only one report carries and leaves out one neither carries', () => {
     const total = addUsage(
       { costUsd: 0.5, tokens: { input: 10, reasoning: 2 } },
       { tokens: { input: 5, output: 3 } },
     );
 
-    expect(total).toStrictEqual({ tokens: { input: 15 } });
+    expect(total).toStrictEqual({ costUsd: 0.5, tokens: { input: 15, output: 3, reasoning: 2 } });
   });
 });
 

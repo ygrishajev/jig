@@ -16,7 +16,7 @@ export interface AgentCallTotals {
   tokensReported: number;
 }
 
-export const agentCallEndingSchema = z.enum(['replied', 'idleTimeout', 'failed']);
+export const agentCallEndingSchema = z.enum(['completed', 'idleTimeout', 'failed']);
 
 export type AgentCallEnding = z.infer<typeof agentCallEndingSchema>;
 

@@ -84,7 +84,7 @@ describe('SandcastleSession', () => {
 
     expect(result.isErr() && result.error).toBeInstanceOf(AgentOutputInvalid);
     expect(runs).toHaveLength(2);
-    expect(calls.snapshot().map((call) => call.ending)).toEqual(['replied', 'replied']);
+    expect(calls.snapshot().map((call) => call.ending)).toEqual(['completed', 'completed']);
   });
 
   it('reports a correction the sandbox could not run as a failed agent run', async () => {
@@ -96,7 +96,7 @@ describe('SandcastleSession', () => {
 
     expect(result.isErr() && result.error).toBeInstanceOf(AgentRunFailed);
     expect(runs).toHaveLength(2);
-    expect(calls.snapshot().map((call) => call.ending)).toEqual(['replied', 'failed']);
+    expect(calls.snapshot().map((call) => call.ending)).toEqual(['completed', 'failed']);
   });
 
   it("publishes a correction's agent messages as run events for its role", async () => {
@@ -252,7 +252,7 @@ describe('SandcastleSession', () => {
         model: choices.reviewer.model,
         startedAt: new Date(clockStepMs).toISOString(),
         durationMs: clockStepMs,
-        ending: 'replied',
+        ending: 'completed',
         usage: {
           costUsd: 0.5,
           tokens: { input: reported[0].input + reported[1].input },
@@ -281,7 +281,7 @@ describe('SandcastleSession', () => {
     await (await open()).runForOutput(outputCall());
 
     const recorded = calls.snapshot();
-    expect(recorded.map((call) => call.ending)).toEqual(['replied', 'replied']);
+    expect(recorded.map((call) => call.ending)).toEqual(['completed', 'completed']);
     expect(new Set(recorded.map((call) => call.id)).size).toBe(2);
   });
 

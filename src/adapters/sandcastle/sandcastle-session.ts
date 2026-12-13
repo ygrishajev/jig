@@ -82,7 +82,7 @@ export interface SandcastleSessionOptions {
 
 /** A call the sandbox did not finish, classified before its cause becomes an `AgentRunFailed`. */
 interface InvocationFailure {
-  ending: Exclude<AgentCallEnding, 'replied'>;
+  ending: Exclude<AgentCallEnding, 'completed'>;
   failure: AgentRunFailed;
 }
 
@@ -182,7 +182,7 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     const agent = this.agentFor(role);
     const call = new AgentCallInProgress(role, this.options.callRecording);
     const reply = await this.reply(role, continues ? continuing(agent) : agent, prompt, call);
-    call.ended(reply.isOk() ? 'replied' : reply.error.ending);
+    call.ended(reply.isOk() ? 'completed' : reply.error.ending);
     return reply.mapError(({ failure }) => failure);
   }
 
