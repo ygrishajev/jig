@@ -206,7 +206,7 @@ async function startOrResume(
   if (request !== existing.value.request) {
     return Result.err(
       new RunRequestInvalid({
-        message: `Run "${runId}" was started from a different request — pass a new --id to start a new run.`,
+        message: `Run "${runId}" was started from a different request — pass a new --id to name a new run, or omit --id to start a fresh one.`,
       }),
     );
   }

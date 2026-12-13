@@ -61,10 +61,16 @@ export const orchestrationSchema = z.object({
 
 export type Orchestration = z.infer<typeof orchestrationSchema>;
 
-/** The orchestration a store holds, read in the current version. */
+/**
+ * The orchestration a store holds, read in the current version, and whether the saved record is
+ * a discarded version the store must replace even when an update leaves the state unchanged.
+ */
 export const savedOrchestrationSchema = z.preprocess(
-  (saved) => (discardedVersionSchema.safeParse(saved).success ? emptyOrchestration() : saved),
-  orchestrationSchema,
+  (saved) =>
+    discardedVersionSchema.safeParse(saved).success
+      ? { state: emptyOrchestration(), replaceSaved: true }
+      : { state: saved, replaceSaved: false },
+  z.object({ state: orchestrationSchema, replaceSaved: z.boolean() }),
 );
 
 export function emptyOrchestration(): Orchestration {
@@ -83,7 +89,12 @@ export function pullRequestReceipt(
   state: Orchestration,
   runId: RunId,
 ): PullRequestReceipt | undefined {
-  return state.receipts[runId];
+  return ownEntry(state.receipts, runId);
+}
+
+/** Only a record's own entries count: a valid run id such as `constructor` names an inherited one. */
+function ownEntry<T>(records: Record<string, T>, key: string): T | undefined {
+  return Object.hasOwn(records, key) ? records[key] : undefined;
 }
 
 export function withPullRequest(
@@ -91,7 +102,7 @@ export function withPullRequest(
   runId: RunId,
   receipt: { number: number; url: string },
 ): Orchestration {
-  if (state.receipts[runId]) return state;
+  if (ownEntry(state.receipts, runId)) return state;
   return { ...state, receipts: { ...state.receipts, [runId]: receipt } };
 }
 
@@ -108,7 +119,7 @@ export function commentReceipt(
   state: Orchestration,
   identity: CommentIdentity,
 ): string | undefined {
-  return state.comments[commentKey(identity)];
+  return ownEntry(state.comments, commentKey(identity));
 }
 
 function commentKey({ runId, outcome, revision }: CommentIdentity): string {
@@ -122,7 +133,7 @@ export function commentMarker(identity: CommentIdentity): string {
 
 export function withRefusal(state: Orchestration, refusal: Refusal): Orchestration {
   const id = refusalKey(refusal);
-  if (state.refusals[id]) return state;
+  if (ownEntry(state.refusals, id)) return state;
   return { ...state, refusals: { ...state.refusals, [id]: refusal } };
 }
 
@@ -131,7 +142,7 @@ function refusalKey({ runId, revision }: RefusedRevision): string {
 }
 
 export function refusalOf(state: Orchestration, refused: RefusedRevision): Refusal | undefined {
-  return state.refusals[refusalKey(refused)];
+  return ownEntry(state.refusals, refusalKey(refused));
 }
 
 export function withRefusalComment(
@@ -140,7 +151,7 @@ export function withRefusalComment(
   url: string,
 ): Orchestration {
   const id = refusalKey(refused);
-  if (state.refusalComments[id]) return state;
+  if (ownEntry(state.refusalComments, id)) return state;
   return { ...state, refusalComments: { ...state.refusalComments, [id]: url } };
 }
 
@@ -148,7 +159,7 @@ export function refusalCommentReceipt(
   state: Orchestration,
   refused: RefusedRevision,
 ): string | undefined {
-  return state.refusalComments[refusalKey(refused)];
+  return ownEntry(state.refusalComments, refusalKey(refused));
 }
 
 /** The marker a refusal comment carries, so a comment whose receipt was lost can be found again. */
@@ -172,7 +183,7 @@ export function findingsCommentReceipt(
   state: Orchestration,
   identity: FindingsIdentity,
 ): string | undefined {
-  return state.findingsComments[findingsKey(identity)];
+  return ownEntry(state.findingsComments, findingsKey(identity));
 }
 
 function findingsKey({ repository, pullRequest, ...comment }: FindingsIdentity): string {
@@ -198,7 +209,7 @@ export function claimPublication(
   claim: PublicationLease,
   now: number,
 ): Orchestration {
-  const owner = state.owners[runId];
+  const owner = ownEntry(state.owners, runId);
   if (owner && owner.token !== claim.token && owner.expiresAt > now) return state;
   return { ...state, owners: { ...state.owners, [runId]: claim } };
 }
@@ -214,7 +225,7 @@ export function renewPublication(
 }
 
 export function ownsPublication(state: Orchestration, runId: RunId, token: string): boolean {
-  return state.owners[runId]?.token === token;
+  return ownEntry(state.owners, runId)?.token === token;
 }
 
 export function releasePublication(

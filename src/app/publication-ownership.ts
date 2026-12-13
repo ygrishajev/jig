@@ -35,7 +35,7 @@ export async function withPublicationOwnership<T, E>(
   if (!held)
     return Result.err(
       new PublicationInProgress({
-        message: `Another job is publishing run ${runId}; run the command again once it finishes.`,
+        message: `Another job is publishing run ${runId}; once it finishes, run the command again with \`--id ${runId}\` to resume this run.`,
       }),
     );
   const whileOwned: WhileOwned = async (step) => {
@@ -61,7 +61,7 @@ async function renewOwnership(
   if (renewed.value) return Result.ok();
   return Result.err(
     new PublicationInProgress({
-      message: `Another job took over publishing run ${held.runId} after this job's lease expired; this job stopped publishing.`,
+      message: `Another job took over publishing run ${held.runId} after this job's lease expired; this job stopped publishing. Once that job finishes, run the command again with \`--id ${held.runId}\` to resume this run.`,
     }),
   );
 }

@@ -26,6 +26,7 @@ import {
   withRefusal,
   withRefusalComment,
 } from './orchestration.js';
+import { runIdSchema } from './run-id.js';
 
 describe('orchestration state', () => {
   it('records a PR per run, independently from comments for each outcome and revision', () => {
@@ -57,6 +58,15 @@ describe('orchestration state', () => {
     expect(withPullRequest(commented, id, { ...pr, url: faker.internet.url() })).toBe(commented);
   });
 
+  it('treats a run id naming an inherited property as a run with no records yet', () => {
+    const { state } = setup();
+    const id = runIdSchema.parse('constructor');
+    const pr = { number: faker.number.int({ min: 1 }), url: faker.internet.url() };
+
+    expect(pullRequestReceipt(state, id)).toBeUndefined();
+    expect(pullRequestReceipt(withPullRequest(state, id, pr), id)).toEqual(pr);
+  });
+
   it('discards version 1 state, whose records belong to no run', () => {
     const legacy = {
       version: 1,
@@ -64,7 +74,10 @@ describe('orchestration state', () => {
       receipts: { [faker.string.uuid()]: { number: 1, url: faker.internet.url() } },
     };
 
-    expect(savedOrchestrationSchema.parse(legacy)).toEqual(emptyOrchestration());
+    expect(savedOrchestrationSchema.parse(legacy)).toEqual({
+      state: emptyOrchestration(),
+      replaceSaved: true,
+    });
   });
 
   it('loads version 2 state as saved and refuses state missing its records', () => {
@@ -75,7 +88,10 @@ describe('orchestration state', () => {
     });
     const { owners: _owners, ...incomplete } = saved;
 
-    expect(savedOrchestrationSchema.parse(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(savedOrchestrationSchema.parse(JSON.parse(JSON.stringify(saved)))).toEqual({
+      state: saved,
+      replaceSaved: false,
+    });
     expect(savedOrchestrationSchema.safeParse(incomplete).success).toBe(false);
     expect(savedOrchestrationSchema.safeParse({}).success).toBe(false);
   });

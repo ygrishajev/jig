@@ -329,10 +329,12 @@ For a dependency not managed by jig, an issue closed as completed satisfies the
 dependency. Document this distinction. A dependency in another repository is not
 supported in the first release; it blocks pickup with an explanation and is never ignored.
 
-Snapshot the issue title and body when accepting its request. Do not assume linked
-issues or conversations are available to the agent. Explicitly fetched context must
-be included in the request snapshot. Later edits do not silently change active work.
-Recheck readiness and dependencies before a queued implementation starts.
+Each `jig github implement` invocation fetches the issue and formats its current title
+and body as the request. Do not assume linked issues or conversations are available to the
+agent. Explicitly fetched context must be included in that request. Later edits do not
+silently change active work: resuming a run with `--id` compares the issue as it reads now
+with the request the run saved, and refuses the run without publishing anything when they
+differ. Recheck readiness and dependencies before a queued implementation starts.
 
 Removing the ready label prevents future pickup. It does not implicitly cancel an
 already running task. Closing an issue or PR prevents new work against it.
@@ -358,8 +360,19 @@ starting commits, trusted commits, and publication outcomes in orchestration sta
 so that a new runner can recover. See
 [orchestration state and authority](#orchestration-state-and-authority).
 
-Duplicate event deliveries and workflow reruns must not create duplicate work.
-Completion should prompt another scheduling pass. Scheduled reconciliation must
+Duplicate event deliveries and workflow reruns must not create duplicate work. Without
+`--id`, `jig github implement` starts a fresh run with its own PR and publication records, so
+the workflow assigns each accepted request a stable run ID when it records the claim and passes
+it explicitly on every delivery and rerun of that request:
+
+```bash
+jig github implement --issue 42 --id issue-42-attempt-1
+```
+
+A repeated invocation with that ID resumes the same run and reuses its PR, comments and
+lease. If the issue was edited after the run started, the current request no longer matches
+the saved one and jig refuses the run; the edit reaches the agent only through a new request
+with a new run ID. Completion should prompt another scheduling pass. Scheduled reconciliation must
 recover missed wakeups, failed dispatches, and abandoned claims. Do not free a claim
 and start a replacement while its previous worker may still be writing.
 
@@ -508,9 +521,9 @@ the scheduling pass, which runs from the default branch.
   or a conflict detected under the [conflict resolution](#conflict-resolution) rules.
 - A workflow rerun, a duplicate event delivery, and a reconciliation pass belong to
   the existing request. They continue from its recorded state, for example to retry
-  publication. They grant no allowance and take no new snapshot.
-- A retry is a new request. It takes a new snapshot of the current issue or feedback
-  and a new run ID. It never reuses the earlier snapshot.
+  publication, and pass its run ID with `--id`. They grant no allowance.
+- A retry is a new request. It takes the current issue or feedback as its request and a
+  new run ID. It never reuses the earlier run.
 - Only a person who passes the authorization rule can cause a retry. The scheduler
   checks the actor of the label event the same way as a command author.
 - An issue with an open implementation PR is never implemented again. Follow-up goes

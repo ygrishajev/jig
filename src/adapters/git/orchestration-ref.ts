@@ -62,24 +62,25 @@ export class GitOrchestrationStore implements ReceiptStore, PublicationOwnership
   }
 
   private load(): Promise<
-    Result<{ state: Orchestration; expected?: string }, ReceiptStoreFailure>
+    Result<{ state: Orchestration; replaceSaved: boolean; expected?: string }, ReceiptStoreFailure>
   > {
     return Result.gen(async function* (this: GitOrchestrationStore) {
       const listed = yield* Result.await(this.refs.list([ORCHESTRATION_REF]));
-      if (!listed.has(ORCHESTRATION_REF)) return Result.ok({ state: emptyOrchestration() });
+      if (!listed.has(ORCHESTRATION_REF))
+        return Result.ok({ state: emptyOrchestration(), replaceSaved: false });
       yield* Result.await(this.refs.fetch([`+${ORCHESTRATION_REF}:${ORCHESTRATION_REF}`]));
       const expected = await this.refs.revision(ORCHESTRATION_REF);
       const contents = yield* Result.await(
         this.refs.required(['show', `${expected}:${ORCHESTRATION_FILE}`]),
       );
-      const state = yield* Result.try({
+      const saved = yield* Result.try({
         try: () => savedOrchestrationSchema.parse(JSON.parse(contents)),
         catch: (cause) =>
           new OrchestrationStateInvalid({
             message: `Invalid GitHub orchestration state: ${messageOf(cause)}`,
           }),
       });
-      return Result.ok({ state, expected });
+      return Result.ok({ ...saved, expected });
     }, this);
   }
 
@@ -104,9 +105,9 @@ export class GitOrchestrationStore implements ReceiptStore, PublicationOwnership
     decide: (state: Orchestration) => Orchestration,
   ): Promise<Result<Orchestration, ReceiptStoreFailure>> {
     return Result.gen(async function* (this: GitOrchestrationStore) {
-      const { state, expected } = yield* Result.await(this.load());
+      const { state, replaceSaved, expected } = yield* Result.await(this.load());
       const next = decide(state);
-      if (isDeepStrictEqual(next, state)) return Result.ok(state);
+      if (!replaceSaved && isDeepStrictEqual(next, state)) return Result.ok(state);
       const commit = yield* Result.await(
         this.refs.commitFile(
           ORCHESTRATION_REF,

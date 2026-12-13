@@ -184,5 +184,5 @@ Keep `refs/jig/<id>` and `refs/jig/_orchestration` on the remote to preserve run
 and publication records. Publication records and leases belong to a run: repeating the
 same outcome of a run reuses its existing PR or comment, and runs of the same issue publish
 independently. jig discards orchestration records in the version 1 format and replaces
-them on its next update.
+them with version 2 on its next update, even one that records nothing new.
 See [GitHub command outcomes](commands.md#implement-a-github-issue).

@@ -100,6 +100,21 @@ describe('GitOrchestrationStore', () => {
     expect(await simpleGit(dir).revparse([`${replacement}^`])).toBe(competing);
   });
 
+  it('writes version 2 over version 1 state even when the update leaves it unchanged', async () => {
+    const { dir, store, commitState } = await setup();
+    const legacy = await commitState(versionOne());
+    unwrap(await new RemoteRef(dir).pushLeased([{ ref: ORCHESTRATION_REF, source: legacy }]));
+
+    unwrap(await store.update((state) => state));
+
+    const [replacement] = (await simpleGit(dir).listRemote(['origin', ORCHESTRATION_REF])).split(
+      '\t',
+    );
+    expect(await simpleGit(dir).revparse([`${replacement}^`])).toBe(legacy);
+    const saved = await simpleGit(dir).show([`${replacement}:orchestration.json`]);
+    expect(JSON.parse(saved)).toEqual(emptyOrchestration());
+  });
+
   it('refuses corrupt remote state', async () => {
     const { dir, store } = await setup();
     const refs = new RemoteRef(dir);
