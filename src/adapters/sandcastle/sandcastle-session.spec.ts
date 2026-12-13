@@ -329,19 +329,25 @@ describe('SandcastleSession', () => {
     expect(calls.snapshot()).toEqual([]);
   });
 
-  it('saves one record per Codex call with only the verified increase of each, and publishes each once', async () => {
+  it('saves one record per Codex call with only the verified increases of each, and publishes each once', async () => {
     const threadId = faker.string.uuid();
     const first = { input: 400, cachedInput: 100, output: 50 };
-    const second = { input: 700, cachedInput: 250, output: 90 };
+    const middle = { input: 550, cachedInput: 150, output: 70 };
+    const last = { input: 700, cachedInput: 250, output: 90 };
     const { open, events, calls, agents } = await setup({
       replies: [
         {
           stdout: faker.lorem.paragraph(),
-          events: [codexThread(threadId), codexCompletion(first), codexCompletion(first)],
+          events: [
+            codexThread(threadId),
+            codexCompletion(first),
+            codexCompletion(first),
+            codexCompletion(middle),
+          ],
         },
         {
           stdout: tagged(outputAnswer()),
-          events: [codexThread(threadId), codexCompletion(second)],
+          events: [codexThread(threadId), codexCompletion(last)],
         },
       ],
     });
@@ -349,18 +355,49 @@ describe('SandcastleSession', () => {
 
     await (await open()).runForOutput(outputCall());
 
-    const usages = [
+    const saved = await checkpointed(calls);
+    expect(saved.map((call) => call.usage)).toStrictEqual([
+      { tokens: { input: 400, cacheRead: 150, output: 70 } },
+      { tokens: { input: 50, cacheRead: 100, output: 20 } },
+    ]);
+    expect(publishedUsage(events)).toEqual([
       { tokens: { input: 300, cacheRead: 100, output: 50 } },
-      { tokens: { input: 150, cacheRead: 150, output: 40 } },
-    ];
-    expect((await checkpointed(calls)).map((call) => call.usage)).toStrictEqual(usages);
-    expect(events.ofType('agentUsage').map(({ costUsd, tokens }) => ({ costUsd, tokens }))).toEqual(
-      usages,
-    );
+      { tokens: { input: 100, cacheRead: 50, output: 20 } },
+      { tokens: { input: 50, cacheRead: 100, output: 20 } },
+    ]);
+    expect(JSON.stringify(saved)).not.toContain(threadId);
   });
 
-  it('keeps the total a Codex call accepted before a truncated completion, and leaves its resume unknown', async () => {
+  it('counts a Codex call after another role ran from zero, not from the earlier total', async () => {
+    const earlier = { input: 900, cachedInput: 300, output: 80 };
+    const later = { input: 120, cachedInput: 20, output: 9 };
+    const { open, events, calls, agents } = await setup({
+      replies: [
+        { stdout: '', events: [codexThread(faker.string.uuid()), codexCompletion(earlier)] },
+        { stdout: '' },
+        { stdout: '', events: [codexThread(faker.string.uuid()), codexCompletion(later)] },
+      ],
+    });
+    agents.planner = unwrap(agentLauncher('codex', faker.word.noun()));
+    agents.reviewer = unwrap(agentLauncher('codex', faker.word.noun()));
+    const session = await open();
+
+    await session.run({ role: 'planner', prompt: faker.lorem.paragraph() });
+    await session.run({ role: 'implementer', prompt: faker.lorem.paragraph() });
+    await session.run({ role: 'reviewer', prompt: faker.lorem.paragraph() });
+
+    const usages = [
+      { tokens: { input: 600, cacheRead: 300, output: 80 } },
+      undefined,
+      { tokens: { input: 100, cacheRead: 20, output: 9 } },
+    ];
+    expect((await checkpointed(calls)).map((call) => call.usage)).toStrictEqual(usages);
+    expect(publishedUsage(events)).toEqual([usages[0], usages[2]]);
+  });
+
+  it('keeps the total a Codex call accepted before a truncated completion, whatever it reports later, leaves its resume unknown and counts the next fresh call', async () => {
     const threadId = faker.string.uuid();
+    const recovered = { input: 75, cachedInput: 25, output: 4 };
     const { open, events, calls, agents } = await setup({
       replies: [
         {
@@ -369,6 +406,8 @@ describe('SandcastleSession', () => {
             codexThread(threadId),
             codexCompletion({ input: 100, cachedInput: 0, output: 0 }),
             rawLine(codexCompletionLine({ input: 140, cachedInput: 0, output: 0 }).slice(0, 30)),
+            codexCompletion({ input: 150, cachedInput: 0, output: 0 }),
+            codexCompletion({ input: 160, cachedInput: 0, output: 0 }),
           ],
         },
         {
@@ -378,25 +417,78 @@ describe('SandcastleSession', () => {
             codexCompletion({ input: 180, cachedInput: 0, output: 0 }),
           ],
         },
+        { stdout: '', events: [codexThread(faker.string.uuid()), codexCompletion(recovered)] },
       ],
     });
     agents.planner = unwrap(agentLauncher('codex', faker.word.noun()));
+    const session = await open();
 
-    await (await open()).runForOutput(outputCall());
+    await session.runForOutput(outputCall());
+    await session.run({ role: 'planner', prompt: faker.lorem.paragraph() });
 
     const saved = await checkpointed(calls);
-    expect(saved).toHaveLength(2);
-    expect(saved[0].usage).toStrictEqual({
-      tokens: { input: 100, cacheRead: 0, output: 0 },
-      tokensIncomplete: true,
-    });
-    expect(saved[1]).not.toHaveProperty('usage');
-    expect(events.ofType('agentUsage').map(({ tokens }) => tokens)).toEqual([
-      { input: 100, cacheRead: 0, output: 0 },
+    expect(saved.map((call) => call.usage)).toStrictEqual([
+      { tokens: { input: 100, cacheRead: 0, output: 0 }, tokensIncomplete: true },
+      undefined,
+      { tokens: { input: 50, cacheRead: 25, output: 4 } },
     ]);
+    expect(publishedUsage(events)).toEqual([
+      { tokens: { input: 100, cacheRead: 0, output: 0 } },
+      { tokens: { input: 50, cacheRead: 25, output: 4 } },
+    ]);
+    expect(JSON.stringify(saved)).not.toContain(threadId);
   });
 
-  it('marks the usage of a Codex call that went quiet after a total as incomplete', async () => {
+  it.each([
+    ['prints a line that is not JSON before any total', () => [rawLine(faker.lorem.sentence())]],
+    ['completes without usage', () => [rawLine(JSON.stringify({ type: 'turn.completed' }))]],
+    [
+      'reports more cached input than input',
+      () => [codexCompletion({ input: 10, cachedInput: 11, output: 1 })],
+    ],
+  ])(
+    'saves no usage for a Codex call that %s, nor for its resume, and counts the next fresh call',
+    async (_case, invalidating) => {
+      const threadId = faker.string.uuid();
+      const recovered = { input: 75, cachedInput: 25, output: 4 };
+      const { open, events, calls, agents } = await setup({
+        replies: [
+          {
+            stdout: faker.lorem.paragraph(),
+            events: [
+              codexThread(threadId),
+              ...invalidating(),
+              codexCompletion({ input: 40, cachedInput: 0, output: 2 }),
+              codexCompletion({ input: 60, cachedInput: 0, output: 3 }),
+            ],
+          },
+          {
+            stdout: tagged(outputAnswer()),
+            events: [
+              codexThread(threadId),
+              codexCompletion({ input: 90, cachedInput: 0, output: 5 }),
+            ],
+          },
+          { stdout: '', events: [codexThread(faker.string.uuid()), codexCompletion(recovered)] },
+        ],
+      });
+      agents.planner = unwrap(agentLauncher('codex', faker.word.noun()));
+      const session = await open();
+
+      await session.runForOutput(outputCall());
+      await session.run({ role: 'planner', prompt: faker.lorem.paragraph() });
+
+      const recoveredUsage = { tokens: { input: 50, cacheRead: 25, output: 4 } };
+      expect((await checkpointed(calls)).map((call) => call.usage)).toStrictEqual([
+        undefined,
+        undefined,
+        recoveredUsage,
+      ]);
+      expect(publishedUsage(events)).toEqual([recoveredUsage]);
+    },
+  );
+
+  it('marks the usage of a Codex call that went quiet after a total as incomplete, and counts the next fresh call', async () => {
     const { open, calls, agents } = await setup({
       replies: [
         {
@@ -406,18 +498,29 @@ describe('SandcastleSession', () => {
             codexCompletion({ input: 20, cachedInput: 5, output: 3 }),
           ],
         },
+        {
+          stdout: '',
+          events: [
+            codexThread(faker.string.uuid()),
+            codexCompletion({ input: 30, cachedInput: 10, output: 6 }),
+          ],
+        },
       ],
     });
     agents.implementer = unwrap(agentLauncher('codex', faker.word.noun()));
+    const session = await open();
 
-    await (await open()).run({ role: 'implementer', prompt: faker.lorem.paragraph() });
+    await session.run({ role: 'implementer', prompt: faker.lorem.paragraph() });
+    await session.run({ role: 'implementer', prompt: faker.lorem.paragraph() });
 
     expect(calls.snapshot()).toMatchObject([
       {
         ending: 'idleTimeout',
         usage: { tokens: { input: 15, cacheRead: 5, output: 3 }, tokensIncomplete: true },
       },
+      { ending: 'completed', usage: { tokens: { input: 20, cacheRead: 10, output: 6 } } },
     ]);
+    expect(calls.snapshot()[1].usage).not.toHaveProperty('tokensIncomplete');
   });
 
   it("puts each accepted Codex increase on the open step's span as reported, and nothing for a call without usage", async () => {
@@ -835,6 +938,11 @@ function codexCompletionLine(total: CodexTotal) {
 
 function codexCompletion(total: CodexTotal) {
   return rawLine(codexCompletionLine(total));
+}
+
+/** The usage each agentUsage event published, as a call record holds it. */
+function publishedUsage(events: RecordingEventSink) {
+  return events.ofType('agentUsage').map(({ costUsd, tokens }) => ({ costUsd, tokens }));
 }
 
 /** The agent calls a run saves at its next checkpoint, as its saved state holds them. */
