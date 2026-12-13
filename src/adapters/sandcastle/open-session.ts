@@ -1,4 +1,3 @@
-import type { AgentProvider } from '@ai-hero/sandcastle';
 import { Result } from 'better-result';
 import type { Logger } from 'pino';
 
@@ -8,10 +7,10 @@ import { configuredSteps, type JigConfig, type StepConfig } from '../../config/l
 import type { AgentRole } from '../../domain/agent-role.js';
 import type { RunIdentity } from '../../domain/run-state.js';
 import type { SandboxCredentialsInvalid } from '../../ports/agent-session.js';
-import type { EventSink } from '../../ports/observability.js';
+import type { CurrentTraceContext, EventSink } from '../../ports/observability.js';
 import { agentLogFile } from '../local-store/run-paths.js';
 import { sandboxTelemetryEnvironment } from '../telemetry/open-telemetry.js';
-import { AGENTS, collectCredentials } from './agents.js';
+import { type AgentLauncher, agentLauncher, collectCredentials } from './agents.js';
 import { sandcastleEnvKeys } from './sandcastle-env.js';
 import {
   SandcastleSession,
@@ -22,6 +21,8 @@ import {
 export interface OpenSessionInput {
   run: RunIdentity;
   events: EventSink;
+  /** The run's step context, asked at each agent call; absent when telemetry is off. */
+  traceContext?: CurrentTraceContext;
   /** Overrides the configured setup command; `null` starts the sandbox without one. */
   setupCommand?: string | null;
 }
@@ -60,7 +61,7 @@ export async function warnWhenSandcastleEnvAddsVariables(
 /** What the run's sandbox is started with: the configured agents, their credentials and limits. */
 export function sandcastleSessionOptions(
   { repoRoot, config, environment, imageName, logger }: SandcastleContext & { logger: Logger },
-  { run, events, setupCommand }: OpenSessionInput,
+  { run, events, traceContext, setupCommand }: OpenSessionInput,
 ): Result<SandcastleSessionOptions, ConfigInvalid | SandboxCredentialsInvalid> {
   const configured = configuredSteps(config);
   if (configured.isErr()) return Result.err(configured.error);
@@ -86,6 +87,7 @@ export function sandcastleSessionOptions(
     idleTimeoutSeconds: config.agentIdleTimeoutSeconds,
     agentLogFile: agentLogFile(repoRoot, run.runId),
     events,
+    traceContext,
     logger,
   });
 }
@@ -102,12 +104,12 @@ export function stepCredentials(
 
 function agentsFor(
   steps: Record<AgentRole, StepConfig>,
-): Result<Record<AgentRole, AgentProvider>, ConfigInvalid> {
+): Result<Record<AgentRole, AgentLauncher>, ConfigInvalid> {
   return Result.gen(function* () {
-    const planner = yield* AGENTS[steps.planner.provider].create(steps.planner.model);
-    const implementer = yield* AGENTS[steps.implementer.provider].create(steps.implementer.model);
-    const reviewer = yield* AGENTS[steps.reviewer.provider].create(steps.reviewer.model);
-    const describer = yield* AGENTS[steps.describer.provider].create(steps.describer.model);
+    const planner = yield* agentLauncher(steps.planner.provider, steps.planner.model);
+    const implementer = yield* agentLauncher(steps.implementer.provider, steps.implementer.model);
+    const reviewer = yield* agentLauncher(steps.reviewer.provider, steps.reviewer.model);
+    const describer = yield* agentLauncher(steps.describer.provider, steps.describer.model);
     return Result.ok({ planner, implementer, reviewer, describer });
   });
 }

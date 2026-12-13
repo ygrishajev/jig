@@ -1,14 +1,24 @@
 import { faker } from '@faker-js/faker';
-import { SpanStatusCode } from '@opentelemetry/api';
+import {
+  defaultTextMapGetter,
+  ROOT_CONTEXT,
+  type SpanContext,
+  SpanStatusCode,
+  trace,
+} from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import {
   BasicTracerProvider,
   InMemorySpanExporter,
+  type ReadableSpan,
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
 import { describe, expect, it } from 'vitest';
 
 import { aFeaturePlan, anImplementation, runId, sliceId } from '../../tests/support/builders.js';
 import type { RunEvent, StepLocation } from '../domain/events.js';
+import type { RunId } from '../domain/run-id.js';
+import type { SliceStatus } from '../domain/slice.js';
 import { TracingObserver } from './tracing-observer.js';
 
 describe('TracingObserver', () => {
@@ -149,6 +159,71 @@ describe('TracingObserver', () => {
     });
   });
 
+  it('gives each step its own span as the context of the calls made in it, the same slice state again included', () => {
+    const { observe, observer, spans } = setup();
+    const id = runId();
+    const slice = sliceId();
+    const steps: StepLocation[] = [
+      { phase: 'planning' },
+      ...(['pending', 'in_review', 'pending'] satisfies SliceStatus[]).map(
+        (sliceStatus): StepLocation => ({ phase: 'slices', sliceId: slice, sliceStatus }),
+      ),
+    ];
+
+    observe({ type: 'runResumed', runId: id, phase: 'planning' });
+    const contexts = steps.map((at) => {
+      observe({ type: 'stepStarted', runId: id, at });
+      const current = decoded(observer.currentTraceparent());
+      observe(stepFinished(id, at));
+      return current;
+    });
+    observe({ type: 'runFinished', runId: id, phase: 'done' });
+
+    const exported = spans();
+    expect(contexts).toEqual(exported.slice(0, steps.length).map(identityOf));
+    expect(new Set(contexts.map((context) => context?.spanId)).size).toBe(steps.length);
+    expect(new Set(contexts.map((context) => context?.traceId))).toEqual(
+      new Set([exported[steps.length].spanContext().traceId]),
+    );
+  });
+
+  it('gives a retried step a fresh span for its next attempt', () => {
+    const { observe, observer, spans } = setup();
+    const id = runId();
+    const at: StepLocation = { phase: 'designing' };
+    const reason = faker.lorem.sentence();
+
+    observe({ type: 'runResumed', runId: id, phase: 'designing' });
+    observe({ type: 'stepStarted', runId: id, at });
+    const failedAttempt = decoded(observer.currentTraceparent());
+    observe({ type: 'stepFailed', runId: id, at, reason, durationMs: 1 });
+    observe({ type: 'stepRetried', runId: id, at, attempt: 1, reason });
+    observe({ type: 'stepStarted', runId: id, at });
+    const retriedAttempt = decoded(observer.currentTraceparent());
+    observe(stepFinished(id, at));
+
+    expect([failedAttempt, retriedAttempt]).toEqual(spans().map(identityOf));
+    expect(retriedAttempt?.spanId).not.toBe(failedAttempt?.spanId);
+  });
+
+  it('offers no context before a step opens or once it has finished or failed', () => {
+    const { observe, observer } = setup();
+    const id = runId();
+    const at: StepLocation = { phase: 'planning' };
+    const outsideSteps: (string | undefined)[] = [];
+
+    observe({ type: 'runResumed', runId: id, phase: 'planning' });
+    outsideSteps.push(observer.currentTraceparent());
+    observe({ type: 'stepStarted', runId: id, at });
+    observe(stepFinished(id, at));
+    outsideSteps.push(observer.currentTraceparent());
+    observe({ type: 'stepStarted', runId: id, at });
+    observe({ type: 'stepFailed', runId: id, at, reason: faker.lorem.sentence(), durationMs: 1 });
+    outsideSteps.push(observer.currentTraceparent());
+
+    expect(outsideSteps).toEqual([undefined, undefined, undefined]);
+  });
+
   function setup() {
     const exporter = new InMemorySpanExporter();
     const provider = new BasicTracerProvider({
@@ -156,8 +231,37 @@ describe('TracingObserver', () => {
     });
     const observer = new TracingObserver(provider.getTracer('test'));
     return {
+      observer,
       observe: (event: RunEvent) => observer.handle(event),
       spans: () => exporter.getFinishedSpans(),
     };
   }
 });
+
+function stepFinished(id: RunId, at: StepLocation): RunEvent {
+  return {
+    type: 'stepFinished',
+    runId: id,
+    at,
+    outcome: { type: 'featurePlanned', plan: aFeaturePlan() },
+    durationMs: 1,
+  };
+}
+
+function decoded(
+  traceparent: string | undefined,
+): Pick<SpanContext, 'traceId' | 'spanId'> | undefined {
+  if (traceparent === undefined) return undefined;
+  const extracted = new W3CTraceContextPropagator().extract(
+    ROOT_CONTEXT,
+    { traceparent },
+    defaultTextMapGetter,
+  );
+  const context = trace.getSpanContext(extracted);
+  return context && { traceId: context.traceId, spanId: context.spanId };
+}
+
+function identityOf(span: ReadableSpan): Pick<SpanContext, 'traceId' | 'spanId'> {
+  const { traceId, spanId } = span.spanContext();
+  return { traceId, spanId };
+}

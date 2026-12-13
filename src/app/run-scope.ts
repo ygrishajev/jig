@@ -5,7 +5,13 @@ import type { RunSettings } from '../domain/settings.js';
 import { retryResult } from '../failures/retry.js';
 import type { EngineDependencies } from '../flow/engine.js';
 import { transientRetryPolicy } from '../flow/retry-policy.js';
-import type { Clock, EventSink, RunTelemetry, WarningLog } from '../ports/observability.js';
+import type {
+  Clock,
+  CurrentTraceContext,
+  EventSink,
+  RunTelemetry,
+  WarningLog,
+} from '../ports/observability.js';
 import type { RunSession } from '../ports/run-session.js';
 import type { RunStore } from '../ports/run-store.js';
 import type { Workspace } from '../ports/workspace.js';
@@ -24,7 +30,12 @@ export interface RunScopeParts {
   readonly log: WarningLog;
   /** The run's events, heard by its observers and by `telemetry`'s, and its own log. */
   reportingFor(run: RunIdentity, telemetry: RunTelemetry | undefined): RunReporting;
-  openSession(run: RunIdentity, events: EventSink): Promise<Result<RunSession, SandboxOpenFailure>>;
+  /** `traceContext` is the run's step context, which the session asks at each agent call. */
+  openSession(
+    run: RunIdentity,
+    events: EventSink,
+    traceContext: CurrentTraceContext | undefined,
+  ): Promise<Result<RunSession, SandboxOpenFailure>>;
   workspaceFor(run: RunIdentity, session: RunSession): Workspace;
 }
 
@@ -58,7 +69,7 @@ export async function acquireRunScope(
     return Result.ok();
   };
   const opened = await releasingOnPanic(
-    () => openSessionRetrying(parts, run, reporting),
+    () => openSessionRetrying(parts, run, reporting, telemetry?.observer),
     [disposeReporting],
     parts.log,
   );
@@ -82,9 +93,10 @@ function openSessionRetrying(
   parts: RunScopeParts,
   run: RunIdentity,
   reporting: RunReporting,
+  traceContext: CurrentTraceContext | undefined,
 ): Promise<Result<RunSession, SandboxOpenFailure>> {
   return retryResult<RunSession, SandboxOpenFailure>(
-    () => parts.openSession(run, reporting.events),
+    () => parts.openSession(run, reporting.events, traceContext),
     {
       ...transientRetryPolicy(parts.settings),
       onFailedAttempt: ({ error, attempt }) =>

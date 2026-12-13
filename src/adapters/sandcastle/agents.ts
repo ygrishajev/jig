@@ -25,13 +25,22 @@ export interface AgentDefinition {
   credentialIsSecret: boolean;
   /** Why a credential's value cannot work, when that can be told without running the agent. */
   credentialProblem(value: string): string | undefined;
-  create(model?: string): Result<AgentProvider, ConfigInvalid>;
+  /** The model a step runs on: the one it names, or the agent's default when it has one. */
+  resolveModel(model?: string): Result<string, ConfigInvalid>;
+  /** The agent on a resolved model, with `env` set for each command it runs. */
+  provider(model: string, env?: Record<string, string>): AgentProvider;
+}
+
+/** A step's agent on its resolved model, ready for a call outside any trace or inside one. */
+export interface AgentLauncher {
+  /** The ordinary provider without `traceparent`, else one whose call joins that trace. */
+  launch(traceparent: string | undefined): AgentProvider;
 }
 
 /** What is wrong with running `provider` on `model`, if anything. */
 export function modelProblem(provider: AgentName, model?: string): string | undefined {
-  const created = AGENTS[provider].create(model);
-  return created.isErr() ? created.error.message : undefined;
+  const resolved = AGENTS[provider].resolveModel(model);
+  return resolved.isErr() ? resolved.error.message : undefined;
 }
 
 /** Runtime capabilities for every configured provider. */
@@ -43,8 +52,8 @@ export const AGENTS = {
     credentialHelp: '`claude setup-token` prints an OAuth token',
     credentialIsSecret: true,
     credentialProblem: () => undefined,
-    create: (model) =>
-      Result.ok(claudeCode(model ?? DEFAULT_CLAUDE_MODEL, { captureSessions: false })),
+    resolveModel: (model) => Result.ok(model ?? DEFAULT_CLAUDE_MODEL),
+    provider: (model, env) => claudeCode(model, { captureSessions: false, env }),
   },
   opencode: {
     npmPackage: 'opencode-ai',
@@ -54,8 +63,8 @@ export const AGENTS = {
     credentialHelp: "the API key of the model's provider",
     credentialIsSecret: true,
     credentialProblem: () => undefined,
-    create: (model) =>
-      requireModel(model).map((required) => opencode(required, { captureSessions: false })),
+    resolveModel: requireModel,
+    provider: (model, env) => opencode(model, { captureSessions: false, env }),
   },
   codex: {
     npmPackage: '@openai/codex',
@@ -64,14 +73,15 @@ export const AGENTS = {
     credentialHelp: 'the folder holding your ChatGPT login, usually ~/.codex',
     credentialIsSecret: false,
     credentialProblem: codexLoginProblem,
-    create: (model?: string) =>
+    resolveModel: (model) =>
       model
-        ? Result.ok(codex(model, { captureSessions: false }))
+        ? Result.ok(model)
         : Result.err(
             new ConfigInvalid({
               message: 'codex needs an explicit model — set "model" on the step.',
             }),
           ),
+    provider: (model, env) => codex(model, { captureSessions: false, env }),
   },
 } satisfies Record<AgentName, AgentDefinition>;
 
@@ -89,6 +99,26 @@ function requireModel(model: string | undefined): Result<string, ConfigInvalid> 
 function modelProvider(model: string): string {
   return model.split('/')[0] ?? model;
 }
+
+/** Checks the step's model once; the launcher it returns builds only from the resolved one. */
+export function agentLauncher(
+  provider: AgentName,
+  model?: string,
+): Result<AgentLauncher, ConfigInvalid> {
+  const definition: AgentDefinition = AGENTS[provider];
+  return definition.resolveModel(model).map((resolved) => {
+    const ordinary = definition.provider(resolved);
+    return {
+      launch: (traceparent) =>
+        traceparent === undefined
+          ? ordinary
+          : definition.provider(resolved, { [TRACE_PARENT_VARIABLE]: traceparent }),
+    };
+  });
+}
+
+/** The variable Claude Code reads to parent the telemetry it exports on the caller's span. */
+const TRACE_PARENT_VARIABLE = 'TRACEPARENT';
 
 /**
  * The credentials every configured step needs, looked up by name. Fails before any container

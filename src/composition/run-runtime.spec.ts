@@ -1,5 +1,13 @@
 import { faker } from '@faker-js/faker';
-import { Result } from 'better-result';
+import { defaultTextMapGetter, ROOT_CONTEXT, trace } from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  type ReadableSpan,
+  SimpleSpanProcessor,
+} from '@opentelemetry/sdk-trace-base';
+import { panic, Result } from 'better-result';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from 'pino';
@@ -15,10 +23,12 @@ import {
 } from '../../tests/support/fakes.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
+import { sandcastleSessionOptions } from '../adapters/sandcastle/open-session.js';
 import { parseEnvironment } from '../config/environment.js';
 import type { JigConfig } from '../config/load-config.js';
-import type { RunEvent } from '../domain/events.js';
+import type { RunEvent, StepLocation } from '../domain/events.js';
 import type { RunId } from '../domain/run-id.js';
+import { TracingObserver } from '../observers/tracing-observer.js';
 import type { EventSink, RunTelemetry } from '../ports/observability.js';
 import type { SandboxImages } from '../ports/sandbox-images.js';
 import { runRuntimeFactory, type RunRuntimeWiring } from './run-runtime.js';
@@ -114,6 +124,51 @@ describe('runRuntimeFactory', () => {
     expect(heard.mock.calls).toEqual([[event]]);
   });
 
+  it("launches an agent called in a step under that step's span", async () => {
+    const { openRuntime, openSession } = await setup({});
+    const { observer, spans } = inMemoryTracing();
+    const run = aRun();
+    const at: StepLocation = { phase: 'planning' };
+    const scope = unwrap(
+      await openRuntime().run.sandbox.openScope(run, new InMemoryRunStore(), {
+        observer,
+        shutdown: async () => {},
+      }),
+    );
+    const { events } = scope.engineDependencies;
+    const options = sessionOptionsOf(openSession.mock.calls[0]);
+
+    events.publish({ type: 'runResumed', runId: run.runId, phase: 'planning' });
+    events.publish({ type: 'stepStarted', runId: run.runId, at });
+    const launched = options.agents.planner.launch(options.traceContext?.currentTraceparent());
+    events.publish({
+      type: 'stepFailed',
+      runId: run.runId,
+      at,
+      reason: faker.lorem.sentence(),
+      durationMs: 1,
+    });
+
+    expect(decodedContext(launched.env)).toEqual(identityOf(spans()[0]));
+  });
+
+  it('starts the sandbox with no trace context, and agents with no trace parent, when telemetry is off', async () => {
+    const { openRuntime, openSession } = await setup({
+      environment: {
+        ANTHROPIC_API_KEY: faker.string.alphanumeric(20),
+        TRACEPARENT: faker.string.uuid(),
+      },
+    });
+    const { sandbox } = openRuntime().run;
+
+    unwrap(await sandbox.openScope(aRun(), new InMemoryRunStore(), await sandbox.startTelemetry()));
+    const options = sessionOptionsOf(openSession.mock.calls[0]);
+
+    expect(options.traceContext).toBeUndefined();
+    expect(options.credentials).not.toHaveProperty('TRACEPARENT');
+    expect(options.agents.implementer.launch(undefined).env).toEqual({});
+  });
+
   async function setup(input: {
     config?: Partial<JigConfig>;
     environment?: NodeJS.ProcessEnv;
@@ -162,4 +217,33 @@ function publishRetries(events: EventSink, runId: RunId, count: number) {
 
 function aRun() {
   return { runId: runId(), baseBranch: faker.git.branch() };
+}
+
+function inMemoryTracing() {
+  const exporter = new InMemorySpanExporter();
+  const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+  return {
+    observer: new TracingObserver(provider.getTracer('test')),
+    spans: () => exporter.getFinishedSpans(),
+  };
+}
+
+function sessionOptionsOf(call: Parameters<RunRuntimeWiring['openSession']> | undefined) {
+  if (!call) panic('The sandbox was not opened');
+  return unwrap(sandcastleSessionOptions(...call));
+}
+
+function decodedContext(env: Record<string, string>) {
+  const extracted = new W3CTraceContextPropagator().extract(
+    ROOT_CONTEXT,
+    { traceparent: env.TRACEPARENT },
+    defaultTextMapGetter,
+  );
+  const context = trace.getSpanContext(extracted);
+  return context && { traceId: context.traceId, spanId: context.spanId };
+}
+
+function identityOf(span: ReadableSpan) {
+  const { traceId, spanId } = span.spanContext();
+  return { traceId, spanId };
 }

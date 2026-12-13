@@ -95,7 +95,8 @@ Each run also logs to `.jig/<id>/state/run.log`.
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to export the
 run as an OpenTelemetry trace and enable Claude Code's telemetry in the sandbox.
-Every `OTEL_*` variable is forwarded to the container, including
+Each Claude Code call's exported log records carry the trace id and span id of the jig step
+in which it runs. Every `OTEL_*` variable is forwarded to the container, including
 `OTEL_EXPORTER_OTLP_HEADERS`. The endpoint must be reachable from inside the container;
 `localhost` there refers to the container itself.
 

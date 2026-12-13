@@ -120,7 +120,8 @@ function runScopeParts(
     log,
     reportingFor: (run, telemetry) =>
       runReporting({ repoRoot, logFormat, logLevel }, run, telemetry),
-    openSession: (run, events) => openSession(sessionContext(setting), { run, events }),
+    openSession: (run, events, traceContext) =>
+      openSession(sessionContext(setting), { run, events, traceContext }),
     workspaceFor: (run, session) =>
       new GitWorkspace({
         repoRoot,

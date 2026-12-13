@@ -32,10 +32,11 @@ import {
 } from '../../ports/agent-session.js';
 import type { GitCommandFailed } from '../../ports/git-failures.js';
 import type { LocalPreparationFailed } from '../../ports/local-state.js';
-import type { EventSink } from '../../ports/observability.js';
+import type { CurrentTraceContext, EventSink } from '../../ports/observability.js';
 import type { SessionCloseFailure } from '../../ports/run-session.js';
 import type { SandboxGit } from '../../ports/sandbox-git.js';
 import { refuseSymlinks } from '../find-symlink.js';
+import type { AgentLauncher } from './agents.js';
 import { type CodexAuthCache, openCodexAuthCache } from './codex-auth.js';
 import { hookManagerOf } from './git-hooks.js';
 import { type PrivateClone, privateCloneDocker, shellQuote } from './private-clone-docker.js';
@@ -63,13 +64,15 @@ export interface SandcastleSessionOptions {
   imageName: string;
   credentials: Record<string, string>;
   codexAuthDirectory?: string;
-  agents: Record<AgentRole, AgentProvider>;
+  agents: Record<AgentRole, AgentLauncher>;
   /** Runs once inside the sandbox before any agent, e.g. `npm ci`. */
   setupCommand?: string;
   setupTimeoutSeconds: number;
   idleTimeoutSeconds: number;
   agentLogFile: string;
   events: EventSink;
+  /** Which step an agent call runs in, asked when the call starts; absent when telemetry is off. */
+  traceContext?: CurrentTraceContext;
   logger: Logger;
 }
 
@@ -150,19 +153,20 @@ export class SandcastleSession implements AgentSession, SandboxGit {
   }
 
   async run({ role, prompt }: AgentRunInput): Promise<Result<void, AgentRunFailed>> {
-    const reply = await this.reply(role, this.options.agents[role], prompt);
+    const reply = await this.reply(role, prompt);
     return reply.map(() => undefined);
   }
 
   private reply(
     role: AgentRole,
-    agent: AgentProvider,
     prompt: string,
+    { continued }: { continued: boolean } = { continued: false },
   ): Promise<Result<string, AgentRunFailed>> {
+    const agent = this.agentFor(role);
     return Result.tryPromise({
       try: async () => {
         const result = await this.sandbox.run({
-          agent,
+          agent: continued ? continuing(agent) : agent,
           prompt,
           idleTimeoutSeconds: this.options.idleTimeoutSeconds,
           logging: {
@@ -176,6 +180,10 @@ export class SandcastleSession implements AgentSession, SandboxGit {
       catch: (error) =>
         new AgentRunFailed({ message: `The ${role} agent failed: ${messageOf(error)}` }),
     });
+  }
+
+  private agentFor(role: AgentRole): AgentProvider {
+    return this.options.agents[role].launch(this.options.traceContext?.currentTraceparent());
   }
 
   private publishAgentEvent(role: AgentRole, event: AgentStreamEvent): void {
@@ -204,11 +212,7 @@ export class SandcastleSession implements AgentSession, SandboxGit {
   }: AgentRunInput & { schema: ZodType<T> }): Promise<
     Result<T, AgentRunFailed | AgentOutputInvalid>
   > {
-    const reply = await this.reply(
-      role,
-      this.options.agents[role],
-      `${prompt}\n\n${outputInstruction()}`,
-    );
+    const reply = await this.reply(role, `${prompt}\n\n${outputInstruction()}`);
     if (reply.isErr()) return Result.err(reply.error);
     return this.parseWithCorrections(role, reply.value, schema);
   }
@@ -222,11 +226,9 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     for (let correction = 0; ; correction++) {
       const parsed = extractOutput(reply, schema);
       if (parsed.isOk() || correction >= OUTPUT_CORRECTIONS) return parsed;
-      const corrected = await this.reply(
-        role,
-        continuing(this.options.agents[role]),
-        correctionPrompt(parsed.error.message),
-      );
+      const corrected = await this.reply(role, correctionPrompt(parsed.error.message), {
+        continued: true,
+      });
       if (corrected.isErr()) return Result.err(corrected.error);
       reply = corrected.value;
     }
@@ -435,9 +437,6 @@ function setupSteps(repoRoot: string, setupCommand: string | undefined): SetupSt
   ];
 }
 
-/** How many times an agent is asked, in its own session, to correct output that did not parse. */
-const OUTPUT_CORRECTIONS = 1;
-
 /** The same agent, resuming its last conversation in this sandbox instead of starting a new one. */
 function continuing(agent: AgentProvider): AgentProvider {
   return {
@@ -454,6 +453,9 @@ function continuing(agent: AgentProvider): AgentProvider {
     },
   };
 }
+
+/** How many times an agent is asked, in its own session, to correct output that did not parse. */
+const OUTPUT_CORRECTIONS = 1;
 
 function correctionPrompt(problem: string): string {
   return [
