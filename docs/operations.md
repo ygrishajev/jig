@@ -173,11 +173,16 @@ in which it runs. Every `OTEL_*` variable is forwarded to the container, includi
 
 ## GitHub issue implementation
 
-After an interruption, rerun `jig github implement --issue <number>` from the original
-clone. A different clone can resume if it has access to the saved run commit, for
-example after the run branch has been published to `origin`. Issue runs save state to
-the remote during execution and publish the run branch when opening a PR.
+After an interruption, rerun `jig github implement --issue <number> --id <id>` from the
+original clone, with the run id the interrupted invocation logged or its issue comment
+names. Without `--id` the command starts a fresh run instead. A different clone can resume
+if it has access to the saved run commit, for example after the run branch has been
+published to `origin`. Issue runs save state to the remote during execution and publish
+the run branch when opening a PR.
 
 Keep `refs/jig/<id>` and `refs/jig/_orchestration` on the remote to preserve run state
-and publication records. Repeating the same outcome reuses the existing PR or comment.
+and publication records. Publication records and leases belong to a run: repeating the
+same outcome of a run reuses its existing PR or comment, and runs of the same issue publish
+independently. jig discards orchestration records in the version 1 format and replaces
+them on its next update.
 See [GitHub command outcomes](commands.md#implement-a-github-issue).

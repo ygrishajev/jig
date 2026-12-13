@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { aRunState, runId } from '../../tests/support/builders.js';
 import { runBranchFor } from '../domain/run-state.js';
+import { resumeCommand } from './issue-request.js';
 import { pullRequestFor, refusalCommentBody, statusCommentBody } from './publication-content.js';
 
 describe('publication content', () => {
@@ -26,12 +27,24 @@ describe('publication content', () => {
     });
   });
 
-  it('gives a blocked run the reason it blocked', () => {
+  it('gives a blocked run the reason it blocked and the command that resumes it', () => {
     const reason = faker.lorem.sentence();
+    const state = aRunState();
+    const issueNumber = faker.number.int({ min: 1, max: 1000 });
 
-    const body = statusCommentBody({ state: aRunState(), status: 'blocked', reason });
+    const body = statusCommentBody({ state, status: 'blocked', reason }, issueNumber);
 
     expect(body).toContain(reason);
+    expect(body).toContain(resumeCommand(issueNumber, state.runId));
+  });
+
+  it('gives a run that cannot go on no command to resume it', () => {
+    const state = aRunState();
+    const issueNumber = faker.number.int({ min: 1, max: 1000 });
+
+    const body = statusCommentBody({ state, status: 'stuck' }, issueNumber);
+
+    expect(body).not.toContain(resumeCommand(issueNumber, state.runId));
   });
 
   it('names the run, the refused revision and every refused path', () => {

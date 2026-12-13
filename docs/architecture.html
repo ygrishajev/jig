@@ -194,7 +194,8 @@ svg text{font-family:var(--sans)}
     <code>jig github implement</code> calls
     <code>implementGithubIssue</code> the same way: it refuses the GitHub token and repository
     settings before anything is prepared or built, then runs through the same preparation, runtime
-    and release as <code>jig run</code> and hands <code>runJig</code> the accepted request; every Git
+    and release as <code>jig run</code> and hands <code>runJig</code> the current issue as the request,
+    under the run id <code>--id</code> names or a fresh one; every Git
     and GitHub operation it uses arrives as a capability. No command handler receives a runtime factory.
     <code>src/composition/main.ts</code> owns the executable: it composes the CLI, binds the run,
     status, preset-listing, init, image-build and issue operations with their concrete
@@ -602,13 +603,13 @@ svg text{font-family:var(--sans)}
 
   var githubIntegration = flowCv("gh", "jig github implement", "Each part has its usual owner. src/cli/commands/github.ts declares the command and parses its input; implementGithubIssue in src/app/implement-issue.ts, called through src/app/api.ts, prepares and implements the issue through supplied capabilities; src/composition/main.ts supplies the Octokit and Git implementations lazily, so help needs no token or repository.", [
     ["Registered by composition", "src/composition/main.ts: buildJigCli() adds the GitHub command to buildCli(), bound to implementGithubIssue with GithubPort, origin discovery, receipts and run branches it builds only when the operation asks for them.", "iface"],
-    ["Prepare the issue", "src/cli/commands/github.ts parses --issue; implementGithubIssue reads the settings through src/config/github-settings.ts, taking the token privately, GITHUB_TOKEN before GH_TOKEN, and GITHUB_REPOSITORY before the origin that src/adapters/git/github-origin.ts reads, then prepares the repository and runtime through withPreparedRun as jig run does.", "module"],
+    ["Prepare the issue", "src/cli/commands/github.ts parses --issue and --id as a RunId; implementGithubIssue reads the settings through src/config/github-settings.ts, taking the token privately, GITHUB_TOKEN before GH_TOKEN, and GITHUB_REPOSITORY before the origin that src/adapters/git/github-origin.ts reads, then prepares the repository and runtime through withPreparedRun as jig run does.", "module"],
     ["Check the base branch", "implementGithubIssue refuses a checkout other than GitHub's default branch.", "module"],
-    ["Accept the request", "src/app/request-snapshot.ts reuses the accepted snapshot or accepts the issue once; src/domain/orchestration.ts freezes it with a deterministic run id.", "domain"],
+    ["Fetch the request", "Every invocation fetches the issue and src/app/issue-request.ts formats it as the request; the run is the one --id names or a fresh newRunId, logged with its resume command. runJig alone decides whether a saved run matches the request and refuses one that does not.", "module"],
     ["Run the core pipeline", "runJig: merge disabled, git-remote required, code publication deferred; saves push state only, recording a code checkpoint.", "module"],
     ["Inspect and publish code", "RunBranches (src/ports/run-branches.ts, implemented by src/adapters/git/run-branches.ts) inspects the exact checkpoint against the default-branch merge base, refuses the paths src/domain/protected-paths.ts marks unpublishable, and pushes only that object ID as a fast-forward under a lease.", "infra"],
-    ["Publish or reuse", "Under withPublicationOwnership (src/app/publication-ownership.ts), which renews the lease before each effect and releases it however publication ends: PR, refusal or status comment with content from src/app/publication-content.ts and src/app/findings-comment.ts; markers recover comments; GithubPort (src/ports/github.ts) hides the Octokit adapter in src/adapters/github.", "ext"],
-    ["Record receipts", "GitOrchestrationStore (src/adapters/git/orchestration-ref.ts) implements the ReceiptStore and PublicationOwnership ports with RemoteRef leases at refs/jig/_orchestration; records refusals before commenting, and PR, status and refusal receipts.", "infra"]
+    ["Publish or reuse", "Under withPublicationOwnership (src/app/publication-ownership.ts), which claims the run's lease, renews it before each effect and releases it however publication ends: PR, refusal or status comment with content from src/app/publication-content.ts and src/app/findings-comment.ts; markers recover comments; GithubPort (src/ports/github.ts) hides the Octokit adapter in src/adapters/github.", "ext"],
+    ["Record receipts", "GitOrchestrationStore (src/adapters/git/orchestration-ref.ts) implements the ReceiptStore and PublicationOwnership ports with RemoteRef leases at refs/jig/_orchestration, keyed by run id; src/domain/orchestration.ts discards version 1 state, which the next update replaces leased on the revision it read; records refusals before commenting, and PR, status and refusal receipts.", "infra"]
   ], { h: 60, gap: 12 });
 
   /* ---------- level 1: the layered map ---------- */

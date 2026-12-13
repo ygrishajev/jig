@@ -8,10 +8,12 @@ import { runId } from '../../../tests/support/builders.js';
 import { createRemote } from '../../../tests/support/temp-repo.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import {
-  acceptRequest,
   emptyOrchestration,
+  type Orchestration,
   OWNERSHIP_LEASE_MS,
+  withPullRequest,
 } from '../../domain/orchestration.js';
+import type { RunId } from '../../domain/run-id.js';
 import type { HeldPublication } from '../../ports/publication-receipts.js';
 import { GitOrchestrationStore } from './orchestration-ref.js';
 import { RemoteRef } from './remote-ref.js';
@@ -25,7 +27,7 @@ describe('GitOrchestrationStore', () => {
   });
 
   it('retains concurrent updates from another clone and coexists with run refs', async () => {
-    const { dir, cloneOf, store, request } = await setup();
+    const { dir, cloneOf, store } = await setup();
     const second = new GitOrchestrationStore(await cloneOf());
     const id = runId();
     const refs = new RemoteRef(dir);
@@ -34,14 +36,14 @@ describe('GitOrchestrationStore', () => {
       await refs.commitFile(runRef, 'run.json', faker.lorem.paragraph(), faker.git.commitMessage()),
     );
     unwrap(await refs.pushLeased([{ ref: runRef, source: commit }]));
-    const keys = [faker.string.uuid(), faker.string.uuid()];
+    const runs = [runId(), runId()];
     const results = await Promise.all([
-      store.update((state) => acceptRequest(state, keys[0], request)),
-      second.update((state) => acceptRequest(state, keys[1], request)),
+      store.update(publishing(runs[0])),
+      second.update(publishing(runs[1])),
     ]);
     results.forEach(unwrap);
     const state = unwrap(await store.read());
-    expect(Object.keys(state.requests).sort()).toEqual(keys.sort());
+    expect(Object.keys(state.receipts).sort()).toEqual(runs.sort());
     expect(unwrap(await refs.list([runRef])).get(runRef)).toBe(commit);
     const before = await simpleGit(dir).listRemote(['origin', 'refs/jig/_orchestration']);
     unwrap(await store.update((state) => ({ ...state })));
@@ -49,23 +51,10 @@ describe('GitOrchestrationStore', () => {
   });
 
   it('names the orchestration ref when competing jobs exhaust the retry budget', async () => {
-    const { dir, origin, store, request } = await setup();
-    const refs = new RemoteRef(dir);
-    const key = faker.string.uuid();
+    const { dir, origin, store, commitState } = await setup();
     const commits: string[] = [];
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const state = acceptRequest(emptyOrchestration(), faker.string.uuid(), request);
-      commits.push(
-        unwrap(
-          await refs.commitFile(
-            'refs/jig/_orchestration',
-            'orchestration.json',
-            JSON.stringify(state),
-            faker.git.commitMessage(),
-          ),
-        ),
-      );
-    }
+    for (let attempt = 0; attempt < 5; attempt++)
+      commits.push(await commitState(publishing(runId())(emptyOrchestration())));
     let attempts = 0;
     const result = await store.update((state) => {
       execFileSync(
@@ -73,12 +62,42 @@ describe('GitOrchestrationStore', () => {
         ['push', '--force', origin, `${commits[attempts++]}:refs/jig/_orchestration`],
         { cwd: dir, stdio: 'pipe' },
       );
-      return acceptRequest(state, key, request);
+      return publishing(runId())(state);
     });
     expect(attempts).toBe(5);
     expect(result.isErr() && result.error._tag).toBe('OrchestrationStateInvalid');
     expect(result.isErr() && result.error.message).toContain('refs/jig/_orchestration');
     expect(result.isErr() && result.error.message).toContain('Competing jobs');
+  });
+
+  it('reads version 1 state as empty and replaces it on its next update, over a write that lands first', async () => {
+    const { dir, origin, cloneOf, store, commitState } = await setup();
+    const legacy = await commitState(versionOne());
+    unwrap(await new RemoteRef(dir).pushLeased([{ ref: ORCHESTRATION_REF, source: legacy }]));
+    const competing = await commitState(versionOne());
+    const run = runId();
+    let attempts = 0;
+
+    expect(unwrap(await store.read())).toEqual(emptyOrchestration());
+    const updated = unwrap(
+      await store.update((state) => {
+        if (attempts++ === 0)
+          execFileSync('git', ['push', '--force', origin, `${competing}:${ORCHESTRATION_REF}`], {
+            cwd: dir,
+            stdio: 'pipe',
+          });
+        return publishing(run)(state);
+      }),
+    );
+
+    expect(attempts).toBe(2);
+    expect(Object.keys(updated.receipts)).toEqual([run]);
+    const other = new GitOrchestrationStore(await cloneOf());
+    expect(unwrap(await other.read())).toEqual(updated);
+    const [replacement] = (await simpleGit(dir).listRemote(['origin', ORCHESTRATION_REF])).split(
+      '\t',
+    );
+    expect(await simpleGit(dir).revparse([`${replacement}^`])).toBe(competing);
   });
 
   it('refuses corrupt remote state', async () => {
@@ -102,13 +121,13 @@ describe('GitOrchestrationStore', () => {
     const now = faker.number.int({ min: 1, max: 1_000_000 });
     const first = new GitOrchestrationStore(await cloneOf(), () => now);
     const second = new GitOrchestrationStore(await cloneOf(), () => now + OWNERSHIP_LEASE_MS - 1);
-    const key = faker.string.uuid();
+    const id = runId();
 
-    const held = unwrap(await first.claim(key));
+    const held = unwrap(await first.claim(id));
 
-    expect(held?.key).toBe(key);
-    expect(unwrap(await second.claim(key))).toBeUndefined();
-    expect(unwrap(await second.read()).owners[key]?.token).toBe(held?.token);
+    expect(held?.runId).toBe(id);
+    expect(unwrap(await second.claim(id))).toBeUndefined();
+    expect(unwrap(await second.read()).owners[id]?.token).toBe(held?.token);
   });
 
   it('hands an expired lease to the next job, whose renewal the first job then loses', async () => {
@@ -116,10 +135,10 @@ describe('GitOrchestrationStore', () => {
     const now = faker.number.int({ min: 1, max: 1_000_000 });
     const crashed = new GitOrchestrationStore(await cloneOf(), () => now);
     const later = new GitOrchestrationStore(await cloneOf(), () => now + OWNERSHIP_LEASE_MS);
-    const key = faker.string.uuid();
-    const abandoned = unwrap(await crashed.claim(key));
+    const id = runId();
+    const abandoned = unwrap(await crashed.claim(id));
 
-    const taken = unwrap(await later.claim(key));
+    const taken = unwrap(await later.claim(id));
 
     expect(taken?.token).not.toBe(abandoned?.token);
     expect(unwrap(await crashed.renew(aHeld(abandoned)))).toBe(false);
@@ -130,13 +149,13 @@ describe('GitOrchestrationStore', () => {
     const { cloneOf } = await setup();
     const clock = { now: faker.number.int({ min: 1, max: 1_000_000 }) };
     const store = new GitOrchestrationStore(await cloneOf(), () => clock.now);
-    const key = faker.string.uuid();
-    const held = aHeld(unwrap(await store.claim(key)));
+    const id = runId();
+    const held = aHeld(unwrap(await store.claim(id)));
     clock.now += faker.number.int({ min: 1, max: OWNERSHIP_LEASE_MS });
 
     unwrap(await store.renew(held));
 
-    expect(unwrap(await store.read()).owners[key]).toEqual({
+    expect(unwrap(await store.read()).owners[id]).toEqual({
       token: held.token,
       expiresAt: clock.now + OWNERSHIP_LEASE_MS,
     });
@@ -145,12 +164,12 @@ describe('GitOrchestrationStore', () => {
   it("releases only its own lease and leaves another job's in place", async () => {
     const { store, cloneOf } = await setup();
     const other = new GitOrchestrationStore(await cloneOf());
-    const [mine, theirs] = [faker.string.uuid(), faker.string.uuid()];
+    const [mine, theirs] = [runId(), runId()];
     const held = aHeld(unwrap(await store.claim(mine)));
     const otherHeld = aHeld(unwrap(await other.claim(theirs)));
 
     unwrap(await store.release(held));
-    unwrap(await store.release({ key: theirs, token: held.token }));
+    unwrap(await store.release({ runId: theirs, token: held.token }));
 
     expect(unwrap(await store.read()).owners).toEqual({
       [theirs]: expect.objectContaining({ token: otherHeld.token }),
@@ -160,15 +179,42 @@ describe('GitOrchestrationStore', () => {
   async function setup() {
     const { cloneOf, origin } = await createRemote();
     const dir = await cloneOf();
+    const refs = new RemoteRef(dir);
     return {
       dir,
       origin,
       cloneOf,
       store: new GitOrchestrationStore(dir),
-      request: { runId: runId(), text: faker.lorem.paragraph(), title: faker.lorem.sentence() },
+      commitState: async (state: object) =>
+        unwrap(
+          await refs.commitFile(
+            ORCHESTRATION_REF,
+            'orchestration.json',
+            JSON.stringify(state),
+            faker.git.commitMessage(),
+          ),
+        ),
     };
   }
 });
+
+const ORCHESTRATION_REF = 'refs/jig/_orchestration';
+
+function publishing(run: RunId) {
+  return (state: Orchestration) =>
+    withPullRequest(state, run, {
+      number: faker.number.int({ min: 1 }),
+      url: faker.internet.url(),
+    });
+}
+
+function versionOne() {
+  return {
+    version: 1,
+    requests: { [faker.string.uuid()]: { runId: runId(), text: faker.lorem.paragraph() } },
+    receipts: { [faker.string.uuid()]: { number: 1, url: faker.internet.url() } },
+  };
+}
 
 function aHeld(held: HeldPublication | undefined): HeldPublication {
   if (!held) panic('Expected the claim to grant the lease');

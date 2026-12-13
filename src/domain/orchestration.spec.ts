@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { runId } from '../../tests/support/builders.js';
 import {
-  acceptedRequest,
-  acceptRequest,
   claimPublication,
   type CommentIdentity,
   commentMarker,
@@ -13,7 +11,6 @@ import {
   findingsCommentReceipt,
   type FindingsIdentity,
   findingsMarker,
-  orchestrationSchema,
   OWNERSHIP_LEASE_MS,
   ownsPublication,
   publicationLease,
@@ -22,6 +19,7 @@ import {
   refusalMarker,
   refusalOf,
   releasePublication,
+  savedOrchestrationSchema,
   withComment,
   withFindingsComment,
   withPullRequest,
@@ -30,32 +28,18 @@ import {
 } from './orchestration.js';
 
 describe('orchestration state', () => {
-  it('finds a request only after it is accepted', () => {
-    const { state, key, request } = setup();
-    expect(acceptedRequest(state, key)).toBeUndefined();
-    expect(acceptedRequest(acceptRequest(state, key, request), key)).toEqual(request);
-  });
-
-  it('keeps the first accepted request', () => {
-    const { state, key, request } = setup();
-    const accepted = acceptRequest(state, key, request);
-    expect(
-      acceptRequest(accepted, key, { ...request, text: faker.lorem.paragraph() }).requests[key],
-    ).toEqual(request);
-    expect(state.requests).toEqual({});
-  });
-
-  it('records PRs independently from comments for each outcome and revision', () => {
-    const { state, key, request } = setup();
+  it('records a PR per run, independently from comments for each outcome and revision', () => {
+    const { state, id } = setup();
     const pr = { number: faker.number.int({ min: 1 }), url: faker.internet.url() };
     const identity: CommentIdentity = {
-      runId: request.runId,
+      runId: id,
       outcome: 'stuck',
       revision: faker.git.commitSha(),
     };
     expect(commentReceipt(state, identity)).toBeUndefined();
-    const published = withPullRequest(state, key, pr);
-    expect(pullRequestReceipt(published, key)).toEqual(pr);
+    const published = withPullRequest(state, id, pr);
+    expect(pullRequestReceipt(published, id)).toEqual(pr);
+    expect(pullRequestReceipt(published, runId())).toBeUndefined();
     const url = faker.internet.url();
     const commented = withComment(published, identity, url);
     expect(commentReceipt(commented, identity)).toBe(url);
@@ -70,44 +54,63 @@ describe('orchestration state', () => {
     expect(commentReceipt(revised, next)).toBe(nextUrl);
     expect(commentReceipt(revised, identity)).toBe(url);
     expect(withComment(commented, identity, faker.internet.url())).toBe(commented);
-    expect(withPullRequest(commented, key, { ...pr, url: faker.internet.url() })).toBe(commented);
+    expect(withPullRequest(commented, id, { ...pr, url: faker.internet.url() })).toBe(commented);
   });
 
-  it('loads state saved before refusals and ownership were recorded', () => {
-    const { key, request } = setup();
-    const legacy = { version: 1, requests: { [key]: request }, receipts: {} };
+  it('discards version 1 state, whose records belong to no run', () => {
+    const legacy = {
+      version: 1,
+      requests: { [faker.string.uuid()]: { runId: runId(), text: faker.lorem.paragraph() } },
+      receipts: { [faker.string.uuid()]: { number: 1, url: faker.internet.url() } },
+    };
 
-    expect(orchestrationSchema.parse(legacy)).toEqual({
-      ...emptyOrchestration(),
-      requests: { [key]: request },
+    expect(savedOrchestrationSchema.parse(legacy)).toEqual(emptyOrchestration());
+  });
+
+  it('loads version 2 state as saved and refuses state missing its records', () => {
+    const { state, id } = setup();
+    const saved = withPullRequest(state, id, {
+      number: faker.number.int({ min: 1 }),
+      url: faker.internet.url(),
     });
+    const { owners: _owners, ...incomplete } = saved;
+
+    expect(savedOrchestrationSchema.parse(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(savedOrchestrationSchema.safeParse(incomplete).success).toBe(false);
+    expect(savedOrchestrationSchema.safeParse({}).success).toBe(false);
   });
 
-  it('keeps the first refusal of a revision and its comment apart from status comments', () => {
-    const { state, key, request } = setup();
-    const revision = faker.git.commitSha();
-    const refusal = { runId: request.runId, revision, paths: [faker.system.filePath()] };
-    const refused = withRefusal(state, key, refusal);
+  it('keeps the first refusal of a run revision and its comment apart from status comments and other runs', () => {
+    const { state, id } = setup();
+    const refusal = {
+      runId: id,
+      revision: faker.git.commitSha(),
+      paths: [faker.system.filePath()],
+    };
+    const refused = withRefusal(state, refusal);
     const url = faker.internet.url();
-    const commented = withRefusalComment(refused, key, revision, url);
+    const commented = withRefusalComment(refused, refusal, url);
+    const otherRun = { runId: runId(), revision: refusal.revision };
 
-    expect(refusalOf(refused, key, revision)).toEqual(refusal);
-    expect(withRefusal(refused, key, { ...refusal, paths: [faker.system.filePath()] })).toBe(
-      refused,
-    );
-    expect(refusalOf(refused, key, faker.git.commitSha())).toBeUndefined();
-    expect(refusalCommentReceipt(commented, key, revision)).toBe(url);
-    expect(withRefusalComment(commented, key, revision, faker.internet.url())).toBe(commented);
-    expect(refusalCommentReceipt(commented, key, faker.git.commitSha())).toBeUndefined();
+    expect(refusalOf(refused, refusal)).toEqual(refusal);
+    expect(withRefusal(refused, { ...refusal, paths: [faker.system.filePath()] })).toBe(refused);
+    expect(refusalOf(refused, { ...refusal, revision: faker.git.commitSha() })).toBeUndefined();
+    expect(refusalOf(refused, otherRun)).toBeUndefined();
+    expect(refusalCommentReceipt(commented, refusal)).toBe(url);
+    expect(withRefusalComment(commented, refusal, faker.internet.url())).toBe(commented);
+    expect(
+      refusalCommentReceipt(commented, { ...refusal, revision: faker.git.commitSha() }),
+    ).toBeUndefined();
+    expect(refusalCommentReceipt(commented, otherRun)).toBeUndefined();
     expect(commented.comments).toEqual({});
   });
 
   it('records a findings comment per PR, run, outcome and revision, apart from status comments', () => {
-    const { state, request } = setup();
+    const { state, id } = setup();
     const identity: FindingsIdentity = {
       repository: { owner: faker.internet.username(), repo: faker.string.alpha(10) },
       pullRequest: faker.number.int({ min: 1 }),
-      runId: request.runId,
+      runId: id,
       outcome: 'stuck',
       revision: faker.git.commitSha(),
     };
@@ -134,58 +137,62 @@ describe('orchestration state', () => {
   });
 
   it('marks each comment with a marker unique to what it announces', () => {
-    const { key, request } = setup();
+    const { id } = setup();
     const revision = faker.git.commitSha();
-    const identity: CommentIdentity = { runId: request.runId, outcome: 'stuck', revision };
+    const identity: CommentIdentity = { runId: id, outcome: 'stuck', revision };
+    const refused = { runId: id, revision };
 
     expect(commentMarker(identity)).toBe(commentMarker({ ...identity }));
     expect(commentMarker(identity)).not.toBe(commentMarker({ ...identity, outcome: 'blocked' }));
-    expect(refusalMarker(key, revision)).toBe(refusalMarker(key, revision));
-    expect(refusalMarker(key, revision)).not.toBe(refusalMarker(key, faker.git.commitSha()));
-    expect(refusalMarker(key, revision)).not.toBe(commentMarker(identity));
+    expect(refusalMarker(refused)).toBe(refusalMarker({ ...refused }));
+    expect(refusalMarker(refused)).not.toBe(
+      refusalMarker({ ...refused, revision: faker.git.commitSha() }),
+    );
+    expect(refusalMarker(refused)).not.toBe(refusalMarker({ ...refused, runId: runId() }));
+    expect(refusalMarker(refused)).not.toBe(commentMarker(identity));
   });
 
-  it('lets one owner publish a request until its lease expires or it releases it', () => {
-    const { state, key } = setup();
+  it('lets one owner publish a run until its lease expires or it releases it, leaving other runs free', () => {
+    const { state, id } = setup();
     const now = faker.number.int({ min: 1000, max: 100000 });
     const first = { token: faker.string.uuid(), expiresAt: now + 10 };
     const second = { token: faker.string.uuid(), expiresAt: now + 20 };
-    const owned = claimPublication(state, key, first, now);
+    const owned = claimPublication(state, id, first, now);
 
-    expect(ownsPublication(owned, key, first.token)).toBe(true);
-    expect(claimPublication(owned, key, second, now + 9)).toBe(owned);
-    expect(ownsPublication(claimPublication(owned, key, second, now + 10), key, second.token)).toBe(
+    expect(ownsPublication(owned, id, first.token)).toBe(true);
+    expect(claimPublication(owned, id, second, now + 9)).toBe(owned);
+    expect(ownsPublication(claimPublication(owned, id, second, now + 10), id, second.token)).toBe(
       true,
     );
-    expect(releasePublication(owned, key, second.token)).toBe(owned);
-    const released = releasePublication(owned, key, first.token);
-    expect(ownsPublication(released, key, first.token)).toBe(false);
-    expect(ownsPublication(claimPublication(released, key, second, now), key, second.token)).toBe(
+    expect(releasePublication(owned, id, second.token)).toBe(owned);
+    const released = releasePublication(owned, id, first.token);
+    expect(ownsPublication(released, id, first.token)).toBe(false);
+    expect(ownsPublication(claimPublication(released, id, second, now), id, second.token)).toBe(
+      true,
+    );
+    const other = runId();
+    expect(ownsPublication(claimPublication(owned, other, second, now), other, second.token)).toBe(
       true,
     );
   });
 
   it('holds a fresh lease against other claims until it has gone unrenewed for the lease period', () => {
-    const { state, key } = setup();
+    const { state, id } = setup();
     const now = faker.number.int({ min: 1000, max: 100000 });
     const other = { token: faker.string.uuid(), expiresAt: now + 2 * OWNERSHIP_LEASE_MS };
-    const owned = claimPublication(state, key, publicationLease(faker.string.uuid(), now), now);
+    const owned = claimPublication(state, id, publicationLease(faker.string.uuid(), now), now);
 
-    expect(claimPublication(owned, key, other, now + OWNERSHIP_LEASE_MS - 1)).toBe(owned);
+    expect(claimPublication(owned, id, other, now + OWNERSHIP_LEASE_MS - 1)).toBe(owned);
     expect(
       ownsPublication(
-        claimPublication(owned, key, other, now + OWNERSHIP_LEASE_MS),
-        key,
+        claimPublication(owned, id, other, now + OWNERSHIP_LEASE_MS),
+        id,
         other.token,
       ),
     ).toBe(true);
   });
 
   function setup() {
-    return {
-      state: emptyOrchestration(),
-      key: faker.string.uuid(),
-      request: { runId: runId(), title: faker.lorem.sentence(), text: faker.lorem.paragraph() },
-    };
+    return { state: emptyOrchestration(), id: runId() };
   }
 });

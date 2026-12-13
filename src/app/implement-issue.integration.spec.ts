@@ -11,7 +11,12 @@ import {
   scriptPlanning,
   scriptWholeRun,
 } from '../../tests/support/agent-scripts.js';
-import { aPlannedSlice, everyStepOn, implementingPlanSteps } from '../../tests/support/builders.js';
+import {
+  aPlannedSlice,
+  everyStepOn,
+  implementingPlanSteps,
+  runId,
+} from '../../tests/support/builders.js';
 import { anIssue, FakeGithub } from '../../tests/support/fake-github.js';
 import { FakeAgentSession } from '../../tests/support/fakes.js';
 import { openRunWorktree, sandboxCloneOf } from '../../tests/support/open-run-worktree.js';
@@ -30,7 +35,7 @@ import { GitRemoteRunStore } from '../adapters/run-store/git-remote-run-store.js
 import { sandcastleSessionOptions } from '../adapters/sandcastle/open-session.js';
 import { runRuntimeFactory } from '../composition/run-runtime.js';
 import { runSettingsFrom } from '../config/load-config.js';
-import { type RunId, runIdFor } from '../domain/run-id.js';
+import type { RunId } from '../domain/run-id.js';
 import { runBranchFor } from '../domain/run-state.js';
 import {
   implementGithubIssue,
@@ -49,7 +54,6 @@ describe('implementGithubIssue on real git', () => {
       id,
       issue,
       store,
-      key,
       agent,
       sessionCredentials,
       telemetry,
@@ -80,7 +84,7 @@ describe('implementGithubIssue on real git', () => {
     expect(
       await simpleGit(dir).listRemote(['origin', `refs/heads/${github.defaultBranch}`]),
     ).toContain(before);
-    expect(unwrap(await store.read()).receipts[key]).toMatchObject({ url: pr?.url });
+    expect(unwrap(await store.read()).receipts[id]).toMatchObject({ url: pr?.url });
     expect(await simpleGit(dir).show(['refs/jig/_orchestration:orchestration.json'])).toContain(
       pr?.url,
     );
@@ -100,7 +104,7 @@ describe('implementGithubIssue on real git', () => {
   });
 
   it('refuses a finished run that changes a workflow without publishing its code', async () => {
-    const { implement, github, dir, id, store, key, workflow } = await setup({ workflow: true });
+    const { implement, github, dir, id, store, workflow } = await setup({ workflow: true });
 
     const outcome = unwrap(await implement());
 
@@ -108,7 +112,7 @@ describe('implementGithubIssue on real git', () => {
     const revision = saved?.codeRevision ?? '';
     expect(outcome).toEqual({ kind: 'refused', paths: [workflow], url: github.comments[0].url });
     expect(unwrap(await store.read()).refusals).toEqual({
-      [`${key}@${revision}`]: { runId: id, revision, paths: [workflow] },
+      [`${id}@${revision}`]: { runId: id, revision, paths: [workflow] },
     });
     expect(await remoteBranch(dir, id)).toBe('');
     expect(await remoteHasObject(dir, revision)).toBe(false);
@@ -127,8 +131,7 @@ describe('implementGithubIssue on real git', () => {
     const issue = anIssue();
     github.issues.set(issue.number, issue);
     const repository = { owner: faker.string.alpha(10), repo: faker.string.alpha(10) };
-    const key = `${repository.owner}/${repository.repo}#${issue.number}`;
-    const id = runIdFor({ name: issue.title, key });
+    const id = runId();
     const telemetry = recordingTelemetry({ holdShutdown });
     const imageName = faker.string.alpha(10);
     const workflowPath = `.github/workflows/${faker.string.alpha(8)}.yml`;
@@ -202,6 +205,7 @@ describe('implementGithubIssue on real git', () => {
     const implementIn = (cwd: string) =>
       implementGithubIssue(capabilitiesIn(cwd), {
         issueNumber: issue.number,
+        runId: id,
         logFormat: 'json',
       });
     return {
@@ -211,7 +215,6 @@ describe('implementGithubIssue on real git', () => {
       sessionCredentials,
       id,
       issue,
-      key,
       agent,
       github,
       store: new GitOrchestrationStore(dir),

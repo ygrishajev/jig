@@ -6,12 +6,13 @@ import {
   claimPublication,
   emptyOrchestration,
   type Orchestration,
-  orchestrationSchema,
   ownsPublication,
   publicationLease,
   releasePublication,
   renewPublication,
+  savedOrchestrationSchema,
 } from '../../domain/orchestration.js';
+import type { RunId } from '../../domain/run-id.js';
 import { messageOf } from '../../failures/messages.js';
 import { retryResult } from '../../failures/retry.js';
 import {
@@ -34,25 +35,25 @@ export class GitOrchestrationStore implements ReceiptStore, PublicationOwnership
     this.refs = new RemoteRef(repoRoot);
   }
 
-  async claim(key: string): Promise<Result<HeldPublication | undefined, ReceiptStoreFailure>> {
+  async claim(runId: RunId): Promise<Result<HeldPublication | undefined, ReceiptStoreFailure>> {
     const token = randomUUID();
     const claimed = await this.update((state) =>
-      claimPublication(state, key, publicationLease(token, this.now()), this.now()),
+      claimPublication(state, runId, publicationLease(token, this.now()), this.now()),
     );
     return claimed.map((state) =>
-      ownsPublication(state, key, token) ? { key, token } : undefined,
+      ownsPublication(state, runId, token) ? { runId, token } : undefined,
     );
   }
 
-  async renew({ key, token }: HeldPublication): Promise<Result<boolean, ReceiptStoreFailure>> {
+  async renew({ runId, token }: HeldPublication): Promise<Result<boolean, ReceiptStoreFailure>> {
     const renewed = await this.update((state) =>
-      renewPublication(state, key, publicationLease(token, this.now())),
+      renewPublication(state, runId, publicationLease(token, this.now())),
     );
-    return renewed.map((state) => ownsPublication(state, key, token));
+    return renewed.map((state) => ownsPublication(state, runId, token));
   }
 
-  async release({ key, token }: HeldPublication): Promise<Result<void, ReceiptStoreFailure>> {
-    const released = await this.update((state) => releasePublication(state, key, token));
+  async release({ runId, token }: HeldPublication): Promise<Result<void, ReceiptStoreFailure>> {
+    const released = await this.update((state) => releasePublication(state, runId, token));
     return released.map(() => undefined);
   }
 
@@ -72,7 +73,7 @@ export class GitOrchestrationStore implements ReceiptStore, PublicationOwnership
         this.refs.required(['show', `${expected}:${ORCHESTRATION_FILE}`]),
       );
       const state = yield* Result.try({
-        try: () => orchestrationSchema.parse(JSON.parse(contents)),
+        try: () => savedOrchestrationSchema.parse(JSON.parse(contents)),
         catch: (cause) =>
           new OrchestrationStateInvalid({
             message: `Invalid GitHub orchestration state: ${messageOf(cause)}`,

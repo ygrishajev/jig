@@ -1,12 +1,19 @@
+import { outcomeIsResumable } from '../domain/invocation-status.js';
 import type { Refusal } from '../domain/orchestration.js';
 import { runBranchFor } from '../domain/run-state.js';
 import type { OpenPullRequest } from '../ports/github.js';
 import { stuckReason } from './findings-comment.js';
+import { resumeCommand } from './issue-request.js';
 import type { RunReport } from './run-jig.js';
 
-/** The issue comment for a run that published no PR: how it ended and why. */
-export function statusCommentBody(report: RunReport): string {
-  return `Run ${report.state.runId}: ${report.status}. ${statusCommentReason(report)}`;
+/**
+ * The issue comment for a run that published no PR: how it ended, why, and for a run that can go
+ * on, the command that resumes it, since rerunning without its id starts a fresh run.
+ */
+export function statusCommentBody(report: RunReport, issueNumber: number): string {
+  const status = `Run ${report.state.runId}: ${report.status}. ${statusCommentReason(report)}`;
+  if (!outcomeIsResumable(report.status)) return status;
+  return `${status}\n\nResume it with \`${resumeCommand(issueNumber, report.state.runId)}\`.`;
 }
 
 function statusCommentReason(report: RunReport): string {

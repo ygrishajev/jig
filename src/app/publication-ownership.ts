@@ -1,5 +1,6 @@
 import { Result } from 'better-result';
 
+import type { RunId } from '../domain/run-id.js';
 import type { WarningLog } from '../ports/observability.js';
 import {
   type HeldPublication,
@@ -18,23 +19,23 @@ export type WhileOwned = <T, E>(
 ) => Promise<Result<T, E | ReceiptStoreFailure | PublicationInProgress>>;
 
 /**
- * Runs `use` as the only job publishing `key`, under a lease another job may take over once it
+ * Runs `use` as the only job publishing run `runId`, under a lease another job may take over once it
  * expires. `use` renews the lease through `whileOwned` before each effect, and the lease is
  * released however `use` ends, a panic included.
  */
 export async function withPublicationOwnership<T, E>(
   ownership: PublicationOwnership,
-  key: string,
+  runId: RunId,
   log: WarningLog,
   use: (whileOwned: WhileOwned) => Promise<Result<T, E>>,
 ): Promise<Result<T, E | ReceiptStoreFailure | PublicationInProgress>> {
-  const claimed = await ownership.claim(key);
+  const claimed = await ownership.claim(runId);
   if (claimed.isErr()) return Result.err(claimed.error);
   const held = claimed.value;
   if (!held)
     return Result.err(
       new PublicationInProgress({
-        message: `Another job is publishing ${key}; run the command again once it finishes.`,
+        message: `Another job is publishing run ${runId}; run the command again once it finishes.`,
       }),
     );
   const whileOwned: WhileOwned = async (step) => {
@@ -60,7 +61,7 @@ async function renewOwnership(
   if (renewed.value) return Result.ok();
   return Result.err(
     new PublicationInProgress({
-      message: `Another job took over publishing ${held.key} after this job's lease expired; this job stopped publishing.`,
+      message: `Another job took over publishing run ${held.runId} after this job's lease expired; this job stopped publishing.`,
     }),
   );
 }
