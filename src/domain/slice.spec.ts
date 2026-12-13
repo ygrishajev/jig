@@ -55,7 +55,15 @@ describe('earlierFeedback', () => {
 
 describe('sliceAttempt', () => {
   it('counts a slice never sent back as its first attempt', () => {
-    expect(sliceAttempt(aSlice())).toBe(1);
+    const slice = aSlice({
+      reviewCycles: 0,
+      hookFailures: 0,
+      verificationFailures: 0,
+      emptyAttempts: 0,
+      ruleFixCycles: 0,
+    });
+
+    expect(sliceAttempt(slice)).toBe(1);
   });
 
   it('adds every send-back of each kind to the first attempt', () => {
