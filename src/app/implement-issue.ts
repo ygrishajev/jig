@@ -230,7 +230,7 @@ function implementIssue(
 const REQUIRED_STORES = ['git-remote'];
 
 /**
- * Publishes what the run left: a ready PR for a completed run with approved changes, a draft PR
+ * Publishes what the run left: a ready PR for a finished run with approved changes, a draft PR
  * with a findings comment for a stuck run that committed work, a refusal for one that changes a
  * workflow, and a status comment otherwise. Every run with code is inspected before any receipt is
  * reused, and its code reaches the remote only through `RunBranches.publish`.
@@ -297,7 +297,7 @@ function codeCheckpointOf(
 }
 
 /**
- * A completed run with code is offered as a ready PR and a stuck run with commits past where it
+ * A finished run with code is offered as a ready PR and a stuck run with commits past where it
  * started as a draft; every other run, and one with no code, is reported in an issue comment.
  */
 function publicationFor(

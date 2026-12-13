@@ -34,6 +34,7 @@ export class FakeWorkspace implements Workspace {
   private sandboxHead = this.root;
   private base: Files = this.root.files;
   private readonly rejections: string[] = [];
+  private mergeRefusals = 0;
 
   constructor(private readonly sandbox: Pick<FakeAgentSession, 'sandboxPath' | 'sandboxDown'>) {}
 
@@ -50,6 +51,11 @@ export class FakeWorkspace implements Workspace {
   /** The repository's hooks refuse the next commit, printing `output`. */
   rejectNextCommit(output: string) {
     this.rejections.push(output);
+  }
+
+  /** The next merge fails, as one does when the base branch is dirty or conflicts. */
+  refuseNextMerge() {
+    this.mergeRefusals += 1;
   }
 
   /** A person merges the run branch, outside jig. */
@@ -113,7 +119,9 @@ export class FakeWorkspace implements Workspace {
   async mergeRunBranch({ approved }: { approved: string | undefined }) {
     this.mergeAttempts += 1;
     const reviewed = this.commits.find(({ sha }) => sha === approved);
-    if (!reviewed || treeOf(reviewed.files) !== treeOf(this.tip.files)) {
+    const refused = this.mergeRefusals > 0;
+    this.mergeRefusals = Math.max(0, this.mergeRefusals - 1);
+    if (refused || !reviewed || treeOf(reviewed.files) !== treeOf(this.tip.files)) {
       return Result.err(new MergeFailed({ message: faker.lorem.sentence() }));
     }
     this.mergeByHand();

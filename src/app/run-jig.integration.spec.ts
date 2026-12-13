@@ -60,7 +60,7 @@ import type { SandboxOpenFailure } from './sandbox-runtime.js';
 const UNREACHABLE_COLLECTOR = 'http://192.0.2.1:4318';
 
 describe('runJig', () => {
-  it('starts a run from a request and stops once the work waits to be merged', async () => {
+  it('starts a run from a request and finishes it with its branch left for the operator', async () => {
     const { capabilities, aRequest, agentFor, repo } = await setup();
     const id = runId();
     const agent = agentFor(id);
@@ -70,9 +70,9 @@ describe('runJig', () => {
       await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
     ).unwrap();
 
-    expect(report).toMatchObject({ status: 'halted', state: { phase: 'awaitingMerge' } });
+    expect(report).toMatchObject({ status: 'done', state: { phase: 'done' } });
     expect(agent.closed).toBe(true);
-    expect(await readResult(repo.dir, id)).toMatchObject({ status: 'halted', complete: false });
+    expect(await readResult(repo.dir, id)).toMatchObject({ status: 'done', complete: true });
     const status = unwrap(await readRunStatus(realStatusCapabilities(repo.dir), { runId: id }));
     expect(await readDocument(repo.dir, id, 'PR_DESCRIPTION.md')).toContain(status.metricsLine);
   });
@@ -103,20 +103,7 @@ describe('runJig', () => {
       await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
     ).unwrap();
 
-    expect(report).toMatchObject({ status: 'halted', state: { phase: 'awaitingMerge' } });
-  });
-
-  it('resumes by id and finishes once a person has merged the run branch', async () => {
-    const { capabilities, aRequest, agentFor, repo } = await setup();
-    const id = runId();
-    scriptWholeRun(agentFor(id));
-    (await runJig(capabilities(), { start: { text: aRequest() }, runId: id })).unwrap();
-    await simpleGit({ baseDir: repo.dir }).merge([runBranchFor(id), '--no-edit']);
-
-    const report = (await runJig(capabilities(), { resume: id })).unwrap();
-
-    expect(report.status).toBe('done');
-    expect(await readResult(repo.dir, id)).toMatchObject({ status: 'done', complete: true });
+    expect(report).toMatchObject({ status: 'done', state: { phase: 'done' } });
   });
 
   it('resumes instead of starting over when given the same request and id again', async () => {
@@ -129,12 +116,12 @@ describe('runJig', () => {
 
     const second = (await runJig(capabilities(), { start: { text: request }, runId: id })).unwrap();
 
-    expect(second).toMatchObject({ status: 'halted', state: { phase: 'awaitingMerge' } });
+    expect(second).toMatchObject({ status: 'done', state: { phase: 'done' } });
     expect(second.state.runId).toBe(id);
     expect(second.state.plan).toEqual(first.state.plan);
     expect(second.state.slices).toEqual(first.state.slices);
     const saved = (await new LocalRunStore(repo.dir).load(id)).unwrap();
-    expect(saved?.phase).toBe('awaitingMerge');
+    expect(saved?.phase).toBe('done');
     expect(saved?.slices).toEqual(first.state.slices);
     expect(await runBranchCommits(repo.dir, id)).toEqual(commitsAfterFirst);
   });
@@ -155,7 +142,7 @@ describe('runJig', () => {
     held.release();
     await first;
     expect((await runJig(capabilities(), { resume: id })).unwrap()).toMatchObject({
-      state: { phase: 'awaitingMerge' },
+      state: { phase: 'done' },
     });
   });
 
@@ -175,7 +162,7 @@ describe('runJig', () => {
       await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
     ).unwrap();
 
-    expect(report.state.phase).toBe('awaitingMerge');
+    expect(report.state.phase).toBe('done');
     expect(opened()).toBe(3);
   });
 

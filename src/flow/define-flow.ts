@@ -60,8 +60,8 @@ export interface RunFinalNode {
   final: FinalOutcome;
 }
 
-/** How a run ends: merged (`done`), left for a person (`stuck`), or finished without merging (`completed`). */
-export type FinalOutcome = 'done' | 'stuck' | 'completed';
+/** How a run ends: its work finished (`done`), or left for a person (`stuck`). */
+export type FinalOutcome = 'done' | 'stuck';
 
 /** The engine stops here; the next invocation carries on from `resumeAt`. */
 export interface HaltNode<S extends string> {

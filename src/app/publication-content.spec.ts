@@ -15,10 +15,7 @@ describe('publication content', () => {
     const title = faker.lorem.sentence();
     const draft = faker.datatype.boolean();
 
-    const pullRequest = pullRequestFor(
-      { state, status: 'completed' },
-      { title, issueNumber, draft },
-    );
+    const pullRequest = pullRequestFor({ state, status: 'done' }, { title, issueNumber, draft });
 
     expect(pullRequest).toStrictEqual({
       head: runBranchFor(state.runId),

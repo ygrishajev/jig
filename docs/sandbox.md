@@ -29,9 +29,9 @@ Repository Git hooks run inside the sandbox when agents commit. See
 
 ## Merging and signing
 
-The default `mergeMode: "manual"` leaves the run branch for you to inspect and merge.
-`mergeMode: "auto"` merges without a human checkpoint and requires a clean operator
-working tree. jig disables Git hooks for its own merge, so `post-merge` hooks do not run.
+The default `mergeMode: "manual"` finishes the run and leaves its branch for you to
+inspect and merge. `mergeMode: "auto"` merges without a human checkpoint, unless the run
+was started with `--no-merge`, and requires a clean operator working tree. jig disables Git hooks for its own merge, so `post-merge` hooks do not run.
 
 Agent commits are unsigned by default (`commitSigning: "skip"`). With
 `commitSigning: "repo"`, jig re-signs the run branch during an automatic merge using

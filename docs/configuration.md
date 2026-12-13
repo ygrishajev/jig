@@ -47,13 +47,13 @@ settings. The `agents` setting below pins CLI versions, not models.
 
 ## Verification and run policy
 
-| Key              | Default    | Behavior                                                                                                                      |
-| ---------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `verifyCommand`  | Not set    | Runs the configured checks in the sandbox before review. Without it, slices can be approved on the reviewer's judgment alone. |
-| `mergeMode`      | `"manual"` | `manual` waits for you to merge; `auto` merges the run branch. Does not apply to `--no-merge` or `jig github implement` runs. |
-| `designGate`     | `"auto"`   | `checkpoint` pauses after design review and slicing, before implementation.                                                   |
-| `reviewCycleCap` | `3`        | Positive integer; ordinary rejections before a slice is stuck.                                                                |
-| `commitSigning`  | `"skip"`   | `repo` re-signs the run branch during automatic merging.                                                                      |
+| Key              | Default    | Behavior                                                                                                                                                      |
+| ---------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verifyCommand`  | Not set    | Runs the configured checks in the sandbox before review. Without it, slices can be approved on the reviewer's judgment alone.                                 |
+| `mergeMode`      | `"manual"` | `manual` finishes the run with its branch left for you to merge; `auto` merges the run branch first, except for `--no-merge` and `jig github implement` runs. |
+| `designGate`     | `"auto"`   | `checkpoint` pauses after design review and slicing, before implementation.                                                                                   |
+| `reviewCycleCap` | `3`        | Positive integer; ordinary rejections before a slice is stuck.                                                                                                |
+| `commitSigning`  | `"skip"`   | `repo` re-signs the run branch during automatic merging.                                                                                                      |
 
 See [merging and signing](sandbox.md#merging-and-signing) for Git requirements.
 

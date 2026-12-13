@@ -17,19 +17,13 @@ import type { FailureOutput } from '../with-error-handling.js';
 import { nextStep, registerRunCommand, runInputSchema } from './run.js';
 
 describe('nextStep', () => {
-  it('asks for nothing more once the run is done', () => {
+  it('names the branch holding the work, with nothing to resume, once the run is done', () => {
     const state = aRunState({ phase: 'done' });
 
-    expect(nextStep({ state, status: 'done' })).not.toContain(state.runId);
-  });
-
-  it('names the run branch to review once a run finished without merging', () => {
-    const state = aRunState({ phase: 'completed', merge: false });
-
-    const step = nextStep({ state, status: 'completed' });
+    const step = nextStep({ state, status: 'done' });
 
     expect(step).toContain(runBranchFor(state.runId));
-    expect(step).not.toBe(nextStep({ state, status: 'done' }));
+    expect(step).not.toContain(`jig run --id ${state.runId}`);
   });
 
   it('asks for the design to be read before resuming a run paused after planning', () => {
@@ -39,15 +33,6 @@ describe('nextStep', () => {
 
     expect(step).toContain(`jig run --id ${state.runId}`);
     expect(step).not.toContain(runBranchFor(state.runId));
-  });
-
-  it('names the branch to merge before resuming a run waiting to be merged', () => {
-    const state = aRunState({ phase: 'awaitingMerge' });
-
-    const step = nextStep({ state, status: 'halted' });
-
-    expect(step).toContain(runBranchFor(state.runId));
-    expect(step).toContain(`jig run --id ${state.runId}`);
   });
 
   it('gives the reason a blocked run stopped and how to resume it', () => {

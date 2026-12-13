@@ -95,10 +95,14 @@ describe('runJig over supplied capabilities', () => {
     expect(releases()).toEqual(['unlock']);
   });
 
-  it.each(['done', 'stuck', 'completed'] as const)(
-    'reports a %s run as it is and records it, without preparing or starting a sandbox',
-    async (phase) => {
-      const { run, capabilities, state, metrics } = setup({ phase });
+  it.each([
+    ['done', true, 'manual'],
+    ['done', false, 'auto'],
+    ['stuck', true, 'auto'],
+  ] as const)(
+    'reports a %s run as it is and records it, without preparing or starting a sandbox, whatever merging is now configured',
+    async (phase, merge, mergeMode) => {
+      const { run, capabilities, state, metrics } = setup({ phase, merge, config: { mergeMode } });
 
       const report = unwrap(await run());
 

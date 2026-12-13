@@ -39,7 +39,7 @@ describe('github implement command', () => {
     );
   });
 
-  it.each(['completed', 'stuck', 'blocked', 'halted'] as const)(
+  it.each(['done', 'stuck', 'blocked', 'halted'] as const)(
     'describes a %s comment with its status and URL',
     (status) => {
       const outcome = { kind: 'commented', outcome: status, url: faker.internet.url() } as const;

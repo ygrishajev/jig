@@ -24,7 +24,6 @@ import {
   aDisposition,
   aFeaturePlan,
   aPlannedSlice,
-  aRunState,
   aRunStateIn,
   aSlice,
   designDocs,
@@ -52,7 +51,6 @@ import {
   VERIFICATION_FAILURE_CAP,
 } from '../domain/settings.js';
 import type { Slice } from '../domain/slice.js';
-import { finalStatus } from '../flow/define-flow.js';
 import { runEngine } from '../flow/engine.js';
 import { AgentRunFailed, type ExecResult } from '../ports/agent-session.js';
 import { runFlow } from './run-flow.js';
@@ -86,10 +84,6 @@ describe('runFlow', () => {
       slices.map((slice) => slice.title),
     );
     expect(workspace.merged).toBe(true);
-  });
-
-  it('reads a run in the completed phase as finished as completed', () => {
-    expect(finalStatus(runFlow, aRunState({ phase: 'completed' }))).toBe('completed');
   });
 
   it('finishes from saved state after an interruption with the commits an uninterrupted run makes', async () => {
@@ -380,19 +374,23 @@ describe('runFlow', () => {
   });
 
   describe('finishing', () => {
-    it.each(['auto', 'manual'] as const)(
-      'ends a run that skips the merge as completed and unmerged, with %s merges',
-      async (mergeMode) => {
+    it.each([
+      { merge: false, mergeMode: 'auto' },
+      { merge: true, mergeMode: 'manual' },
+    ] as const)(
+      'finishes a run started with merge $merge under $mergeMode merging as done, its branch unmerged',
+      async ({ merge, mergeMode }) => {
         const { agent, run, phases, workspace } = await setup({ settings: { mergeMode } });
         agent.script('implementer', someWork());
         agent.script('reviewer', approval(), fulfillment());
         agent.script('describer', aDescription());
 
-        const { status } = await run(aRunStateIn('slices', { slices: [aSlice()], merge: false }));
+        const { status } = await run(aRunStateIn('slices', { slices: [aSlice()], merge }));
 
-        expect(status).toBe('completed');
-        expect(phases().slice(-2)).toEqual(['describing', 'completed']);
+        expect(status).toBe('done');
+        expect(phases().slice(-2)).toEqual(['describing', 'done']);
         expect(workspace.merged).toBe(false);
+        expect(workspace.mergeAttempts).toBe(0);
       },
     );
 
@@ -407,39 +405,34 @@ describe('runFlow', () => {
       expect(status).toBe('stuck');
     });
 
-    it('waits for a person to merge when merges are manual, and finishes once they have', async () => {
-      const { agent, run, workspace } = await setup({ settings: { mergeMode: 'manual' } });
-      agent.script('implementer', someWork());
-      agent.script('reviewer', approval(), fulfillment());
-      agent.script('describer', aDescription());
-
-      const waiting = await run(aRunStateIn('slices', { slices: [aSlice()] }));
-      const stillWaiting = await run(waiting.state);
-      workspace.mergeByHand();
-      const merged = await run(stillWaiting.state);
-
-      for (const { status, state } of [waiting, stillWaiting]) {
-        expect({ status, phase: state.phase }).toEqual({
-          status: 'halted',
-          phase: 'awaitingMerge',
-        });
-      }
-      expect(merged.status).toBe('done');
-    });
-
     it('blocks instead of merging when the run branch gained a commit nobody approved', async () => {
       const { agent, run, workspace } = await setup();
       const slice = aSlice();
       agent.script('implementer', someWork());
       agent.script('reviewer', approval(), fulfillment());
       agent.script('describer', aDescription());
-      const halted = await run(aRunStateIn('slices', { slices: [slice], merge: false }));
+      const finished = await run(aRunStateIn('slices', { slices: [slice], merge: false }));
       workspace.commitOnHost();
 
-      const { status } = await run({ ...enterPhase(halted.state, 'merging'), merge: true });
+      const { status } = await run({ ...enterPhase(finished.state, 'merging'), merge: true });
 
       expect(status).toBe('blocked');
       expect(workspace.merged).toBe(false);
+    });
+
+    it('finishes a blocked merge resumed under manual merging as done, without merging', async () => {
+      const { run, phases, workspace } = await setup({ settings: { mergeMode: 'manual' } });
+      const blocked = aRunStateIn('merging', {
+        slices: [aSlice({ status: 'approved' })],
+        merge: true,
+        blockedReason: faker.lorem.sentence(),
+      });
+
+      const { status } = await run(blocked);
+
+      expect(status).toBe('done');
+      expect(phases()).toEqual(['done']);
+      expect(workspace.mergeAttempts).toBe(0);
     });
   });
 
@@ -459,31 +452,32 @@ describe('runFlow', () => {
       expect(state.completionReuseAuthorized).toBeUndefined();
     });
 
-    it('resumes a run waiting for its merge on the same review, running nothing again', async () => {
-      const { agent, run, reusedRunIn } = await setup({
-        settings: { verifyCommand: `npm run ${faker.word.verb()}`, mergeMode: 'manual' },
+    it('merges a blocked merge resumed on the same review, running nothing again', async () => {
+      const { agent, run, reusedRunIn, workspace } = await setup({
+        settings: { verifyCommand: `npm run ${faker.word.verb()}` },
       });
-      const waiting = await reusedRunIn('awaitingMerge');
+      const blocked = await reusedRunIn('merging', { refuseMerge: true });
       const callsBefore = agent.calls.length;
 
-      const { status, state } = await run(waiting);
+      const { status, state } = await run(blocked);
 
-      expect(status).toBe('halted');
+      expect(status).toBe('done');
       expect(state).toMatchObject({
         completionReuseAuthorized: true,
-        prDescription: waiting.prDescription,
+        prDescription: blocked.prDescription,
       });
+      expect(workspace.merged).toBe(true);
       expect(agent.calls).toHaveLength(callsBefore);
       expect(agent.commands).toHaveLength(1);
     });
 
-    it.each(['describing', 'merging', 'awaitingMerge'] as const)(
+    it.each(['describing', 'merging'] as const)(
       'falls back to the final check and a new description when the work changed by %s',
       async (phase) => {
         const { agent, run, reusedRunIn, sandboxPath, phases } = await setup({
-          settings: { verifyCommand: `npm run ${faker.word.verb()}`, mergeMode: 'manual' },
+          settings: { verifyCommand: `npm run ${faker.word.verb()}` },
         });
-        const saved = await reusedRunIn(phase);
+        const saved = await reusedRunIn(phase, { refuseMerge: true });
         await writeFile(path.join(sandboxPath, faker.string.uuid()), faker.lorem.sentence());
         agent.script('reviewer', fulfillment());
         agent.script('describer', aDescription());
@@ -491,7 +485,7 @@ describe('runFlow', () => {
 
         const { status, state } = await run(saved);
 
-        expect(status).toBe('halted');
+        expect(status).toBe('done');
         expect(phases().slice(phasesBefore)).toContain('finalCheck');
         expect(state.completionReuse).toEqual(saved.completionReuse);
         expect(state.completionReuseAuthorized).toBeUndefined();
@@ -500,15 +494,19 @@ describe('runFlow', () => {
       },
     );
 
-    it('counts an already merged run as done even when its sources have changed', async () => {
+    it('counts an already merged run as done even when its sources and merge settings changed', async () => {
       const { agent, run, reusedRunIn, workspace } = await setup({
-        settings: { verifyCommand: `npm run ${faker.word.verb()}`, mergeMode: 'manual' },
+        settings: { verifyCommand: `npm run ${faker.word.verb()}` },
       });
-      const waiting = await reusedRunIn('awaitingMerge');
+      const blocked = await reusedRunIn('merging', { refuseMerge: true });
       workspace.mergeByHand();
       const callsBefore = agent.calls.length;
 
-      const { status } = await run({ ...waiting, request: faker.lorem.paragraph() });
+      const { status } = await run({
+        ...blocked,
+        merge: false,
+        request: faker.lorem.paragraph(),
+      });
 
       expect(status).toBe('done');
       expect(agent.calls).toHaveLength(callsBefore);
@@ -541,7 +539,8 @@ describe('runFlow', () => {
     const phases = () => events.ofType('phaseChanged').map(({ to }) => to);
     const callsOf = (role: AgentRole) => agent.calls.filter((call) => call.role === role);
     const savedRun = async () => store.saved.at(-1) ?? panic('The run was never saved');
-    const reusedRunIn = async (phase: RunPhase) => {
+    const reusedRunIn = async (phase: RunPhase, { refuseMerge = false } = {}) => {
+      if (refuseMerge) workspace.refuseNextMerge();
       agent.script('implementer', someWork());
       agent.script('reviewer', approval());
       agent.script('describer', aDescription());

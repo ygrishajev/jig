@@ -55,10 +55,14 @@ or pipe the same request again with that id.
 Ids may contain lowercase letters, digits, and hyphens.
 Use the same `--config` and `--preset` when resuming.
 
-`--no-merge` plans, implements, reviews and describes the run, then stops without
-merging. The run ends `completed` and its branch `jig/run/<id>` is left for you to
-review and merge. The choice is saved with the run, so a resumed run keeps it and the
-flag is ignored on resume. `mergeMode` does not apply to these runs.
+A run that finishes its work ends `done`. Under the default `mergeMode: "manual"`, jig
+describes the run and leaves its branch `jig/run/<id>` for you to review and merge; there
+is nothing to resume. Under `mergeMode: "auto"`, jig merges the branch before the run
+ends `done`.
+
+`--no-merge` matters only under `mergeMode: "auto"`: the run finishes `done` without
+merging and leaves its branch for you. The choice is saved with the run, so a resumed
+run keeps it and the flag is ignored on resume.
 
 Only one process can run a given id at a time. With `designGate: "checkpoint"`, read
 the design and plan when the run pauses, then resume with `jig run --id <id>`.
@@ -69,22 +73,26 @@ the design and plan when the run pauses, then resume with `jig run --id <id>`.
 [`.jig/<id>/state/result.json`](operations.md#ci-outcome-handling) to distinguish them.
 Command errors, such as invalid configuration, exit nonzero.
 
-| Status      | Meaning                                                          | Next action                                                                          |
-| ----------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `done`      | The run branch is merged.                                        | Inspect the result. Resuming returns the saved result.                               |
-| `completed` | The run finished without merging (`--no-merge`).                 | Review and merge `jig/run/<id>` yourself. Resuming returns the saved result.         |
-| `halted`    | Paused at the checkpoint or waiting for a merge.                 | Read the docs or merge the branch, then resume.                                      |
-| `blocked`   | A step could not continue, including unresolved design findings. | Inspect the reason and fix its cause before resuming.                                |
-| `stuck`     | A slice hit a cap or the final check still failed after repair.  | Finish by hand on `jig/run/<id>`, or start a new run. Resuming does no further work. |
+| Status    | Meaning                                                                              | Next action                                                                          |
+| --------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `done`    | The run finished its work, merged under automatic merging or left on `jig/run/<id>`. | Review and merge an unmerged branch yourself. Resuming returns the saved result.     |
+| `halted`  | Paused at the design checkpoint.                                                     | Read the design and plan, then resume.                                               |
+| `blocked` | A step could not continue, including unresolved design findings.                     | Inspect the reason and fix its cause before resuming.                                |
+| `stuck`   | A slice hit a cap or the final check still failed after repair.                      | Finish by hand on `jig/run/<id>`, or start a new run. Resuming does no further work. |
 
-`halted` covers both the checkpoint pause and the manual-merge wait; the phase in
-`result.json` and `jig status` (`paused` or `awaitingMerge`) tells them apart.
+jig refuses a run saved in an `awaitingMerge` or `completed` phase as not valid and
+does not resume it. Finish such a run by hand on `jig/run/<id>`, or start a new run.
 
 A design blocked after re-review has spent its automatic revision allowance. Resuming
 alone does not grant another revision; use its findings to clarify a new request.
-A resumed run detects plain, squash, and rebase merges, including merges on the base
-branch's remote before you pull them locally. Automatic merging requires a clean
-operator working tree; resolve conflicts or unrelated local changes before resuming.
+
+Git is the record of whether a run merged: jig keeps no merge history. Before merging,
+it checks whether the run branch is already in the base branch, by a plain, squash, or
+rebase merge, including one on the base branch's remote that you have not pulled, and
+then finishes `done` without merging again. Automatic merging requires a clean operator
+working tree; resolve conflicts or unrelated local changes before resuming a blocked
+merge. A blocked merge resumed under `mergeMode: "manual"` finishes `done` without
+merging.
 
 ## Implement a GitHub issue
 
@@ -101,11 +109,11 @@ The first invocation uses the issue title and body as the request. Rerun the sam
 to resume that request and reuse its open pull request. See [resuming issue runs](operations.md#github-issue-implementation)
 for repository requirements after an interruption.
 
-- A completed run with changes opens a ready PR. Review and merge it on GitHub. The PR body is
+- A finished (`done`) run with changes opens a ready PR. Review and merge it on GitHub. The PR body is
   the run's [pull request description](operations.md#pull-request-description).
 - A stuck run with commits opens a draft PR with a conversation comment containing the
   findings, including any outstanding verification failure.
-- A completed run without changes, a stuck run without commits, or a halted or blocked run
+- A finished run without changes, a stuck run without commits, or a halted or blocked run
   posts its outcome on the issue.
 - Changes under `.github/workflows/` prevent publication of the run branch. The issue
   comment lists the affected paths.
