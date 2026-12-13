@@ -162,21 +162,30 @@ describe('SessionUsageAccountant', () => {
   it('keeps what a call accepted before a truncated completion, marked incomplete, and leaves the resume unknown', async () => {
     const threadId = faker.string.uuid();
     const hundred = { input: 100, cachedInput: 0, output: 0 };
+    const recovered = aTotal();
     const { invoke } = setup();
 
     const first = await invoke({
-      lines: [thread(threadId), completion(hundred), completion(aTotal()).slice(0, -3)],
+      lines: [
+        thread(threadId),
+        completion(hundred),
+        completion(aTotal()).slice(0, -3),
+        completion({ input: 140, cachedInput: 0, output: 0 }),
+        completion({ input: 160, cachedInput: 0, output: 0 }),
+      ],
     });
     const resumed = await invoke({
       continues: true,
       lines: [thread(threadId), completion({ input: 180, cachedInput: 0, output: 0 })],
     });
+    const fresh = await invoke({ lines: [thread(faker.string.uuid()), completion(recovered)] });
 
     expect(first).toStrictEqual({
       reported: [{ tokens: { input: 100, cacheRead: 0, output: 0 } }],
       incomplete: true,
     });
     expect(resumed).toStrictEqual({ reported: [], incomplete: false });
+    expect(fresh).toStrictEqual({ reported: [increase(ZERO, recovered)], incomplete: false });
   });
 
   it('accepts nothing after a line that is not JSON, even valid totals later in the call', async () => {
