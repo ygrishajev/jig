@@ -388,7 +388,7 @@ describe('runEngine', () => {
 
     expect(status).toBe('blocked');
     expect(state).toMatchObject({ phase: 'context', blockedReason: reason });
-    expect((await store.load(state.runId)).unwrap()).toMatchObject({ blockedReason: reason });
+    expect(store.saved).toEqual([state]);
   });
 
   it('clears the blocked reason when a blocked run is resumed', async () => {
@@ -493,19 +493,24 @@ describe('runEngine', () => {
     expectTypeOf<EngineFailure>().toEqualTypeOf<LocalStateUnwritable | RunStoreFailure>();
   });
 
-  it('ends the invocation when the run cannot be saved', async () => {
+  it('ends the invocation when the run cannot be saved, failing where it was last saved', async () => {
     const failure = new RunStateConflict({ message: faker.lorem.sentence() });
+    const save = vi.fn<RunStore['save']>(async () => Result.err(failure));
     const { run, events } = setup({
-      store: mock<RunStore>({ save: async () => Result.err(failure) }),
+      store: mock<RunStore>({ save }),
       flow: linearFlow({
         context: async () => Result.ok({ type: 'contextBuilt', context: aContext() }),
       }),
     });
+    const initial = aDescribedRun({ phase: 'context' });
 
-    const result = await run(aDescribedRun({ phase: 'context' }));
+    const result = await run(initial);
 
     expect(result.isErr() && result.error).toBe(failure);
-    expect(events.ofType('runFailed')).toMatchObject([{ reason: failure.message }]);
+    expect(save).toHaveBeenCalledOnce();
+    expect(events.ofType('runFailed')).toEqual([
+      { type: 'runFailed', runId: initial.runId, phase: 'context', reason: failure.message },
+    ]);
     expect(events.ofType('runBlocked')).toEqual([]);
   });
 
