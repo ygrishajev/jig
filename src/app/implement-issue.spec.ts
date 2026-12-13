@@ -11,6 +11,7 @@ import {
   aSaveStamping,
   aSlice,
   presetName,
+  runId,
   runSettings,
 } from '../../tests/support/builders.js';
 import { anIssue, FakeGithub } from '../../tests/support/fake-github.js';
@@ -30,11 +31,12 @@ import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pendi
 import {
   claimPublication,
   commentMarker,
+  emptyOrchestration,
   type Orchestration,
   withComment,
   withPullRequest,
 } from '../domain/orchestration.js';
-import { runIdFor } from '../domain/run-id.js';
+import type { RunId } from '../domain/run-id.js';
 import { runBranchFor } from '../domain/run-state.js';
 import type { RunSettings } from '../domain/settings.js';
 import {
@@ -56,14 +58,14 @@ import type { Workspace } from '../ports/workspace.js';
 import {
   implementGithubIssue,
   type IssueCapabilities,
+  type IssueInput,
   type PresetPick,
   type RunLog,
-  type RunPreparation,
   type RunSandbox,
   type RuntimeRequest,
 } from './api.js';
-import { BaseBranchMismatch } from './errors.js';
-import { requestText } from './request-snapshot.js';
+import { BaseBranchMismatch, RunRequestInvalid } from './errors.js';
+import { requestText } from './issue-request.js';
 
 describe('implementGithubIssue', () => {
   it('refuses a missing token before asking for the origin or building the run', async () => {
@@ -184,7 +186,7 @@ describe('implementGithubIssue', () => {
     ]);
   });
 
-  it('reports request acceptance and the run outcome', async () => {
+  it('reports the run it selected before the run, and the run outcome', async () => {
     const { implement, issue, id, loggedEvents } = setup();
 
     unwrap(await implement());
@@ -192,7 +194,7 @@ describe('implementGithubIssue', () => {
     expect(loggedEvents()).toEqual([
       expect.objectContaining({ event: 'githubIssuePreparationStarted' }),
       expect.objectContaining({ event: 'githubIssueRequestStarted', issueNumber: issue.number }),
-      expect.objectContaining({ event: 'githubIssueRequestAccepted', runId: id }),
+      expect.objectContaining({ event: 'githubIssueRunSelected', runId: id }),
       expect.objectContaining({
         event: 'githubIssueRunFinished',
         runId: id,
@@ -201,8 +203,8 @@ describe('implementGithubIssue', () => {
     ]);
   });
 
-  it('refuses another base branch before accepting a request', async () => {
-    const { implement, runBranches, receipts } = setup();
+  it('refuses another base branch before starting a run', async () => {
+    const { implement, runBranches, receipts, store } = setup({ run: null });
     runBranches.branch = faker.string.alpha(10);
 
     const result = await implement();
@@ -210,22 +212,24 @@ describe('implementGithubIssue', () => {
     if (!result.isErr()) panic('The issue was implemented off the default branch');
     expect(result.error).toBeInstanceOf(BaseBranchMismatch);
     expect(result.error.message).toContain(runBranches.branch);
-    expect(receipts.state.requests).toEqual({});
+    expect(store.saved).toEqual([]);
+    expect(receipts.state).toEqual(emptyOrchestration());
   });
 
-  it('returns an issue lookup failure without accepting a request', async () => {
-    const { implement, github, receipts } = setup();
+  it('returns an issue lookup failure without starting a run', async () => {
+    const { implement, github, receipts, store } = setup({ run: null });
     const failure = new GithubNotFound({ message: faker.lorem.sentence() });
     github.failOnce('getIssue', failure);
 
     const result = await implement();
 
     expect(result.isErr() && result.error).toBe(failure);
-    expect(receipts.state.requests).toEqual({});
+    expect(store.saved).toEqual([]);
+    expect(receipts.state).toEqual(emptyOrchestration());
     expect(github.prsOpened).toBe(0);
   });
 
-  it('starts the accepted issue as a run that merges nothing and defers its code, saved on the remote', async () => {
+  it('starts the named run from the issue as a run that merges nothing and defers its code, saved on the remote', async () => {
     const { implement, issue, id, store, storesNamed } = setup({ run: null });
 
     await implement();
@@ -239,16 +243,45 @@ describe('implementGithubIssue', () => {
     expect(storesNamed()).toContain('git-remote');
   });
 
-  it('reuses its accepted snapshot after the issue changes', async () => {
-    const { implement, github, issue, receipts, key } = setup();
-    unwrap(await implement());
-    const accepted = receipts.state.requests[key];
-    github.issues.set(issue.number, anIssue({ number: issue.number }));
+  it('starts a fresh run of the issue as it reads now on each invocation without an id', async () => {
+    const { implement, github, issue, id, store, receipts, loggedEvents } = setup();
+    const edited = anIssue({ number: issue.number });
 
-    unwrap(await implement());
+    unwrap(await implement({ runId: undefined }));
+    github.issues.set(issue.number, edited);
+    unwrap(await implement({ runId: undefined }));
 
-    expect(receipts.state.requests[key]).toEqual(accepted);
-    expect(github.prsOpened).toBe(1);
+    const started = new Map(store.saved.map((state) => [state.runId, state.request]));
+    started.delete(id);
+    const fresh = [...started.keys()];
+    expect([...started.values()]).toEqual([requestText(issue), requestText(edited)]);
+    expect(loggedEvents()).toEqual(
+      expect.arrayContaining(
+        fresh.map((runId) => expect.objectContaining({ event: 'githubIssueRunSelected', runId })),
+      ),
+    );
+    expect(github.comments.map(({ body }) => body)).toEqual(
+      fresh.map((runId) => expect.stringContaining(runId)),
+    );
+    expect(receipts.state.owners).toEqual({});
+  });
+
+  it.each([
+    ['its issue was edited since', ({ issue }: Context) => anIssue({ number: issue.number })],
+    ['it was started from another issue', () => anIssue()],
+  ])('refuses a named run when %s without publishing anything', async (_, nowReading) => {
+    const context = setup();
+    const { implement, github, receipts, runBranches } = context;
+    const issue = nowReading(context);
+    github.issues.set(issue.number, issue);
+
+    const result = await implement({ issueNumber: issue.number });
+
+    expect(result.isErr() && result.error).toBeInstanceOf(RunRequestInvalid);
+    expect(receipts.state).toEqual(emptyOrchestration());
+    expect(runBranches.inspected).toEqual([]);
+    expect(runBranches.published.size).toBe(0);
+    expect(github.prsOpened).toBe(0);
     expect(github.commentsMade).toBe(0);
   });
 
@@ -267,7 +300,7 @@ describe('implementGithubIssue', () => {
 
   describe('a finished run', () => {
     it('is published as one ready PR, reused on a rerun', async () => {
-      const { implement, github, id, issue, key, receipts, runBranches, revision } = setup();
+      const { implement, github, id, issue, receipts, runBranches, revision } = setup();
 
       const outcome = unwrap(await implement());
 
@@ -276,7 +309,7 @@ describe('implementGithubIssue', () => {
       expect(pr).toMatchObject({ draft: false, base: github.defaultBranch, title: issue.title });
       expect(pr?.body).toContain(`Closes #${issue.number}`);
       expect(runBranches.published.get(id)).toBe(revision);
-      expect(receipts.state.receipts[key]).toEqual({ number: pr?.number, url: pr?.url });
+      expect(receipts.state.receipts[id]).toEqual({ number: pr?.number, url: pr?.url });
       expect(unwrap(await implement())).toEqual({ ...outcome, reused: true });
       expect(github.prsOpened).toBe(1);
       expect(github.commentsMade).toBe(0);
@@ -319,22 +352,22 @@ describe('implementGithubIssue', () => {
     });
 
     it('recovers a PR opened before its receipt was saved', async () => {
-      const { implement, github, id, receipts, key } = setup();
+      const { implement, github, id, receipts } = setup();
       const pr = anOpenPullRequest(runBranchFor(id));
       github.pullRequests.set(pr.head, pr);
 
       const outcome = unwrap(await implement());
 
       expect(outcome).toEqual({ kind: 'pullRequest', url: pr.url, reused: true });
-      expect(receipts.state.receipts[key]).toEqual(expect.objectContaining({ url: pr.url }));
+      expect(receipts.state.receipts[id]).toEqual(expect.objectContaining({ url: pr.url }));
       expect(github.prsOpened).toBe(0);
       expect(github.commentsMade).toBe(0);
     });
 
     it('reuses a PR whose receipt failed to save instead of opening another', async () => {
-      const { implement, github, id, receipts, key } = setup();
+      const { implement, github, id, receipts } = setup();
       const failure = new RemoteUnavailable({ message: faker.lorem.sentence() });
-      receipts.failOnceSaving(({ receipts }) => key in receipts, failure);
+      receipts.failOnceSaving(({ receipts }) => id in receipts, failure);
 
       const first = await implement();
 
@@ -347,7 +380,7 @@ describe('implementGithubIssue', () => {
         reused: true,
       });
       expect(github.prsOpened).toBe(1);
-      expect(receipts.state.receipts[key]).toMatchObject({ url: pr?.url });
+      expect(receipts.state.receipts[id]).toMatchObject({ url: pr?.url });
     });
 
     it('is commented on exactly once when it changes nothing', async () => {
@@ -400,7 +433,7 @@ describe('implementGithubIssue', () => {
     });
 
     it('that changes a workflow is refused once, with nothing published', async () => {
-      const { implement, github, id, key, receipts, runBranches, revision, workflow } = setup({
+      const { implement, github, id, receipts, runBranches, revision, workflow } = setup({
         refused: true,
       });
 
@@ -409,7 +442,7 @@ describe('implementGithubIssue', () => {
       expect(outcome).toEqual({ kind: 'refused', paths: [workflow], url: github.comments[0].url });
       expect(github.comments[0].body).toContain(workflow);
       expect(receipts.state.refusals).toEqual({
-        [`${key}@${revision}`]: { runId: id, revision, paths: [workflow] },
+        [`${id}@${revision}`]: { runId: id, revision, paths: [workflow] },
       });
       expect(unwrap(await implement())).toEqual(outcome);
       expect(unwrap(await implement())).toEqual(outcome);
@@ -523,7 +556,7 @@ describe('implementGithubIssue', () => {
     });
 
     it('is refused instead of commented on when it blocked on work that changes a workflow', async () => {
-      const { implement, github, id, key, receipts, revision, workflow } = setup({
+      const { implement, github, id, receipts, revision, workflow } = setup({
         run: unfinished('blocked'),
         refused: true,
       });
@@ -532,7 +565,7 @@ describe('implementGithubIssue', () => {
 
       expect(outcome).toEqual({ kind: 'refused', paths: [workflow], url: github.comments[0].url });
       expect(receipts.state.refusals).toEqual({
-        [`${key}@${revision}`]: { runId: id, revision, paths: [workflow] },
+        [`${id}@${revision}`]: { runId: id, revision, paths: [workflow] },
       });
       expect(github.commentsMade).toBe(1);
     });
@@ -595,11 +628,11 @@ describe('implementGithubIssue', () => {
     });
 
     it('gets its findings comment on a rerun after the draft opened but its comment failed', async () => {
-      const { implement, github, receipts, key } = setup({ run: stuckWithWork() });
+      const { implement, github, receipts, id } = setup({ run: stuckWithWork() });
       github.failOnce('commentOnIssue', aRefusal());
 
       expect((await implement()).isErr()).toBe(true);
-      const { url } = receipts.state.receipts[key];
+      const { url } = receipts.state.receipts[id];
       expect(receipts.state.findingsComments).toEqual({});
 
       expect(unwrap(await implement())).toEqual({
@@ -649,11 +682,11 @@ describe('implementGithubIssue', () => {
     );
 
     it('gets the findings missing from a draft recorded before findings existed, past a status comment for the same revision', async () => {
-      const { implement, github, id, receipts, key, revision } = setup({ run: stuckWithWork() });
+      const { implement, github, id, receipts, revision } = setup({ run: stuckWithWork() });
       const legacy = { ...anOpenPullRequest(runBranchFor(id)), draft: true };
       github.pullRequests.set(legacy.head, legacy);
       receipts.state = withComment(
-        withPullRequest(receipts.state, key, legacy),
+        withPullRequest(receipts.state, id, legacy),
         { runId: id, outcome: 'stuck', revision },
         faker.internet.url(),
       );
@@ -716,9 +749,9 @@ describe('implementGithubIssue', () => {
 
   describe('publication ownership', () => {
     it('publishes nothing while another job owns the publication', async () => {
-      const { implement, github, receipts, runBranches, key } = setup();
+      const { implement, github, receipts, runBranches, id } = setup();
       const owner = { token: faker.string.uuid(), expiresAt: Date.now() + 60_000 };
-      receipts.state = claimPublication(receipts.state, key, owner, Date.now());
+      receipts.state = claimPublication(receipts.state, id, owner, Date.now());
 
       const result = await implement();
 
@@ -726,7 +759,36 @@ describe('implementGithubIssue', () => {
       expect(runBranches.published.size).toBe(0);
       expect(github.prsOpened).toBe(0);
       expect(github.commentsMade).toBe(0);
-      expect(receipts.state.owners[key]).toEqual(owner);
+      expect(receipts.state.owners[id]).toEqual(owner);
+    });
+
+    it('publishes another run of the same issue as its own PR while one run is held', async () => {
+      const { implement, github, receipts, id, saveRun } = setup();
+      const other = runId();
+      saveRun(other, {});
+      const held = unwrap(await receipts.anotherJob().claim(id));
+      if (!held) panic('Another job could not take the free lease');
+
+      const blocked = await implement();
+      const published = unwrap(await implement({ runId: other }));
+      unwrap(await receipts.anotherJob().release(held));
+      const released = unwrap(await implement());
+
+      expect(blocked.isErr() && blocked.error).toBeInstanceOf(PublicationInProgress);
+      expect(published).toEqual({
+        kind: 'pullRequest',
+        url: github.pullRequests.get(runBranchFor(other))?.url,
+        reused: false,
+      });
+      expect(released).toEqual({
+        kind: 'pullRequest',
+        url: github.pullRequests.get(runBranchFor(id))?.url,
+        reused: false,
+      });
+      expect(released.url).not.toBe(published.url);
+      expect(Object.keys(receipts.state.receipts).sort()).toEqual([id, other].sort());
+      expect(receipts.state.owners).toEqual({});
+      expect(github.prsOpened).toBe(2);
     });
 
     it.each([
@@ -782,33 +844,37 @@ describe('implementGithubIssue', () => {
     const issue = anIssue();
     github.issues.set(issue.number, issue);
     const repositoryName = `${faker.string.alpha(10)}/${faker.string.alpha(10)}`;
-    const key = `${repositoryName}#${issue.number}`;
-    const id = runIdFor({ name: issue.title, key });
+    const id = runId();
     const revision = faker.git.commitSha();
     const workflow = `.github/workflows/${faker.string.alpha(8)}.yml`;
     const feedback = faker.lorem.sentence();
     const store = new InMemoryRunStore();
     const runBranches = new FakeRunBranches();
     if (refused) runBranches.refusedPaths = [workflow];
-    if (run) {
+    const saveRun = (
+      savedId: RunId,
+      savedRun: NonNullable<Parameters<typeof aRunState>[0]>,
+      codeRevision = faker.git.commitSha(),
+    ) => {
       const saved = aRunState({
-        runId: id,
+        runId: savedId,
         phase: 'done',
         merge: false,
         codePublication: 'deferred',
         request: requestText(issue),
         startingCommit: faker.git.commitSha(),
-        codeRevision: revision,
-        ...run,
-        slices: (run.slices ?? []).map((slice) =>
+        codeRevision,
+        ...savedRun,
+        slices: (savedRun.slices ?? []).map((slice) =>
           slice.status === 'stuck'
             ? { ...slice, rejectedReview: aRejectedReview({ feedback }) }
             : slice,
         ),
       });
       store.saved.push(saved);
-      if (saved.codeRevision) runBranches.heads.set(id, saved.codeRevision);
-    }
+      if (saved.codeRevision) runBranches.heads.set(savedId, saved.codeRevision);
+    };
+    if (run) saveRun(id, run, revision);
     const receipts = new InMemoryPublicationReceipts();
     const log = mock<RunLog>();
     const agentFailure = Result.err(new AgentRunFailed({ message: faker.lorem.sentence() }));
@@ -900,7 +966,6 @@ describe('implementGithubIssue', () => {
       openRuntime,
       configSourceFor,
       issue,
-      key,
       id,
       revision,
       workflow,
@@ -908,13 +973,17 @@ describe('implementGithubIssue', () => {
       store,
       receipts,
       runBranches,
+      saveRun,
       storesNamed: () => storesNamed,
       disposed: () => disposed,
       loggedEvents: () => log.info.mock.calls.map(([details]) => details),
-      implement: (preparation: Omit<RunPreparation, 'logFormat'> = {}) =>
+      implement: (
+        input: Omit<IssueInput, 'logFormat' | 'issueNumber'> & { issueNumber?: number } = {},
+      ) =>
         implementGithubIssue(capabilities, {
-          ...preparation,
+          runId: id,
           issueNumber: issue.number,
+          ...input,
           logFormat: 'json',
         }),
     };

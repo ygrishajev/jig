@@ -4,7 +4,7 @@ import { Command } from 'commander';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { presetName } from '../../../tests/support/builders.js';
+import { presetName, runId } from '../../../tests/support/builders.js';
 import type { JigOperations } from '../../app/api.js';
 import { GithubRefused } from '../../ports/github.js';
 import type { FailureOutput } from '../with-error-handling.js';
@@ -88,17 +88,30 @@ describe('github implement command', () => {
     expect(output.setExitCode).not.toHaveBeenCalled();
   });
 
-  it.each(['0', '-1', 'text', '1.5'])(
-    'refuses invalid issue %s without asking to implement it',
-    async (issue) => {
-      const { run, implementIssue, output } = setup();
+  it('asks for the run named by --id, and for no run without it', async () => {
+    const { run, implementIssue } = setup();
+    const id = runId();
 
-      await run(['--issue', issue]);
+    await run(['--issue', '1', '--id', id]);
+    await run(['--issue', '1']);
 
-      expect(implementIssue).not.toHaveBeenCalled();
-      expect(output.setExitCode).toHaveBeenCalledWith(1);
-    },
-  );
+    expect(implementIssue.mock.calls.map(([input]) => input.runId)).toEqual([id, undefined]);
+  });
+
+  it.each([
+    ['issue', ['--issue', '0']],
+    ['issue', ['--issue', '-1']],
+    ['issue', ['--issue', 'text']],
+    ['issue', ['--issue', '1.5']],
+    ['run id', ['--issue', '1', '--id', 'Not_An-Id']],
+  ])('refuses an invalid %s %j without asking to implement it', async (_, args) => {
+    const { run, implementIssue, output } = setup();
+
+    await run(args);
+
+    expect(implementIssue).not.toHaveBeenCalled();
+    expect(output.setExitCode).toHaveBeenCalledWith(1);
+  });
 
   it("prints the operation's failure and exits with 1", async () => {
     const failure = new GithubRefused({ message: faker.lorem.sentence() });

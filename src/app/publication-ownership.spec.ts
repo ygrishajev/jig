@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import { runId } from '../../tests/support/builders.js';
 import { InMemoryPublicationReceipts } from '../../tests/support/fake-publication.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { claimPublication, OWNERSHIP_LEASE_MS } from '../domain/orchestration.js';
@@ -13,20 +14,20 @@ import { withPublicationOwnership } from './publication-ownership.js';
 
 describe('withPublicationOwnership', () => {
   it('refuses a second owner while the first publishes, and releases however the work ends', async () => {
-    const { store, anotherJob, key, logger } = setup();
+    const { store, anotherJob, id, logger } = setup();
     const other = anotherJob();
     const value = faker.lorem.word();
     const failure = aWorkFailure();
 
-    const outer = await withPublicationOwnership(store, key, logger, async () => {
-      const inner = await withPublicationOwnership(other, key, logger, async () => Result.ok());
+    const outer = await withPublicationOwnership(store, id, logger, async () => {
+      const inner = await withPublicationOwnership(other, id, logger, async () => Result.ok());
       expect(inner.isErr() && inner.error._tag).toBe('PublicationInProgress');
       return Result.ok(value);
     });
-    const failed = await withPublicationOwnership(other, key, logger, async () =>
+    const failed = await withPublicationOwnership(other, id, logger, async () =>
       Result.err(failure),
     );
-    const after = await withPublicationOwnership(store, key, logger, async () => Result.ok(value));
+    const after = await withPublicationOwnership(store, id, logger, async () => Result.ok(value));
 
     expect(unwrap(outer)).toBe(value);
     expect(failed.isErr() && failed.error).toBe(failure);
@@ -35,21 +36,21 @@ describe('withPublicationOwnership', () => {
   });
 
   it('takes over a lease a crashed owner left once it expires', async () => {
-    const { store, anotherJob, key, logger } = setup();
+    const { store, anotherJob, id, logger } = setup();
     const now = faker.number.int({ min: 1, max: 1_000_000 });
     const crashed = { token: faker.string.uuid(), expiresAt: now + 1 };
-    unwrap(await store.update((state) => claimPublication(state, key, crashed, now)));
+    unwrap(await store.update((state) => claimPublication(state, id, crashed, now)));
     const value = faker.lorem.word();
 
     const early = await withPublicationOwnership(
       anotherJob(() => now),
-      key,
+      id,
       logger,
       () => Promise.resolve(Result.ok(value)),
     );
     const late = await withPublicationOwnership(
       anotherJob(() => crashed.expiresAt),
-      key,
+      id,
       logger,
       () => Promise.resolve(Result.ok(value)),
     );
@@ -59,15 +60,15 @@ describe('withPublicationOwnership', () => {
   });
 
   it('stops a publisher whose lease another job took over before its next effect', async () => {
-    const { anotherJob, key, logger } = setup();
+    const { anotherJob, id, logger } = setup();
     const clock = { now: faker.number.int({ min: 1, max: 1_000_000 }) };
     const slow = anotherJob(() => clock.now);
     const other = anotherJob(() => clock.now);
     const effects: string[] = [];
 
-    const stopped = await withPublicationOwnership(slow, key, logger, async (whileOwned) => {
+    const stopped = await withPublicationOwnership(slow, id, logger, async (whileOwned) => {
       clock.now += OWNERSHIP_LEASE_MS;
-      const takeover = await withPublicationOwnership(other, key, logger, (otherOwned) =>
+      const takeover = await withPublicationOwnership(other, id, logger, (otherOwned) =>
         otherOwned(async () => Result.ok(effects.push('other'))),
       );
       unwrap(takeover);
@@ -79,17 +80,17 @@ describe('withPublicationOwnership', () => {
   });
 
   it('keeps a renewed lease past its first expiry, so no other job can take over', async () => {
-    const { anotherJob, key, logger } = setup();
+    const { anotherJob, id, logger } = setup();
     const clock = { now: faker.number.int({ min: 1, max: 1_000_000 }) };
     const slow = anotherJob(() => clock.now);
     const other = anotherJob(() => clock.now);
     const value = faker.lorem.word();
 
-    const finished = await withPublicationOwnership(slow, key, logger, async (whileOwned) => {
+    const finished = await withPublicationOwnership(slow, id, logger, async (whileOwned) => {
       clock.now += OWNERSHIP_LEASE_MS - 1;
       unwrap(await whileOwned(async () => Result.ok()));
       clock.now += OWNERSHIP_LEASE_MS - 1;
-      const refused = await withPublicationOwnership(other, key, logger, async () => Result.ok());
+      const refused = await withPublicationOwnership(other, id, logger, async () => Result.ok());
       expect(refused.isErr() && refused.error._tag).toBe('PublicationInProgress');
       return whileOwned(async () => Result.ok(value));
     });
@@ -98,11 +99,11 @@ describe('withPublicationOwnership', () => {
   });
 
   it('returns a lease it could not claim without publishing', async () => {
-    const { store, key, logger, corruptReceipts } = setup();
+    const { store, id, logger, corruptReceipts } = setup();
     corruptReceipts();
     const effects: string[] = [];
 
-    const result = await withPublicationOwnership(store, key, logger, async () =>
+    const result = await withPublicationOwnership(store, id, logger, async () =>
       Result.ok(effects.push('published')),
     );
 
@@ -111,10 +112,10 @@ describe('withPublicationOwnership', () => {
   });
 
   it('returns a lease it could not renew without taking the next effect', async () => {
-    const { store, key, logger, corruptReceipts } = setup();
+    const { store, id, logger, corruptReceipts } = setup();
     const effects: string[] = [];
 
-    const result = await withPublicationOwnership(store, key, logger, (whileOwned) => {
+    const result = await withPublicationOwnership(store, id, logger, (whileOwned) => {
       corruptReceipts();
       return whileOwned(async () => Result.ok(effects.push('published')));
     });
@@ -124,9 +125,9 @@ describe('withPublicationOwnership', () => {
   });
 
   it('returns the failed release when the work succeeded', async () => {
-    const { store, key, logger, corruptReceipts } = setup();
+    const { store, id, logger, corruptReceipts } = setup();
 
-    const result = await withPublicationOwnership(store, key, logger, async () => {
+    const result = await withPublicationOwnership(store, id, logger, async () => {
       corruptReceipts();
       return Result.ok(faker.lorem.word());
     });
@@ -136,10 +137,10 @@ describe('withPublicationOwnership', () => {
   });
 
   it('keeps the work failure and logs the failed release that followed it', async () => {
-    const { store, key, logger, corruptReceipts } = setup();
+    const { store, id, logger, corruptReceipts } = setup();
     const failure = aWorkFailure();
 
-    const result = await withPublicationOwnership(store, key, logger, async () => {
+    const result = await withPublicationOwnership(store, id, logger, async () => {
       corruptReceipts();
       return Result.err(failure);
     });
@@ -151,17 +152,17 @@ describe('withPublicationOwnership', () => {
   });
 
   it('releases ownership when the publisher panics and rethrows the panic', async () => {
-    const { store, anotherJob, key, logger } = setup();
+    const { store, anotherJob, id, logger } = setup();
     const message = faker.lorem.sentence();
     const value = faker.lorem.word();
 
-    const failed = withPublicationOwnership(store, key, logger, async () => panic(message));
+    const failed = withPublicationOwnership(store, id, logger, async () => panic(message));
 
     await expect(failed).rejects.toThrow(Panic);
     await expect(failed).rejects.toThrow(message);
     expect(
       unwrap(
-        await withPublicationOwnership(anotherJob(), key, logger, async () => Result.ok(value)),
+        await withPublicationOwnership(anotherJob(), id, logger, async () => Result.ok(value)),
       ),
     ).toBe(value);
   });
@@ -176,7 +177,7 @@ describe('withPublicationOwnership', () => {
           () => true,
           new OrchestrationStateInvalid({ message: faker.lorem.sentence() }),
         ),
-      key: faker.string.uuid(),
+      id: runId(),
       logger: mock<Logger>(),
     };
   }

@@ -77,26 +77,26 @@ export class InMemoryPublicationReceipts implements ReceiptStore, PublicationOwn
     return Result.ok(next);
   }
 
-  async claim(key: string) {
+  async claim(runId: RunId) {
     const token = faker.string.uuid();
     const now = this.now();
     const claimed = await this.update((state) =>
-      claimPublication(state, key, publicationLease(token, now), now),
+      claimPublication(state, runId, publicationLease(token, now), now),
     );
     return claimed.map((state) =>
-      ownsPublication(state, key, token) ? { key, token } : undefined,
+      ownsPublication(state, runId, token) ? { runId, token } : undefined,
     );
   }
 
-  async renew({ key, token }: HeldPublication) {
+  async renew({ runId, token }: HeldPublication) {
     const renewed = await this.update((state) =>
-      renewPublication(state, key, publicationLease(token, this.now())),
+      renewPublication(state, runId, publicationLease(token, this.now())),
     );
-    return renewed.map((state) => ownsPublication(state, key, token));
+    return renewed.map((state) => ownsPublication(state, runId, token));
   }
 
-  async release({ key, token }: HeldPublication) {
-    const released = await this.update((state) => releasePublication(state, key, token));
+  async release({ runId, token }: HeldPublication) {
+    const released = await this.update((state) => releasePublication(state, runId, token));
     return released.map(() => undefined);
   }
 }

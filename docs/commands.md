@@ -8,7 +8,7 @@
 | `jig build [--pull-agents]`                          | Prepare the sandbox image.                                      |
 | `jig run [request.md \| -] [--id <id>] [--no-merge]` | Start or resume a run.                                          |
 | `jig status <id>`                                    | Show the saved phase, branch, documents, feedback, and metrics. |
-| `jig github implement --issue <number>`              | Implement an issue and publish the outcome on GitHub.           |
+| `jig github implement --issue <number> [--id <id>]`  | Implement an issue and publish the outcome on GitHub.           |
 | `jig presets`                                        | List available presets and their sources.                       |
 
 | Option                  | Commands                                             | Behavior                                                                             |
@@ -101,6 +101,7 @@ merging.
 
 ```bash
 jig github implement --issue 42
+jig github implement --issue 42 --id fix-the-login-form-1a2b3c4d
 ```
 
 Run from the default branch of a repository with an `origin` you can push to.
@@ -108,16 +109,23 @@ Set `GITHUB_TOKEN` (or `GH_TOKEN`) with permission to read issues, open pull req
 and comment on issues and pull requests. `GITHUB_REPOSITORY=owner/repo` overrides the identity inferred
 from an HTTPS or SSH GitHub origin. Configure Git push authentication separately.
 
-The first invocation uses the issue title and body as the request. Rerun the same command
-to resume that request and reuse its open pull request. See [resuming issue runs](operations.md#github-issue-implementation)
-for repository requirements after an interruption.
+Each invocation fetches the issue and uses its current title and body as the request.
+Without `--id`, it starts a fresh run with its own branch, pull request and publication
+records; the command logs the run id it selected and the command that resumes it.
+`--id <id>` resumes that run when it exists and otherwise starts a new run with that id.
+jig refuses to resume a run whose saved request differs from the issue as it reads now, for
+example after the issue was edited or when the run belongs to another issue, and publishes
+nothing; omit `--id` to start a fresh run from the current issue. See
+[resuming issue runs](operations.md#github-issue-implementation) for repository requirements
+after an interruption.
 
 - A finished (`done`) run with changes opens a ready PR. Review and merge it on GitHub. The PR body is
   the run's [pull request description](operations.md#pull-request-description).
 - A stuck run with commits opens a draft PR with a conversation comment containing the
   findings, including any outstanding verification failure.
 - A finished run without changes, a stuck run without commits, or a halted or blocked run
-  posts its outcome on the issue.
+  posts its outcome on the issue. The comment for a halted or blocked run includes the
+  `jig github implement --issue <number> --id <id>` command that resumes it.
 - Changes under `.github/workflows/` prevent publication of the run branch. The issue
   comment lists the affected paths.
 

@@ -113,8 +113,10 @@ environment, saved credentials, config, preset directories.
 - **GitHub issues.** `implementGithubIssue` in `src/app/implement-issue.ts` validates the token and
   repository through `src/config/github-settings.ts` before the origin is read or anything is
   prepared. It then gets its run through `withPreparedRun` in `src/app/run-operation.ts`, the same
-  preparation, preset selection, runtime and release `jig run` uses, runs the accepted issue through
-  `runJig` with the remote store required and its code held back, and publishes the outcome. Its
+  preparation, preset selection, runtime and release `jig run` uses, fetches the issue and formats
+  it as the request (`src/app/issue-request.ts`), runs it through `runJig` as the run `--id` names
+  or a fresh one, with the remote store required and its code held back, and publishes the
+  outcome. Whether a saved run matches the request is decided by `runJig` alone. Its
   GitHub API (`src/ports/github.ts`) and guarded run branches (`src/ports/run-branches.ts`) arrive
   as capabilities, and `src/adapters/git/github-origin.ts` reads the repository name from the
   origin. Composition supplies them lazily so help needs no token or repository.
@@ -146,11 +148,13 @@ Stores are built by `src/adapters/run-store/repository-run-stores.ts` behind `Ru
 
 ### GitHub publication
 
-Publication keeps its shared receipts and leases in `refs/jig/_orchestration`. Domain owns their
-state, schema and transitions (`src/domain/orchestration.ts`) and the repository identity
+Publication keeps its shared receipts, refusals and leases in `refs/jig/_orchestration`, each
+keyed by run id. Domain owns their state, schema, version 1 discard and transitions
+(`src/domain/orchestration.ts`) and the repository identity
 (`src/domain/repository-identity.ts`). `src/ports/publication-receipts.ts` declares the receipt
 store, publication ownership and their failures; `src/adapters/git/orchestration-ref.ts` persists
-them. `withPublicationOwnership` in `src/app/publication-ownership.ts` claims the lease, renews it
+them, writing each update leased on the revision it read, so replacing discarded state retries
+against a competing write. `withPublicationOwnership` in `src/app/publication-ownership.ts` claims the lease, renews it
 before each outward effect and releases it however the work ends. The run-branch adapter
 `src/adapters/git/run-branches.ts` enforces the protected-path refusal from
 `src/domain/protected-paths.ts`.

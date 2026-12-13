@@ -2,7 +2,13 @@ import { z } from 'zod';
 
 import type { InvocationStatus } from './invocation-status.js';
 import type { RepositoryIdentity } from './repository-identity.js';
-import { runIdSchema } from './run-id.js';
+import { type RunId, runIdSchema } from './run-id.js';
+
+/** Which run's revision a refusal holds back. */
+export interface RefusedRevision {
+  runId: RunId;
+  revision: string;
+}
 
 /** Which findings comment a draft PR carries: one per PR, run, outcome and exact revision. */
 export interface FindingsIdentity extends CommentIdentity {
@@ -11,14 +17,16 @@ export interface FindingsIdentity extends CommentIdentity {
 }
 
 export interface CommentIdentity {
-  runId: AcceptedRequest['runId'];
+  runId: RunId;
   outcome: InvocationStatus;
   revision: string;
 }
 
-const requestSchema = z.object({ runId: runIdSchema, text: z.string(), title: z.string() });
-
-export type AcceptedRequest = z.infer<typeof requestSchema>;
+/**
+ * Version 1 keyed its records by issue, not by run, so nothing in it belongs to a run started
+ * now: it is discarded, and the next update replaces it.
+ */
+const discardedVersionSchema = z.object({ version: z.literal(1) });
 
 const receiptSchema = z.object({
   number: z.number().int().positive(),
@@ -40,24 +48,28 @@ const leaseSchema = z.object({ token: z.string(), expiresAt: z.number() });
 
 export type PublicationLease = z.infer<typeof leaseSchema>;
 
-/** Fields added after version 1 default to empty, so state saved before them still loads. */
+/** Every receipt, refusal and lease is keyed by the run it belongs to. */
 export const orchestrationSchema = z.object({
-  version: z.literal(1),
-  requests: z.record(requestSchema),
+  version: z.literal(2),
   receipts: z.record(receiptSchema),
-  comments: z.record(z.string()).default({}),
-  refusals: z.record(refusalSchema).default({}),
-  refusalComments: z.record(z.string()).default({}),
-  findingsComments: z.record(z.string()).default({}),
-  owners: z.record(leaseSchema).default({}),
+  comments: z.record(z.string()),
+  refusals: z.record(refusalSchema),
+  refusalComments: z.record(z.string()),
+  findingsComments: z.record(z.string()),
+  owners: z.record(leaseSchema),
 });
 
 export type Orchestration = z.infer<typeof orchestrationSchema>;
 
+/** The orchestration a store holds, read in the current version. */
+export const savedOrchestrationSchema = z.preprocess(
+  (saved) => (discardedVersionSchema.safeParse(saved).success ? emptyOrchestration() : saved),
+  orchestrationSchema,
+);
+
 export function emptyOrchestration(): Orchestration {
   return {
-    version: 1,
-    requests: {},
+    version: 2,
     receipts: {},
     comments: {},
     refusals: {},
@@ -67,34 +79,20 @@ export function emptyOrchestration(): Orchestration {
   };
 }
 
-export function acceptedRequest(state: Orchestration, key: string): AcceptedRequest | undefined {
-  return state.requests[key];
-}
-
-export function acceptRequest(
-  state: Orchestration,
-  key: string,
-  request: AcceptedRequest,
-): Orchestration {
-  return state.requests[key]
-    ? state
-    : { ...state, requests: { ...state.requests, [key]: request } };
-}
-
 export function pullRequestReceipt(
   state: Orchestration,
-  key: string,
+  runId: RunId,
 ): PullRequestReceipt | undefined {
-  return state.receipts[key];
+  return state.receipts[runId];
 }
 
 export function withPullRequest(
   state: Orchestration,
-  key: string,
+  runId: RunId,
   receipt: { number: number; url: string },
 ): Orchestration {
-  if (state.receipts[key]) return state;
-  return { ...state, receipts: { ...state.receipts, [key]: receipt } };
+  if (state.receipts[runId]) return state;
+  return { ...state, receipts: { ...state.receipts, [runId]: receipt } };
 }
 
 export function withComment(
@@ -122,46 +120,40 @@ export function commentMarker(identity: CommentIdentity): string {
   return `<!-- jig:status:${commentKey(identity)} -->`;
 }
 
-export function withRefusal(state: Orchestration, key: string, refusal: Refusal): Orchestration {
-  const id = refusalKey(key, refusal.revision);
+export function withRefusal(state: Orchestration, refusal: Refusal): Orchestration {
+  const id = refusalKey(refusal);
   if (state.refusals[id]) return state;
   return { ...state, refusals: { ...state.refusals, [id]: refusal } };
 }
 
-function refusalKey(key: string, revision: string): string {
-  return `${key}@${revision}`;
+function refusalKey({ runId, revision }: RefusedRevision): string {
+  return `${runId}@${revision}`;
 }
 
-export function refusalOf(
-  state: Orchestration,
-  key: string,
-  revision: string,
-): Refusal | undefined {
-  return state.refusals[refusalKey(key, revision)];
+export function refusalOf(state: Orchestration, refused: RefusedRevision): Refusal | undefined {
+  return state.refusals[refusalKey(refused)];
 }
 
 export function withRefusalComment(
   state: Orchestration,
-  key: string,
-  revision: string,
+  refused: RefusedRevision,
   url: string,
 ): Orchestration {
-  const id = refusalKey(key, revision);
+  const id = refusalKey(refused);
   if (state.refusalComments[id]) return state;
   return { ...state, refusalComments: { ...state.refusalComments, [id]: url } };
 }
 
 export function refusalCommentReceipt(
   state: Orchestration,
-  key: string,
-  revision: string,
+  refused: RefusedRevision,
 ): string | undefined {
-  return state.refusalComments[refusalKey(key, revision)];
+  return state.refusalComments[refusalKey(refused)];
 }
 
 /** The marker a refusal comment carries, so a comment whose receipt was lost can be found again. */
-export function refusalMarker(key: string, revision: string): string {
-  return `<!-- jig:refusal:${refusalKey(key, revision)} -->`;
+export function refusalMarker(refused: RefusedRevision): string {
+  return `<!-- jig:refusal:${refusalKey(refused)} -->`;
 }
 
 export function withFindingsComment(
@@ -199,38 +191,38 @@ export function publicationLease(token: string, now: number): PublicationLease {
 /** How long a publication owner holds its lease unrenewed; a crashed job's lease lapses after this. */
 export const OWNERSHIP_LEASE_MS = 15 * 60 * 1000;
 
-/** Takes publication of `key` for `claim` unless another owner holds an unexpired lease. */
+/** Takes publication of run `runId` for `claim` unless another owner holds an unexpired lease. */
 export function claimPublication(
   state: Orchestration,
-  key: string,
+  runId: RunId,
   claim: PublicationLease,
   now: number,
 ): Orchestration {
-  const owner = state.owners[key];
+  const owner = state.owners[runId];
   if (owner && owner.token !== claim.token && owner.expiresAt > now) return state;
-  return { ...state, owners: { ...state.owners, [key]: claim } };
+  return { ...state, owners: { ...state.owners, [runId]: claim } };
 }
 
 /** Extends the lease of `claim`'s owner; a lease another job has taken stays with that job. */
 export function renewPublication(
   state: Orchestration,
-  key: string,
+  runId: RunId,
   claim: PublicationLease,
 ): Orchestration {
-  if (!ownsPublication(state, key, claim.token)) return state;
-  return { ...state, owners: { ...state.owners, [key]: claim } };
+  if (!ownsPublication(state, runId, claim.token)) return state;
+  return { ...state, owners: { ...state.owners, [runId]: claim } };
 }
 
-export function ownsPublication(state: Orchestration, key: string, token: string): boolean {
-  return state.owners[key]?.token === token;
+export function ownsPublication(state: Orchestration, runId: RunId, token: string): boolean {
+  return state.owners[runId]?.token === token;
 }
 
 export function releasePublication(
   state: Orchestration,
-  key: string,
+  runId: RunId,
   token: string,
 ): Orchestration {
-  if (!ownsPublication(state, key, token)) return state;
-  const { [key]: _released, ...owners } = state.owners;
+  if (!ownsPublication(state, runId, token)) return state;
+  const { [runId]: _released, ...owners } = state.owners;
   return { ...state, owners };
 }

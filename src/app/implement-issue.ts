@@ -22,6 +22,7 @@ import {
   withRefusalComment,
 } from '../domain/orchestration.js';
 import type { RepositoryIdentity } from '../domain/repository-identity.js';
+import { newRunId, type RunId } from '../domain/run-id.js';
 import type { GitCommandFailed, RepositoryInvalid } from '../ports/git-failures.js';
 import {
   type GithubFailure,
@@ -41,10 +42,10 @@ import type { CodeCheckpoint, RunBranches, RunBranchFailure } from '../ports/run
 import type { RunStoreFailure, RunStoreSetupInvalid } from '../ports/run-store.js';
 import { BaseBranchMismatch } from './errors.js';
 import { findingsCommentBody } from './findings-comment.js';
+import { requestText, resumeCommand } from './issue-request.js';
 import { pullRequestFor, refusalCommentBody, statusCommentBody } from './publication-content.js';
 import { type WhileOwned, withPublicationOwnership } from './publication-ownership.js';
 import type { EnvironmentVariables } from './repository-preparation.js';
-import { acceptedRequestFor } from './request-snapshot.js';
 import { type RunCapabilities, runJig, type RunJigFailure, type RunReport } from './run-jig.js';
 import {
   type RunOperationCapabilities,
@@ -60,9 +61,13 @@ export type IssueOutcome =
   | { kind: 'commented'; outcome: RunReport['status']; url: string }
   | { kind: 'refused'; paths: string[]; url: string };
 
-/** The issue to implement, and how the operator asked its run's repository to be prepared. */
+/**
+ * The issue to implement, the run to resume or name when the operator gave one, and how the
+ * operator asked its run's repository to be prepared.
+ */
 export interface IssueInput extends RunPreparation {
   issueNumber: number;
+  runId?: RunId;
 }
 
 /**
@@ -102,14 +107,14 @@ interface IssueRun {
 }
 
 /**
- * Where the accepted request is published: the issue, its key in the receipts, its default branch,
- * and the ownership every outward-facing step runs under.
+ * Where a run of the issue is published: the issue, the run its receipts are kept under, its
+ * default branch, and the ownership every outward-facing step runs under.
  */
 interface IssueTarget {
   github: GithubPort;
   repository: RepositoryIdentity;
   issueNumber: number;
-  key: string;
+  runId: RunId;
   base: string;
   title: string;
   whileOwned: WhileOwned;
@@ -130,7 +135,7 @@ type PublicationFailure = GithubFailure | ReceiptStoreFailure | PublicationInPro
  */
 export function implementGithubIssue(
   capabilities: IssueCapabilities,
-  { issueNumber, ...preparation }: IssueInput,
+  { issueNumber, runId, ...preparation }: IssueInput,
 ): Promise<Result<IssueOutcome, IssueFailure>> {
   return Result.gen(async function* () {
     const { cwd, environment } = capabilities.context();
@@ -142,7 +147,7 @@ export function implementGithubIssue(
       implementIssue(
         { run, repoRoot, github, publicationAt: capabilities.publicationAt },
         repository,
-        issueNumber,
+        { issueNumber, runId },
       ),
     );
   });
@@ -167,14 +172,15 @@ function asSetupInvalid({ message }: GithubSettingsInvalid): GithubSetupInvalid 
 }
 
 /**
- * Implements issue `issueNumber` as one run on the default branch: accepts the issue once, runs
- * its snapshot through `runJig` with its state required on the remote and its code held back, and
- * publishes the outcome under the publication lease.
+ * Implements issue `issueNumber` as one run on the default branch: the issue as it reads now is
+ * the request, run through `runJig` as run `runId` when the operator named one and a fresh run
+ * otherwise, with its state required on the remote and its code held back. Its outcome is
+ * published under the run's publication lease.
  */
 function implementIssue(
   { run, repoRoot, github, publicationAt }: IssueRun,
   repository: RepositoryIdentity,
-  issueNumber: number,
+  { issueNumber, runId: named }: { issueNumber: number; runId?: RunId },
 ): Promise<Result<IssueOutcome, IssueFailure>> {
   return Result.gen(async function* () {
     const { log } = run;
@@ -191,36 +197,30 @@ function implementIssue(
           message: `Check out the default branch "${base}" before implementing an issue (currently "${current}").`,
         }),
       );
-    const key = `${repository.owner}/${repository.repo}#${issueNumber}`;
     log.info(
       { event: 'githubIssueRequestStarted', issueNumber },
-      `Loading accepted request or fetching GitHub issue #${issueNumber}`,
+      `Fetching GitHub issue #${issueNumber}`,
     );
-    const accepted = yield* Result.await(
-      acceptedRequestFor(receipts, { github, repository, issueNumber, key }),
-    );
+    const issue = yield* Result.await(github.getIssue(repository, issueNumber));
+    const text = requestText(issue);
+    const runId = named ?? newRunId({ text });
     log.info(
-      { event: 'githubIssueRequestAccepted', issueNumber, runId: accepted.runId },
-      `GitHub issue #${issueNumber} is ready as run ${accepted.runId}`,
+      { event: 'githubIssueRunSelected', issueNumber, runId },
+      `GitHub issue #${issueNumber} runs as ${runId}; resume it with: ${resumeCommand(issueNumber, runId)}`,
     );
     const report = yield* Result.await(
       runJig(run, {
-        start: { text: accepted.text, merge: false, codePublication: 'deferred' },
-        runId: accepted.runId,
+        start: { text, merge: false, codePublication: 'deferred' },
+        runId,
         requiredStores: REQUIRED_STORES,
       }),
     );
     log.info(
-      {
-        event: 'githubIssueRunFinished',
-        issueNumber,
-        runId: accepted.runId,
-        status: report.status,
-      },
-      `Run ${accepted.runId} finished ${report.status}; publishing the GitHub outcome`,
+      { event: 'githubIssueRunFinished', issueNumber, runId, status: report.status },
+      `Run ${runId} finished ${report.status}; publishing the GitHub outcome`,
     );
-    const target = { github, repository, issueNumber, key, base, title: accepted.title };
-    return withPublicationOwnership(receipts, key, log, (whileOwned) =>
+    const target = { github, repository, issueNumber, runId, base, title: issue.title };
+    return withPublicationOwnership(receipts, runId, log, (whileOwned) =>
       publishOutcome(run, { receipts, runBranches }, { ...target, whileOwned }, report),
     );
   });
@@ -258,7 +258,7 @@ function publishOutcome(
       ),
     );
     if (pushed.kind === 'refused')
-      return refuse(store, target, { runId: report.state.runId, revision, paths: pushed.paths });
+      return refuse(store, target, { runId: target.runId, revision, paths: pushed.paths });
     if (pushed.kind === 'unchanged') return publishComment(store, target, { report, revision });
     const pullRequest = pullRequestFor(report, {
       title: target.title,
@@ -350,7 +350,7 @@ function publishComment(
       commentOnce(target, target.issueNumber, {
         receipt: commentReceipt(state, identity),
         marker: commentMarker(identity),
-        body: statusCommentBody(report),
+        body: statusCommentBody(report, target.issueNumber),
         save: (url) => store.update((state) => withComment(state, identity, url)),
       }),
     );
@@ -397,16 +397,14 @@ function refuse(
   refusal: Refusal,
 ): Promise<Result<IssueOutcome, PublicationFailure>> {
   return Result.gen(async function* () {
-    const { key } = target;
-    const state = yield* Result.await(store.update((state) => withRefusal(state, key, refusal)));
-    const recorded = refusalOf(state, key, refusal.revision) ?? refusal;
+    const state = yield* Result.await(store.update((state) => withRefusal(state, refusal)));
+    const recorded = refusalOf(state, refusal) ?? refusal;
     const url = yield* Result.await(
       commentOnce(target, target.issueNumber, {
-        receipt: refusalCommentReceipt(state, key, refusal.revision),
-        marker: refusalMarker(key, refusal.revision),
+        receipt: refusalCommentReceipt(state, refusal),
+        marker: refusalMarker(refusal),
         body: refusalCommentBody(recorded),
-        save: (url) =>
-          store.update((state) => withRefusalComment(state, key, refusal.revision, url)),
+        save: (url) => store.update((state) => withRefusalComment(state, refusal, url)),
       }),
     );
     return Result.ok<IssueOutcome>({ kind: 'refused', paths: recorded.paths, url });
@@ -426,15 +424,15 @@ function publishReady(
   });
 }
 
-/** Reuses the issue's recorded PR, or one open for the same head, before opening a new one. */
+/** Reuses the run's recorded PR, or one open for the same head, before opening a new one. */
 function openPullRequestOnce(
   store: ReceiptStore,
-  { github, repository, key, whileOwned }: IssueTarget,
+  { github, repository, runId, whileOwned }: IssueTarget,
   publication: OpenPullRequest,
 ): Promise<Result<{ receipt: PullRequestReceipt; reused: boolean }, PublicationFailure>> {
   return Result.gen(async function* () {
     const state = yield* Result.await(store.read());
-    const recorded = pullRequestReceipt(state, key);
+    const recorded = pullRequestReceipt(state, runId);
     if (recorded) return Result.ok({ receipt: recorded, reused: true });
     const found = yield* Result.await(
       github.findOpenPullRequestByHead(repository, publication.head),
@@ -442,7 +440,7 @@ function openPullRequestOnce(
     const pr =
       found ??
       (yield* Result.await(whileOwned(() => github.openPullRequest(repository, publication))));
-    yield* Result.await(store.update((state) => withPullRequest(state, key, pr)));
+    yield* Result.await(store.update((state) => withPullRequest(state, runId, pr)));
     return Result.ok({ receipt: { number: pr.number, url: pr.url }, reused: !!found });
   });
 }
