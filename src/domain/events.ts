@@ -36,10 +36,23 @@ export type RunEvent =
   | { type: 'agentToolCall'; runId: RunId; role: AgentRole; tool: string; args: string }
   | { type: 'agentUsage'; runId: RunId; role: AgentRole; costUsd?: number; tokens: TokenUsage };
 
-/** Where a step ran: a run phase, or one slice's step inside it. The slice form comes first so it is not read as the bare phase. */
+/**
+ * Where a step ran: a run phase, or one slice's step inside it, with the attempt at the slice it
+ * belongs to. The slice form comes first so it is not read as the bare phase.
+ */
 export const stepLocationSchema = z.union([
-  z.object({ phase: runPhaseSchema, sliceId: z.string(), sliceStatus: sliceStatusSchema }),
-  z.object({ phase: runPhaseSchema, sliceId: z.undefined(), sliceStatus: z.undefined() }),
+  z.object({
+    phase: runPhaseSchema,
+    sliceId: z.string(),
+    sliceStatus: sliceStatusSchema,
+    sliceAttempt: z.number().int().positive(),
+  }),
+  z.object({
+    phase: runPhaseSchema,
+    sliceId: z.undefined(),
+    sliceStatus: z.undefined(),
+    sliceAttempt: z.undefined(),
+  }),
 ]);
 
 export type StepLocation = z.infer<typeof stepLocationSchema>;

@@ -37,7 +37,7 @@ import type { RunId } from '../domain/run-id.js';
 import { TracingObserver } from '../observers/tracing-observer.js';
 import type { EventSink, RunTelemetry } from '../ports/observability.js';
 import type { SandboxImages } from '../ports/sandbox-images.js';
-import { runRuntimeFactory, type RunRuntimeWiring } from './run-runtime.js';
+import { runRuntimeFactory, type RunRuntimeWiring, tracingTelemetry } from './run-runtime.js';
 
 describe('runRuntimeFactory', () => {
   it('opens no sandbox, image or run log until the run asks for one', async () => {
@@ -167,7 +167,28 @@ describe('runRuntimeFactory', () => {
       durationMs: 1,
     });
 
-    expect(decodedContext(launched.env)).toEqual(identityOf(spans()[0]));
+    expect(decodedContext(launched.env)).toEqual(identityOf(stepSpanOf(spans())));
+  });
+
+  it("builds the run's tracing observer on the telemetry's tracer and shuts the telemetry down with it", async () => {
+    const exporter = new InMemorySpanExporter();
+    const provider = new BasicTracerProvider({
+      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    });
+    const shutdown = vi.fn(async () => {});
+    const id = runId();
+
+    const telemetry = await tracingTelemetry({ tracer: provider.getTracer('test'), shutdown });
+    telemetry?.observer.handle({ type: 'runResumed', runId: id, phase: 'planning' });
+    telemetry?.observer.handle({ type: 'runFinished', runId: id, phase: 'done' });
+    await telemetry?.shutdown();
+
+    expect(exporter.getFinishedSpans()).toMatchObject([{ attributes: { 'jig.run_id': id } }]);
+    expect(shutdown).toHaveBeenCalledOnce();
+  });
+
+  it('builds no tracing observer when telemetry is off', async () => {
+    expect(await tracingTelemetry(undefined)).toBeUndefined();
   });
 
   it('starts the sandbox with no trace context, and agents with no trace parent, when telemetry is off', async () => {
@@ -268,6 +289,12 @@ function decodedContext(env: Record<string, string>) {
   );
   const context = trace.getSpanContext(extracted);
   return context && { traceId: context.traceId, spanId: context.spanId };
+}
+
+function stepSpanOf(spans: ReadableSpan[]) {
+  const step = spans.find((span) => span.name.startsWith('jig.step '));
+  if (!step) panic('No step span was exported');
+  return step;
 }
 
 function identityOf(span: ReadableSpan) {

@@ -7,6 +7,21 @@ import {
 } from './diagnostics.js';
 import { workObservationsSchema } from './work-facts.js';
 
+/** The work a slice in a status is waiting for; an approved or stuck slice waits for none. */
+export type SliceAction = 'implement' | 'verify' | 'review';
+
+export function sliceAction(status: SliceStatus): SliceAction | undefined {
+  return ACTION_OF_STATUS[status];
+}
+
+const ACTION_OF_STATUS: Record<SliceStatus, SliceAction | undefined> = {
+  pending: 'implement',
+  verifying: 'verify',
+  in_review: 'review',
+  approved: undefined,
+  stuck: undefined,
+};
+
 /** Slice ids become lookup keys in state and log lines, so they are restricted to safe characters. */
 export const SLICE_ID_PATTERN = /^[a-z0-9-]+$/;
 
@@ -64,6 +79,22 @@ export const sliceSchema = plannedSliceSchema.extend({
 });
 
 export type Slice = z.infer<typeof sliceSchema>;
+
+/** Which attempt at the slice is under way: the first, plus one for every time it was sent back. */
+export function sliceAttempt(slice: Slice): number {
+  return SEND_BACK_COUNTERS.reduce((attempt, counter) => attempt + slice[counter], 1);
+}
+
+/** The counters of each way a slice goes back to its implementer, each against its own cap. */
+const SEND_BACK_COUNTERS = [
+  'reviewCycles',
+  'hookFailures',
+  'verificationFailures',
+  'emptyAttempts',
+  'ruleFixCycles',
+] as const;
+
+export type SendBackCounter = (typeof SEND_BACK_COUNTERS)[number];
 
 export function sliceFromPlan(planned: PlannedSlice, order: number): Slice {
   return {

@@ -1,7 +1,13 @@
 import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
-import { aCommit, anAgentCall, runId, sliceId } from '../../tests/support/builders.js';
+import {
+  aCommit,
+  anAgentCall,
+  aSliceStepLocation,
+  runId,
+  sliceId,
+} from '../../tests/support/builders.js';
 import { type MetricRecord, summarizeMetrics } from './metrics.js';
 
 describe('summarizeMetrics', () => {
@@ -76,7 +82,7 @@ function step(input: {
     kind: 'step',
     at: now(),
     runId: runId(),
-    location: { phase: 'slices', sliceId: input.sliceId, sliceStatus: 'pending' },
+    location: aSliceStepLocation({ sliceId: input.sliceId }),
     outcome: input.outcome,
     durationMs: input.durationMs,
     ...(input.commit ? { commit: input.commit } : {}),

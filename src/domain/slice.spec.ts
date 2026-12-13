@@ -2,7 +2,7 @@ import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
 import { aFailedVerification, aSlice } from '../../tests/support/builders.js';
-import { earlierFeedback, sliceSchema, slicesInOrder } from './slice.js';
+import { earlierFeedback, sliceAttempt, sliceSchema, slicesInOrder } from './slice.js';
 
 describe('slicesInOrder', () => {
   it('lists slices by their planned order without reordering the input', () => {
@@ -51,4 +51,32 @@ describe('earlierFeedback', () => {
     });
     return { history, slice };
   }
+});
+
+describe('sliceAttempt', () => {
+  it('counts a slice never sent back as its first attempt', () => {
+    expect(sliceAttempt(aSlice())).toBe(1);
+  });
+
+  it('adds every send-back of each kind to the first attempt', () => {
+    const slice = aSlice({
+      reviewCycles: 1,
+      hookFailures: 2,
+      verificationFailures: 4,
+      emptyAttempts: 8,
+      ruleFixCycles: 16,
+    });
+
+    expect(sliceAttempt(slice)).toBe(32);
+  });
+
+  it('moves to the next attempt when verification sends the slice back with no new review', () => {
+    const reviewCycles = faker.number.int({ min: 0, max: 5 });
+    const verificationFailures = faker.number.int({ min: 0, max: 5 });
+    const before = aSlice({ reviewCycles, verificationFailures });
+
+    const after = { ...before, verificationFailures: verificationFailures + 1 };
+
+    expect(sliceAttempt(after)).toBe(sliceAttempt(before) + 1);
+  });
 });

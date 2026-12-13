@@ -1,7 +1,7 @@
 import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
-import { anAgentCall, aRunState, sliceId } from '../../../tests/support/builders.js';
+import { anAgentCall, aRunState, aSliceStepLocation } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import type { RunState } from '../../domain/run-state.js';
@@ -38,7 +38,7 @@ describe('LocalRunRecords', () => {
         kind: 'step',
         at: faker.date.recent().toISOString(),
         runId,
-        location: { phase: 'slices', sliceId: sliceId(), sliceStatus: 'pending' },
+        location: aSliceStepLocation(),
         outcome: 'implemented',
         durationMs: faker.number.int({ min: 1, max: 60_000 }),
       });

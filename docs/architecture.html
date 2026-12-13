@@ -487,8 +487,8 @@ svg text{font-family:var(--sans)}
     ["summarizeMetrics", "src/domain/metrics.ts: wholeRun from the state's calls, thisMachine from the log, for result.json, the PR footer and jig status.", "domain"]
   ]);
   var cFTrace = flowCv("ot", "Tracing", "src/observers/tracing-observer.ts, src/adapters/telemetry.", [
-    ["OTEL endpoint set?", "otherwise the SDK is never loaded.", "step"],
-    ["TracingObserver", "a span per run and per step, GenAI token attributes.", "domain"],
+    ["OTEL endpoint set?", "otherwise neither the SDK nor the tracing observer is loaded.", "step"],
+    ["TracingObserver", "jig.run holds jig.stage planning, implementing and delivering; implementing holds a jig.slice span per slice; each jig.step sits under its stage or slice with the slice attempt and GenAI token attributes.", "domain"],
     ["OTLP/HTTP export", "NodeSDK, flushed when the run ends.", "ext"],
     ["Sandbox telemetry", "OTEL_* forwarded; Claude Code's own telemetry switched on; each agent call gets the open step's TRACEPARENT.", "infra"]
   ]);

@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import {
   aCommit,
   anImplementation,
+  aSliceStepLocation,
   runId,
-  sliceId,
   tokenUsage,
 } from '../../tests/support/builders.js';
 import { SteppingClock } from '../../tests/support/fakes.js';
@@ -17,7 +17,7 @@ describe('MetricsObserver', () => {
   it("logs nothing for an agent's usage, which the run's state records with its call", () => {
     const { observe, records } = setup();
     const id = runId();
-    const at: StepLocation = { phase: 'slices', sliceId: sliceId(), sliceStatus: 'pending' };
+    const at = aSliceStepLocation();
 
     observe({ type: 'stepStarted', runId: id, at });
     observe({ type: 'agentUsage', runId: id, role: 'implementer', tokens: tokenUsage() });
@@ -43,7 +43,7 @@ describe('MetricsObserver', () => {
     observe({
       type: 'stepFinished',
       runId: runId(),
-      at: { phase: 'slices', sliceId: sliceId(), sliceStatus: 'pending' },
+      at: aSliceStepLocation(),
       outcome: anImplementation({ commit }),
       durationMs,
     });
