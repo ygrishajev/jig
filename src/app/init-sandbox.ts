@@ -115,7 +115,7 @@ export function initRepository(
     const prepared = yield* Result.await(
       prepareRepository(capabilities.context(), capabilities, configPath),
     );
-    const runtime = capabilities.openSandboxRuntime({ ...prepared, configPath, logFormat });
+    const runtime = await capabilities.openSandboxRuntime({ ...prepared, configPath, logFormat });
     const outcome = yield* Result.await(
       withResource(disposableLifetime(runtime), runtime.log, (opened) =>
         initWith({ runtime: opened, interaction: capabilities, prepared, useAgent }),

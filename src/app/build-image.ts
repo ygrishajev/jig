@@ -42,7 +42,7 @@ export function buildSandboxImage(
     const { repository, presetName } = yield* Result.await(
       prepareWithPreset(capabilities, { configPath, preset }),
     );
-    const runtime = capabilities.openSandboxRuntime({ ...repository, configPath, logFormat });
+    const runtime = await capabilities.openSandboxRuntime({ ...repository, configPath, logFormat });
     return await withResource(disposableLifetime(runtime), runtime.log, async (opened) => {
       if (presetName !== undefined) {
         opened.log.info({ preset: presetName }, `Using preset ${presetName}`);

@@ -14,7 +14,7 @@ import { TRACE_PARENT_HEADER, W3CTraceContextPropagator } from '@opentelemetry/c
 import type { RunEvent, StepLocation } from '../domain/events.js';
 import { type RunPhase, type RunStage, runStageOf } from '../domain/run-state.js';
 import { sliceAction } from '../domain/slice.js';
-import type { CurrentTraceContext, RunEventObserver } from '../ports/observability.js';
+import type { RunTracing } from '../ports/observability.js';
 
 /**
  * Turns run events into a trace: one span per invocation of a run, a span per stage of the run
@@ -23,9 +23,10 @@ import type { CurrentTraceContext, RunEventObserver } from '../ports/observabili
  * after OpenTelemetry's GenAI conventions where one exists. A stage or slice span opens with its
  * first step and stays open until a step outside it starts or the run ends. The open spans are
  * held here rather than made active, so every parent is passed explicitly and the agent's context
- * is read from the open step's span alone.
+ * is read from the open step's span alone. A log record joins the span its event opened or ended,
+ * otherwise the open step's, otherwise the run's.
  */
-export class TracingObserver implements RunEventObserver, CurrentTraceContext {
+export class TracingObserver implements RunTracing {
   private runSpan?: Span;
 
   private stage?: { name: RunStage; span: Span };
@@ -34,9 +35,13 @@ export class TracingObserver implements RunEventObserver, CurrentTraceContext {
 
   private stepSpan?: Span;
 
+  /** The span the event being handled ended, kept until the next event so the record of its end joins it. */
+  private endedSpan?: Span;
+
   constructor(private readonly tracer: Tracer) {}
 
   handle(event: RunEvent): void {
+    this.endedSpan = undefined;
     switch (event.type) {
       case 'stepStarted':
         return this.startStep(event.at);
@@ -124,6 +129,7 @@ export class TracingObserver implements RunEventObserver, CurrentTraceContext {
 
   private endStep(status?: SpanStatus): void {
     endSpan(this.stepSpan, status);
+    this.endedSpan = this.stepSpan;
     this.stepSpan = undefined;
   }
 
@@ -151,6 +157,19 @@ export class TracingObserver implements RunEventObserver, CurrentTraceContext {
     this.endStage(status);
     this.runSpan?.setAttribute('jig.phase.end', phase);
     endSpan(this.runSpan, status);
+    this.endedSpan = this.runSpan;
+    this.runSpan = undefined;
+  }
+
+  currentLogContext(): Context {
+    return childContextOf(this.endedSpan ?? this.stepSpan ?? this.runSpan);
+  }
+
+  forgetRun(): void {
+    this.endedSpan = undefined;
+    this.stepSpan = undefined;
+    this.slice = undefined;
+    this.stage = undefined;
     this.runSpan = undefined;
   }
 

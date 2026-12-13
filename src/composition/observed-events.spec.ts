@@ -40,7 +40,7 @@ describe('observedEvents', () => {
     const logFile = path.join(directory, 'run.log');
     const consoleLines: string[] = [];
     const runLogger = createRunLogger('json', logFile, 'info', {
-      write: (line) => void consoleLines.push(line),
+      console: { write: (line) => void consoleLines.push(line) },
     });
     const { events, event, second } = setup({ logger: runLogger, failing: () => null });
 

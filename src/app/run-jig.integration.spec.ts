@@ -29,6 +29,7 @@ import {
   InMemoryPresetSource,
 } from '../../tests/support/fakes.js';
 import { openRunWorktree, sandboxCloneOf } from '../../tests/support/open-run-worktree.js';
+import { recordingTelemetry } from '../../tests/support/recording-telemetry.js';
 import { realStatusCapabilities } from '../../tests/support/repository-sources.js';
 import { createTempRepo } from '../../tests/support/temp-repo.js';
 import { unwrap } from '../../tests/support/unwrap.js';
@@ -36,7 +37,9 @@ import { configDestination, configFileSource } from '../adapters/filesystem/conf
 import { LocalRunStore } from '../adapters/local-store/local-run-store.js';
 import { MetricsLog } from '../adapters/local-store/metrics-log.js';
 import { stateDirectory } from '../adapters/local-store/run-paths.js';
+import { createConsoleLogger, createRunLogger } from '../adapters/logging/create-logger.js';
 import { runRuntimeFactory } from '../composition/run-runtime.js';
+import type { InvocationTelemetry } from '../composition/runtime-wiring.js';
 import { parseEnvironment } from '../config/environment.js';
 import { type JigConfig, runSettingsFrom } from '../config/load-config.js';
 import { designReviewStage } from '../domain/design-review.js';
@@ -67,7 +70,7 @@ describe('runJig', () => {
     scriptWholeRun(agent);
 
     const report = (
-      await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
+      await runJig(await capabilities(), { start: { text: aRequest() }, runId: id })
     ).unwrap();
 
     expect(report).toMatchObject({ status: 'done', state: { phase: 'done' } });
@@ -87,7 +90,7 @@ describe('runJig', () => {
     await new LocalRunStore(repo.dir).save(aRunState({ runId: id, phase: 'done' }));
     await symlink(tracked, path.join(stateDir, 'design.md'));
 
-    const refusal = await runJig(capabilities(), { resume: id });
+    const refusal = await runJig(await capabilities(), { resume: id });
 
     expect(await readFile(tracked, 'utf-8')).toBe(original);
     expect(refusal.isErr() && refusal.error).toBeInstanceOf(LocalStateUnwritable);
@@ -100,7 +103,7 @@ describe('runJig', () => {
     scriptWholeRun(agentFor(id));
 
     const report = (
-      await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
+      await runJig(await capabilities(), { start: { text: aRequest() }, runId: id })
     ).unwrap();
 
     expect(report).toMatchObject({ status: 'done', state: { phase: 'done' } });
@@ -111,10 +114,14 @@ describe('runJig', () => {
     const id = runId();
     scriptWholeRun(agentFor(id));
     const request = aRequest();
-    const first = (await runJig(capabilities(), { start: { text: request }, runId: id })).unwrap();
+    const first = (
+      await runJig(await capabilities(), { start: { text: request }, runId: id })
+    ).unwrap();
     const commitsAfterFirst = await runBranchCommits(repo.dir, id);
 
-    const second = (await runJig(capabilities(), { start: { text: request }, runId: id })).unwrap();
+    const second = (
+      await runJig(await capabilities(), { start: { text: request }, runId: id })
+    ).unwrap();
 
     expect(second).toMatchObject({ status: 'done', state: { phase: 'done' } });
     expect(second.state.runId).toBe(id);
@@ -132,16 +139,16 @@ describe('runJig', () => {
     scriptWholeRun(agentFor(id));
     const request = aRequest();
     const held = holdNextSession();
-    const first = runJig(capabilities(), { start: { text: request }, runId: id });
+    const first = runJig(await capabilities(), { start: { text: request }, runId: id });
     await held.opened;
 
-    const refused = await runJig(capabilities(), { start: { text: request }, runId: id });
+    const refused = await runJig(await capabilities(), { start: { text: request }, runId: id });
 
     expect(refused.isErr() && refused.error).toBeInstanceOf(RunInProgress);
 
     held.release();
     await first;
-    expect((await runJig(capabilities(), { resume: id })).unwrap()).toMatchObject({
+    expect((await runJig(await capabilities(), { resume: id })).unwrap()).toMatchObject({
       state: { phase: 'done' },
     });
   });
@@ -159,7 +166,7 @@ describe('runJig', () => {
     );
 
     const report = (
-      await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
+      await runJig(await capabilities(), { start: { text: aRequest() }, runId: id })
     ).unwrap();
 
     expect(report.state.phase).toBe('done');
@@ -174,7 +181,7 @@ describe('runJig', () => {
       new SandboxPreparationInvalid({ message: faker.lorem.sentence() }),
     );
 
-    const result = await runJig(capabilities(), { start: { text: aRequest() }, runId: id });
+    const result = await runJig(await capabilities(), { start: { text: aRequest() }, runId: id });
 
     expect(result.isErr() && result.error).toBeInstanceOf(SandboxPreparationInvalid);
     expect(opened()).toBe(1);
@@ -186,7 +193,7 @@ describe('runJig', () => {
     scriptWholeRun(agentFor(id));
 
     const { state } = (
-      await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
+      await runJig(await capabilities(), { start: { text: aRequest() }, runId: id })
     ).unwrap();
 
     expect(designReviewStage(state)).toBe('approved');
@@ -194,15 +201,23 @@ describe('runJig', () => {
     expect(await readDocument(repo.dir, id, 'design.md')).toBe(state.docs?.design);
   });
 
-  it('blocks on findings left after the revision, naming them in the result, the report and the status', async () => {
-    const { capabilities, aRequest, agentFor, repo } = await setup();
+  it('blocks on findings left after the revision, naming them in the result, the report, the status and the exported record, with telemetry left running', async () => {
+    const recording = recordingTelemetry();
+    const { capabilities, aRequest, agentFor, repo } = await setup({
+      telemetry: recording.telemetry,
+    });
     const id = runId();
     const outstanding = aDesignFinding({ resolution: 'operatorDecision' });
     scriptRevisedDesign(agentFor(id), designFindings(outstanding));
 
     const report = (
-      await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
+      await runJig(await capabilities(), { start: { text: aRequest() }, runId: id })
     ).unwrap();
+
+    const blocked = recording.records.find((record) => record.attributes?.event === 'runBlocked');
+    expect(blocked?.spanId).toBe(recording.spanNamed('jig.run'));
+    expect(blocked?.message).toContain(outstanding.id);
+    expect(recording.timeline).not.toContain('shutdown');
 
     expect(report).toMatchObject({ status: 'blocked', state: { phase: 'resolvingDesign' } });
     expect((await readResult(repo.dir, id)).blockedReason).toContain(outstanding.id);
@@ -221,7 +236,7 @@ describe('runJig', () => {
     const { finding, revised } = scriptRevisedDesign(agentFor(id), malformed, malformed, malformed);
 
     const report = (
-      await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
+      await runJig(await capabilities(), { start: { text: aRequest() }, runId: id })
     ).unwrap();
 
     expect(report).toMatchObject({ status: 'blocked', state: { phase: 'reviewingDesign' } });
@@ -239,7 +254,7 @@ describe('runJig', () => {
     scriptRevisedDesign(agent, designFindings(aDesignFinding()));
 
     const report = (
-      await runJig(capabilities(), { start: { text: aRequest() }, runId: id })
+      await runJig(await capabilities(), { start: { text: aRequest() }, runId: id })
     ).unwrap();
 
     const saved = unwrap(await new LocalRunStore(repo.dir).load(id));
@@ -270,6 +285,7 @@ describe('runJig', () => {
       managedImage?: boolean;
       environment?: NodeJS.ProcessEnv;
       config?: Partial<JigConfig>;
+      telemetry?: InvocationTelemetry;
     } = {},
   ) {
     const repo = await createTempRepo();
@@ -302,9 +318,14 @@ describe('runJig', () => {
     const sandboxImage = options.managedImage ? undefined : `sandcastle:${faker.word.noun()}`;
     const logger = mock<Logger>();
     const images = mock<SandboxImages>();
+    const quietConsole = { write: () => {} };
     const openRuntime = runRuntimeFactory(faker.system.semver(), {
-      logLevel: 'silent',
-      consoleLog: () => logger,
+      logLevel: options.telemetry ? 'info' : 'silent',
+      consoleLog: (format, level, exported) =>
+        exported ? createConsoleLogger(format, level, { console: quietConsole, exported }) : logger,
+      runLog: (format, logFile, level, exported) =>
+        createRunLogger(format, logFile, level, { console: quietConsole, exported }),
+      ...(options.telemetry && { startTelemetry: async () => options.telemetry }),
       images: () => images,
       runSettings: (config) => ({ ...runSettingsFrom(config), retryDelayMs: 0 }),
       openSession: async (_context, { run, agentCalls }) => {
@@ -335,7 +356,7 @@ describe('runJig', () => {
       config: aJigConfig({ ...everyStepOn(), sandboxImage, ...options.config }),
       presetSource: new InMemoryPresetSource(),
     };
-    const capabilities = () => openRuntime(request).run;
+    const capabilities = async () => (await openRuntime(request)).run;
     const aRequest = () => `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}`;
     return {
       capabilities,

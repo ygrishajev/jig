@@ -11,13 +11,12 @@ export interface Clock {
 }
 
 /**
- * Tracing for one invocation of a run: its observer hears the run's events until it is shut down,
- * and tells an agent call which step it runs in.
+ * The invocation's tracing: it hears a run's events and tells an agent call which step it runs in.
+ * It outlives the run; the telemetry it records to is shut down with the invocation's runtime.
  */
-export interface RunTelemetry {
-  readonly observer: RunEventObserver & CurrentTraceContext;
-  /** Flushes what was recorded; called once the run's sandbox and scope are released. */
-  shutdown(): Promise<void>;
+export interface RunTracing extends RunEventObserver, CurrentTraceContext {
+  /** Called once the run's reporting ends, so a later log record joins none of its spans. */
+  forgetRun(): void;
 }
 
 export interface RunEventObserver {

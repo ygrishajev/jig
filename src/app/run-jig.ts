@@ -22,7 +22,7 @@ import type {
 } from '../ports/agent-session.js';
 import type { GitCommandFailed, RepositoryInvalid } from '../ports/git-failures.js';
 import type { LocalStateUnwritable } from '../ports/local-state.js';
-import type { Clock, RunTelemetry, WarningLog } from '../ports/observability.js';
+import type { Clock, WarningLog } from '../ports/observability.js';
 import type { InvocationRecords } from '../ports/run-records.js';
 import type { SessionCloseFailure } from '../ports/run-session.js';
 import type { MetricsLogCorrupt, RunInProgress } from '../ports/run-state-failures.js';
@@ -111,14 +111,8 @@ export interface RunSandbox {
   ensureImage(): Promise<
     Result<void, ConfigInvalid | SandboxPreparationInvalid | ImageBuildFailed>
   >;
-  /** `undefined` when no telemetry is configured. */
-  startTelemetry(): Promise<RunTelemetry | undefined>;
   /** Starts the run's sandbox, retrying a start that may pass; a failed start leaves nothing open. */
-  openScope(
-    run: RunIdentity,
-    store: RunStore,
-    telemetry: RunTelemetry | undefined,
-  ): Promise<Result<RunScope, SandboxOpenFailure>>;
+  openScope(run: RunIdentity, store: RunStore): Promise<Result<RunScope, SandboxOpenFailure>>;
 }
 
 /** The run's open sandbox and everything built for it, released in the order `runJig` decides. */
@@ -246,7 +240,7 @@ function adoptingCodePublication(state: RunState, codePublication?: CodePublicat
 
 /**
  * Checks credentials and the image before anything is started, then runs the engine inside the
- * sandbox. Telemetry starts before the sandbox and shuts down after it, so it records the whole run.
+ * sandbox.
  */
 async function advance(
   { sandbox, log }: RunCapabilities,
@@ -257,31 +251,19 @@ async function advance(
   if (credentials.isErr()) return Result.err(credentials.error);
   const image = await sandbox.ensureImage();
   if (image.isErr()) return Result.err(image.error);
-  return withResource(telemetryLifetime(sandbox), log, (telemetry) =>
-    withResource(scopeLifetime(sandbox, log, { state, store, telemetry }), log, (scope) =>
-      runEngine(runFlow, state, scope.engineDependencies),
-    ),
+  return withResource(scopeLifetime(sandbox, log, { state, store }), log, (scope) =>
+    runEngine(runFlow, state, scope.engineDependencies),
   );
-}
-
-function telemetryLifetime(sandbox: RunSandbox): Lifetime<RunTelemetry | undefined, never, never> {
-  return {
-    acquire: async () => Result.ok(await sandbox.startTelemetry()),
-    release: async (telemetry) => {
-      await telemetry?.shutdown();
-      return Result.ok();
-    },
-  };
 }
 
 /** The sandbox is closed before the scope is disposed: disposing alone would leave it running. */
 function scopeLifetime(
   sandbox: RunSandbox,
   log: WarningLog,
-  { state, store, telemetry }: { state: RunState; store: RunStore; telemetry?: RunTelemetry },
+  { state, store }: { state: RunState; store: RunStore },
 ): Lifetime<RunScope, SandboxOpenFailure, SessionCloseFailure> {
   return {
-    acquire: () => sandbox.openScope(state, store, telemetry),
+    acquire: () => sandbox.openScope(state, store),
     release: (scope) =>
       releaseInOrder(
         [

@@ -141,7 +141,7 @@ describe('buildSandboxImage', () => {
       Object.fromEntries(packages.map((npmPackage) => [npmPackage, faker.system.semver()])),
     );
     const built: ReturnType<typeof localSandboxRuntime>[] = [];
-    const openSandboxRuntime = vi.fn((request: RuntimeRequest) => {
+    const openSandboxRuntime = vi.fn(async (request: RuntimeRequest) => {
       const runtime = localSandboxRuntime(request, {
         images,
         latestVersions,

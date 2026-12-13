@@ -39,7 +39,7 @@ import {
 } from './run-jig.js';
 
 describe('runJig over supplied capabilities', () => {
-  it('closes the sandbox, disposes the scope, shuts telemetry down and unlocks, in that order, keeping the work failure', async () => {
+  it('closes the sandbox, disposes the scope and unlocks, in that order, keeping the work failure', async () => {
     const saveFailure = new RunStoreOperationFailed({ message: faker.lorem.sentence() });
     const closeFailure = new SandboxUnavailable({ message: faker.lorem.sentence() });
     const { run, releases, log } = setup({ saved: Result.err(saveFailure), closed: closeFailure });
@@ -47,20 +47,20 @@ describe('runJig over supplied capabilities', () => {
     const result = await run();
 
     expect(result.isErr() && result.error).toBe(saveFailure);
-    expect(releases()).toEqual(['closeSession', 'dispose', 'shutdown', 'unlock']);
+    expect(releases()).toEqual(['closeSession', 'dispose', 'unlock']);
     expect(log.warn.mock.calls.map(([details]) => (details as { err?: unknown }).err)).toContain(
       closeFailure,
     );
   });
 
-  it('releases telemetry and the lock when the sandbox does not start', async () => {
+  it('releases the lock when the sandbox does not start', async () => {
     const openFailure = new SandboxPreparationInvalid({ message: faker.lorem.sentence() });
     const { run, releases } = setup({ opened: openFailure });
 
     const result = await run();
 
     expect(result.isErr() && result.error).toBe(openFailure);
-    expect(releases()).toEqual(['shutdown', 'unlock']);
+    expect(releases()).toEqual(['unlock']);
   });
 
   it('releases everything after the work panics and passes the panic on as it was thrown', async () => {
@@ -70,7 +70,7 @@ describe('runJig over supplied capabilities', () => {
     const thrown = await run().catch((error: unknown) => error);
 
     expect(rootCause(thrown)).toBe(bug);
-    expect(releases()).toEqual(['closeSession', 'dispose', 'shutdown', 'unlock']);
+    expect(releases()).toEqual(['closeSession', 'dispose', 'unlock']);
   });
 
   it('refuses a run whose lock another process holds without opening a store or a sandbox', async () => {
@@ -84,7 +84,7 @@ describe('runJig over supplied capabilities', () => {
     expect(capabilities.sandbox.openScope).not.toHaveBeenCalled();
   });
 
-  it('refuses missing credentials before preparing the image or starting telemetry, and unlocks', async () => {
+  it('refuses missing credentials before preparing the image, and unlocks', async () => {
     const missing = new SandboxCredentialsInvalid({ message: faker.lorem.sentence() });
     const { run, capabilities, releases } = setup({ credentials: missing });
 
@@ -92,7 +92,6 @@ describe('runJig over supplied capabilities', () => {
 
     expect(result.isErr() && result.error).toBe(missing);
     expect(capabilities.sandbox.ensureImage).not.toHaveBeenCalled();
-    expect(capabilities.sandbox.startTelemetry).not.toHaveBeenCalled();
     expect(releases()).toEqual(['unlock']);
   });
 
@@ -125,7 +124,7 @@ describe('runJig over supplied capabilities', () => {
     const result = await run();
 
     expect(result.isErr() && result.error).toBe(closed);
-    expect(releases()).toEqual(['closeSession', 'dispose', 'shutdown', 'unlock']);
+    expect(releases()).toEqual(['closeSession', 'dispose', 'unlock']);
     expect(capabilities.records.recordInvocation).not.toHaveBeenCalled();
   });
 
@@ -406,12 +405,6 @@ describe('runJig over supplied capabilities', () => {
           input.credentials ? Result.err(input.credentials) : Result.ok(),
         ),
         ensureImage: vi.fn<RunSandbox['ensureImage']>(async () => Result.ok()),
-        startTelemetry: vi.fn(async () => ({
-          observer: { handle: () => {}, currentTraceparent: () => undefined },
-          shutdown: async () => {
-            released.push('shutdown');
-          },
-        })),
         openScope: vi.fn(async () => (input.opened ? Result.err(input.opened) : Result.ok(scope))),
       }),
     } satisfies RunCapabilities;

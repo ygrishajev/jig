@@ -328,15 +328,15 @@ svg text{font-family:var(--sans)}
   /* ---------- level 3: the flow inside each box ---------- */
   var cTNew = flowCv("tn", "Start a run", "jig run request.md [--id <id>]. src/cli/commands/run.ts → startOrResumeRun (src/app/api.ts) → src/app/run-jig.ts.", [
     ["Parse and read the request", "commander and zod; then the file or standard input through supplied input capabilities. Unusable input calls no operation.", "iface"],
-    ["Prepare and build", "startOrResumeRun: repository, environment, credentials, config, preset; then openRuntime (runRuntimeFactory, src/composition/run-runtime.ts), which opens nothing yet.", "step"],
+    ["Prepare and build", "startOrResumeRun: repository, environment, credentials, config, preset; then openRuntime (runRuntimeFactory, src/composition/run-runtime.ts), which starts the command's telemetry when configured and opens nothing else yet.", "step"],
     ["Lock the run", "a second process for the same id fails with RunInProgress; a stale lock expires.", "infra"],
     ["Open the run stores", "openRunStore picks configured and required stores; RepositoryRunStores builds local, git-remote or a module path.", "infra"],
     ["Start the run", "a new id or --id; the base branch is the current branch. A finished run is returned as it is.", "domain"],
     ["Make sure the image is current", "ensureSandboxImage rebuilds only what changed.", "domain"],
-    ["Open the run scope", "telemetry, then the sandbox (retried if it fails to start), run.log, metrics.jsonl, the observers and the run's pending agent calls.", "infra"],
+    ["Open the run scope", "the sandbox (retried if it fails to start), run.log, metrics.jsonl, the observers (tracing first) and the run's pending agent calls.", "infra"],
     ["runEngine(runFlow)", "until the run is done, halted, blocked or stuck.", "domain"],
     ["Write the result", "invocationRecord (src/app/invocation-record.ts) decides the result and each document's text, PR footer included; RunArtefacts serializes result.json with metrics and replaces or removes design.md, plan.md, design-review.md and PR_DESCRIPTION.md.", "infra"],
-    ["Close", "withResource: sandbox closed, scope disposed, traces flushed, lock released, runtime disposed; each release attempted.", "step"]
+    ["Close", "withResource: sandbox closed, scope disposed, lock released, runtime disposed with telemetry flushed and shut down; each release attempted.", "step"]
   ], { h: 54, gap: 12 });
   var cTResume = flowCv("tr", "Resume a run", "jig run --id <id>, or the same request file with the same id.", [
     ["Load the run", "the freshest saved state; git-remote updates a stale local run branch.", "infra"],
@@ -477,7 +477,7 @@ svg text{font-family:var(--sans)}
   var cFLog = flowCv("ol", "Logging", "src/observers/logging-observer.ts.", [
     ["RunEvents", "Node's EventEmitter; observer errors are reported, while panics still propagate.", "domain"],
     ["LoggingObserver", "a readable message, with the event as fields.", "domain"],
-    ["pino", "pretty at a terminal, JSON in CI.", "infra"],
+    ["pino", "pretty at a terminal, JSON in CI; also exported as log records when telemetry exports logs.", "infra"],
     ["run.log", "always JSON, one file per run.", "infra"]
   ]);
   var cFMetrics = flowCv("om", "Metrics", "src/observers/metrics.ts.", [
@@ -487,9 +487,9 @@ svg text{font-family:var(--sans)}
     ["summarizeMetrics", "src/domain/metrics.ts: wholeRun from the state's calls, thisMachine from the log, for result.json, the PR footer and jig status.", "domain"]
   ]);
   var cFTrace = flowCv("ot", "Tracing", "src/observers/tracing-observer.ts, src/adapters/telemetry.", [
-    ["OTEL endpoint set?", "otherwise neither the SDK nor the tracing observer is loaded.", "step"],
-    ["TracingObserver", "jig.run holds jig.stage planning, implementing and delivering; implementing holds a jig.slice span per slice; each jig.step sits under its stage or slice with the slice attempt and GenAI token attributes.", "domain"],
-    ["OTLP/HTTP export", "NodeSDK, flushed when the run ends.", "ext"],
+    ["OTEL endpoint set?", "a general or traces endpoint; otherwise neither the SDK nor the tracing observer is loaded.", "step"],
+    ["TracingObserver", "one per command: jig.run holds jig.stage planning, implementing and delivering; implementing holds a jig.slice span per slice; each jig.step sits under its stage or slice with the slice attempt and GenAI token attributes. Each log record joins the span its event opened or ended, the open step or the run, and none outside a run.", "domain"],
+    ["OTLP export", "NodeSDK traces, plus jig's log records when a general or logs endpoint is set and OTEL_LOGS_EXPORTER is not none; started before the command's first log line, flushed when its runtime is disposed.", "ext"],
     ["Sandbox telemetry", "OTEL_* forwarded; Claude Code's own telemetry switched on; each agent call gets the open step's TRACEPARENT.", "infra"]
   ]);
 
@@ -630,7 +630,7 @@ svg text{font-family:var(--sans)}
     leaf("x-git", "Git", "infra", 411, 650, 170, 109, ["validated imports, run branch, merge"]),
     leaf("x-docker", "Docker", "ext", 593, 650, 170, 109, ["images, buildx cache, npm"]),
     leaf("x-llm", "Agent APIs", "ext", 775, 650, 170, 109, ["Anthropic, OpenRouter, OpenAI — called from the sandbox"]),
-    leaf("x-otel", "OTel collector", "ext", 957, 650, 170, 109, ["optional, OTLP/HTTP"]),
+    leaf("x-otel", "OTel collector", "ext", 957, 650, 170, 109, ["optional, OTLP"]),
     cont("i-github", "jig github implement", "iface", 1170, 186, 236, ["jig github implement --issue", "Registered by composition", "Snapshots and publication receipts"], githubIntegration),
     cont("c-run", "How a run moves", "concept", 1170, 418, 190, ["A concept, not a module."], conceptCanvas)
   ], [
@@ -644,7 +644,7 @@ svg text{font-family:var(--sans)}
     { from: "d-steps", to: "b-sandbox", route: [[360, 570], [360, 650]], label: "agents, verify", at: [368, 622, "start"] },
     { from: "d-steps", to: "x-git", route: [[520, 570], [520, 650]], label: "import, merge", at: [528, 622, "start"] },
     { from: "d-image", to: "x-docker", route: [[700, 570], [700, 650]], label: "build", at: [708, 622, "start"] },
-    { from: "d-obs", to: "x-otel", route: [[1040, 570], [1040, 650]], label: "traces", at: [1048, 622, "start"] }
+    { from: "d-obs", to: "x-otel", route: [[1040, 570], [1040, 650]], label: "traces, logs", at: [1048, 622, "start"] }
   ]);
 
   var LINKS = [

@@ -6,8 +6,8 @@ import { ConfigInvalid } from './errors.js';
 
 /**
  * The process environment as jig reads it, parsed once by the CLI. Nothing else reads a variable
- * by name. The OpenTelemetry exporter still reads its own `OTEL_*` settings from the process;
- * this decides only whether tracing starts.
+ * by name. The OpenTelemetry exporters still read their own `OTEL_*` settings from the process;
+ * this decides only whether telemetry starts and whether jig's logs are exported with it.
  */
 export interface JigEnvironment {
   imageCache?: 'gha';
@@ -23,6 +23,8 @@ export interface JigEnvironment {
 export interface TelemetrySettings {
   serviceName: string;
   forwarded: Record<string, string>;
+  /** Whether jig's own log records are exported beside its traces. */
+  exportsLogs: boolean;
 }
 
 /**
@@ -48,10 +50,7 @@ export function parseEnvironment(
     codexAuthDirectory: known.JIG_CODEX_AUTH_DIR,
     homeDirectory: known.HOME ?? fallbackHomeDirectory,
     xdgConfigHome: known.XDG_CONFIG_HOME,
-    telemetry:
-      known.OTEL_EXPORTER_OTLP_ENDPOINT || known.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-        ? { serviceName: known.OTEL_SERVICE_NAME ?? 'jig', forwarded: otelVariables(variables) }
-        : undefined,
+    telemetry: telemetrySettings(known, variables),
     credential: (name) => variables[name],
   });
 }
@@ -69,11 +68,38 @@ const knownVariablesSchema = z.object({
   XDG_CONFIG_HOME: z.string().optional(),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: z.string().url().optional(),
+  OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: z.string().url().optional(),
+  OTEL_LOGS_EXPORTER: z.string().optional(),
   OTEL_SERVICE_NAME: z.string().optional(),
 });
 
+type KnownVariables = z.infer<typeof knownVariablesSchema>;
+
+/**
+ * A traces or general endpoint starts telemetry; a logs endpoint alone does not. Logs are exported
+ * once an endpoint reaches them, unless `OTEL_LOGS_EXPORTER` names `none`.
+ */
+function telemetrySettings(
+  known: KnownVariables,
+  variables: Record<string, string>,
+): TelemetrySettings | undefined {
+  if (!known.OTEL_EXPORTER_OTLP_ENDPOINT && !known.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT)
+    return undefined;
+  return {
+    serviceName: known.OTEL_SERVICE_NAME ?? 'jig',
+    forwarded: otelVariables(variables),
+    exportsLogs:
+      Boolean(known.OTEL_EXPORTER_OTLP_ENDPOINT || known.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT) &&
+      !logExportersOf(known).includes('none'),
+  };
+}
+
 function otelVariables(variables: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(variables).filter(([name]) => name.startsWith('OTEL_')));
+}
+
+function logExportersOf(known: KnownVariables): string[] {
+  return (known.OTEL_LOGS_EXPORTER ?? '').split(',').map((exporter) => exporter.trim());
 }
 
 /**
