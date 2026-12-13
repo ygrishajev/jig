@@ -1,7 +1,18 @@
 import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
-import { sandboxTelemetryEnvironment } from './open-telemetry.js';
+import { openTelemetryParts, sandboxTelemetryEnvironment } from './open-telemetry.js';
+
+describe('openTelemetryParts.startTracing', () => {
+  it('starts tracing that records spans, and shuts it down', async () => {
+    const tracing = await openTelemetryParts.startTracing(faker.word.noun());
+    const recording = tracing.tracer.startSpan(faker.word.verb()).isRecording();
+
+    const shutdown = await tracing.shutdown();
+
+    expect({ recording, shutDown: shutdown.isOk() }).toEqual({ recording: true, shutDown: true });
+  });
+});
 
 describe('sandboxTelemetryEnvironment', () => {
   it('passes the OTEL_ variables into the sandbox and switches on Claude Code telemetry', () => {

@@ -136,17 +136,19 @@ blocks, fails or finishes — carries the span of the run's invocation. The reco
 the invocation ended is exported before jig exits. The run log file and JSON console lines carry
 the same span as `trace_id`, `span_id` and `trace_flags`.
 
-Run logs go to `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, or else to `OTEL_EXPORTER_OTLP_ENDPOINT` with
-`/v1/logs` appended. `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL`, or else `OTEL_EXPORTER_OTLP_PROTOCOL`,
-chooses how: `http/protobuf` (the default), `http/json` or `grpc`. Traces always use OTLP/HTTP. For
-every exporter setting, such as headers and timeouts, a per-signal variable
-(`OTEL_EXPORTER_OTLP_LOGS_*`, `OTEL_EXPORTER_OTLP_TRACES_*`) takes precedence over the common
-`OTEL_EXPORTER_OTLP_*` one; [pino-opentelemetry-transport](https://github.com/pinojs/pino-opentelemetry-transport#configuration)
+`OTEL_EXPORTER_OTLP_LOGS_PROTOCOL`, or else `OTEL_EXPORTER_OTLP_PROTOCOL`, chooses how run logs
+are exported: `http/protobuf` (the default), `http/json` or `grpc`. Run logs go to
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` as given. Without it, over HTTP they go to
+`OTEL_EXPORTER_OTLP_ENDPOINT` with `/v1/logs` appended, or else to `http://localhost:4318/v1/logs`;
+over gRPC they go to `OTEL_EXPORTER_OTLP_ENDPOINT` as given, or else to `http://localhost:4317`.
+Traces always use OTLP/HTTP. For every exporter setting, such as headers and timeouts, a
+per-signal variable (`OTEL_EXPORTER_OTLP_LOGS_*`, `OTEL_EXPORTER_OTLP_TRACES_*`) takes precedence
+over the common `OTEL_EXPORTER_OTLP_*` one;
+[pino-opentelemetry-transport](https://github.com/pinojs/pino-opentelemetry-transport#configuration)
 reads the log settings. With only `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` set, run logs still go to
-the exporter's default, `http://localhost:4318/v1/logs` over HTTP, unless
-`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` names another; no variable turns log export off while traces
-are on. A log export that fails is reported on the console and the run carries on; one that cannot
-start leaves the run without telemetry.
+the default endpoint of their protocol unless `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` names another; no
+variable turns log export off while traces are on. A log export that fails is reported on the
+console and the run carries on; one that cannot start leaves the run without telemetry.
 
 Every `OTEL_*` variable is forwarded to the container, including `OTEL_EXPORTER_OTLP_HEADERS`.
 Each Claude Code call's exported log records carry the trace id and span id of the jig step in

@@ -436,20 +436,23 @@ export class InMemoryConfigSource implements ConfigSource {
   }
 }
 
-/** Stands in for pino's worker stream: the test decides when the worker is ready and exits. */
+/**
+ * Stands in for pino's worker stream: the test decides when the worker is ready and when, once
+ * asked to flush, it has closed. Like thread-stream's `flush`, it sets no limit on how long.
+ */
 export class FakeLogTransport extends EventEmitter implements TransportStream {
   readonly written: string[] = [];
 
-  ended = false;
+  flushed = false;
 
-  private endingFailure: Error | undefined;
+  private flushingFailure: Error | undefined;
 
-  constructor(private readonly onEnd: () => void = () => {}) {
+  constructor(private readonly onFlush: () => void = () => {}) {
     super();
   }
 
-  failEnding(failure: Error): void {
-    this.endingFailure = failure;
+  failFlushing(failure: Error): void {
+    this.flushingFailure = failure;
   }
 
   write(line: string): boolean {
@@ -457,10 +460,10 @@ export class FakeLogTransport extends EventEmitter implements TransportStream {
     return true;
   }
 
-  end(): void {
-    if (this.endingFailure) throw this.endingFailure;
-    this.ended = true;
-    this.onEnd();
+  flush(): void {
+    if (this.flushingFailure) throw this.flushingFailure;
+    this.flushed = true;
+    this.onFlush();
   }
 
   becomeReady(): void {

@@ -22,21 +22,25 @@ describe('logExport', () => {
     expect(transport.written).toEqual([kept]);
   });
 
-  it('ends the transport once its worker is ready, and closes once the worker has shut down', async () => {
+  it('asks the worker to flush once it is ready, and closes once the worker has shut down', async () => {
     const { close, transport } = setup();
 
     const closing = tracked(close());
     await nextTurn();
-    const endedBeforeReady = transport.ended;
+    const flushedBeforeReady = transport.flushed;
     transport.becomeReady();
     await nextTurn();
     const closedBeforeShutdown = closing.settled();
     transport.finishExporting();
     await closing.promise;
 
-    expect({ endedBeforeReady, endedAfterReady: transport.ended, closedBeforeShutdown }).toEqual({
-      endedBeforeReady: false,
-      endedAfterReady: true,
+    expect({
+      flushedBeforeReady,
+      flushedAfterReady: transport.flushed,
+      closedBeforeShutdown,
+    }).toEqual({
+      flushedBeforeReady: false,
+      flushedAfterReady: true,
       closedBeforeShutdown: false,
     });
   });
@@ -49,9 +53,9 @@ describe('logExport', () => {
     expect((await close()).isOk()).toBe(true);
   });
 
-  it('fails to close, without waiting on the worker, when the transport cannot be ended', async () => {
+  it('fails to close, without waiting on the worker, when the transport cannot be flushed', async () => {
     const { close, transport } = setup();
-    transport.failEnding(new Error(faker.lorem.sentence()));
+    transport.failFlushing(new Error(faker.lorem.sentence()));
     transport.becomeReady();
 
     const closed = await close();

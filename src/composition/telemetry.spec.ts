@@ -44,8 +44,8 @@ describe('startTelemetry', () => {
     transport.finishExporting();
     await shuttingDown;
 
-    expect(releasedBeforeWorkerExit).toEqual(['logs ended']);
-    expect(released).toEqual(['logs ended', 'tracing']);
+    expect(releasedBeforeWorkerExit).toEqual(['logs flushed']);
+    expect(released).toEqual(['logs flushed', 'tracing']);
   });
 
   it('still shuts tracing down when the log export failed and its worker exited', async () => {
@@ -64,7 +64,7 @@ describe('startTelemetry', () => {
   it('still shuts tracing down, and reports the failure, when the log export cannot be closed', async () => {
     const { parts, log, settings, transport, released } = setup({});
     const telemetry = await startTelemetry(settings, log, parts);
-    transport.failEnding(new Error(faker.lorem.sentence()));
+    transport.failFlushing(new Error(faker.lorem.sentence()));
     transport.becomeReady();
 
     await telemetry?.shutdown();
@@ -109,14 +109,14 @@ describe('startTelemetry', () => {
     transport.finishExporting();
 
     await expect(telemetry?.shutdown()).rejects.toBe(bug);
-    expect(released).toEqual(['logs ended', 'tracing']);
+    expect(released).toEqual(['logs flushed', 'tracing']);
   });
 
   function setup(input: { transport?: 'fails' | 'panics'; tracingShutdown?: 'fails' | 'panics' }) {
     const released: string[] = [];
     const bug = new Panic({ message: faker.lorem.sentence() });
     const tracer = mock<Tracer>();
-    const transport = new FakeLogTransport(() => released.push('logs ended'));
+    const transport = new FakeLogTransport(() => released.push('logs flushed'));
     const parts: TelemetryParts = {
       startTracing: vi.fn(async () => ({
         tracer,
