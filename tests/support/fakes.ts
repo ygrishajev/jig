@@ -442,8 +442,14 @@ export class FakeLogTransport extends EventEmitter implements TransportStream {
 
   ended = false;
 
+  private endingFailure: Error | undefined;
+
   constructor(private readonly onEnd: () => void = () => {}) {
     super();
+  }
+
+  failEnding(failure: Error): void {
+    this.endingFailure = failure;
   }
 
   write(line: string): boolean {
@@ -452,6 +458,7 @@ export class FakeLogTransport extends EventEmitter implements TransportStream {
   }
 
   end(): void {
+    if (this.endingFailure) throw this.endingFailure;
     this.ended = true;
     this.onEnd();
   }

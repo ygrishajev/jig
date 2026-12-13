@@ -24,6 +24,7 @@ import {
 } from '../../tests/support/builders.js';
 import {
   FakeAgentSession,
+  FakeLogTransport,
   InMemoryConfigSource,
   InMemoryPresetSource,
   InMemoryRunStore,
@@ -31,12 +32,13 @@ import {
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { sandcastleSessionOptions } from '../adapters/sandcastle/open-session.js';
+import { logExport } from '../adapters/telemetry/log-export.js';
 import { parseEnvironment } from '../config/environment.js';
 import type { JigConfig } from '../config/load-config.js';
 import type { RunEvent, StepLocation } from '../domain/events.js';
 import type { RunId } from '../domain/run-id.js';
 import { TracingObserver } from '../observers/tracing-observer.js';
-import type { EventSink, LogRecordSink, RunTelemetry } from '../ports/observability.js';
+import type { EventSink, LogRecordSink, RunTelemetry, WarningLog } from '../ports/observability.js';
 import type { SandboxImages } from '../ports/sandbox-images.js';
 import { runRuntimeFactory, type RunRuntimeWiring } from './run-runtime.js';
 
@@ -154,18 +156,20 @@ describe('runRuntimeFactory', () => {
     { type: 'runFinished', phase: 'done' },
     { type: 'runHalted', phase: 'designing' },
     { type: 'runFailed', phase: 'planning', reason: faker.lorem.sentence() },
+    { type: 'runBlocked', phase: 'merging', reason: faker.lorem.sentence() },
   ] as const)(
-    "exports the run's records, each in the span of the event it reports, through a run ending in $type",
+    "exports the run's records, the last included, each in the span of the event it reports, through a run ending in $type",
     async (ending) => {
       const { openRuntime } = await setup({ logLevel: 'info' });
       const { observer, spans } = inMemoryTracing();
-      const exported: string[] = [];
+      const transport = new FakeLogTransport();
+      const logs = logExport(transport, mock<WarningLog>());
       const run = aRun();
       const at: StepLocation = { phase: 'planning' };
       const scope = unwrap(
         await openRuntime().run.sandbox.openScope(run, new InMemoryRunStore(), {
           observer,
-          logRecords: { write: (line) => void exported.push(line) },
+          logRecords: logs.records,
           shutdown: async () => {},
         }),
       );
@@ -189,9 +193,13 @@ describe('runRuntimeFactory', () => {
       });
       events.publish({ ...ending, runId: run.runId });
       await scope.dispose();
+      transport.becomeReady();
+      const closing = logs.close();
+      transport.finishExporting();
+      unwrap(await closing);
 
       const [step, runSpan] = spans().map(spanIdsOf);
-      expect(exported.map(correlationOf)).toEqual([
+      expect(transport.written.map(correlationOf)).toEqual([
         { event: 'runResumed', runId: run.runId, ...runSpan },
         { event: 'stepStarted', runId: run.runId, ...step },
         { event: 'agentToolCall', runId: run.runId, ...step },

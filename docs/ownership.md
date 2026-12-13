@@ -127,10 +127,12 @@ when it panics. A cleanup failure after successful work is the result; after fai
 logged and the work's failure is kept (`reportCleanup` in `src/app/report-cleanup.ts`). The first
 panic propagates as thrown.
 
-A run releases its sandbox session, then its scope, then telemetry, then the lock. Telemetry's
-shutdown (`startTelemetry` in `src/adapters/telemetry/open-telemetry.ts`) waits for the log
-export's worker to export the last record before it shuts tracing down, and reports a failure of
-either to the console log, never to the run log being exported.
+A run releases its sandbox session, then its scope, then telemetry, then the lock. Telemetry
+(`startTelemetry` in `src/composition/telemetry.ts`, over the OpenTelemetry parts in
+`src/adapters/telemetry/`) releases through the same helpers: its shutdown waits for the log
+export's worker to export the last record before it shuts tracing down, shuts tracing down even
+when the export fails to close or to start, and reports a failure of either to the console log,
+never to the run log being exported.
 `runRuntimeFactory` in `src/composition/run-runtime.ts` constructs the adapters; opening a runtime
 opens no sandbox, image or run log. `acquireRunScope` in `src/app/run-scope.ts` decides the order
 over the parts composition supplies: the run's reporting (wired in

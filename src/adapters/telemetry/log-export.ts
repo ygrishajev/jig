@@ -1,7 +1,10 @@
+import { Result } from 'better-result';
 import { createRequire } from 'node:module';
 import { pino } from 'pino';
 
+import { messageOf } from '../../failures/messages.js';
 import type { LogRecordSink, SpanIdentity, WarningLog } from '../../ports/observability.js';
+import { TelemetryFailed } from './telemetry-failed.js';
 
 /** The worker stream `pino.transport` returns, as far as the export drives it. */
 export interface TransportStream {
@@ -18,7 +21,7 @@ export interface LogExport {
    * Waits for the worker to be ready, then for it to export every record written so far and
    * shut its logger provider down. A record written once closing has begun is dropped.
    */
-  close(): Promise<void>;
+  close(): Promise<Result<void, TelemetryFailed>>;
 }
 
 /**
@@ -41,8 +44,13 @@ export function logExport(transport: TransportStream, log: WarningLog): LogExpor
       const keepingProcessAlive = setInterval(() => {}, KEEP_ALIVE_INTERVAL_MS);
       try {
         await Promise.race([ready, closed]);
-        transport.end();
-        await closed;
+        const ended = Result.try({
+          try: () => transport.end(),
+          catch: (cause) =>
+            new TelemetryFailed({ message: `The log export did not end: ${messageOf(cause)}` }),
+        });
+        if (ended.isOk()) await closed;
+        return ended;
       } finally {
         clearInterval(keepingProcessAlive);
       }
@@ -62,13 +70,21 @@ const KEEP_ALIVE_INTERVAL_MS = 60_000;
  * over before it is ready, and a run's logger is built later, over a plain sink; the logger built
  * here announces pino's default format, which every jig logger writes.
  */
-export function openOpenTelemetryTransport(serviceName: string): TransportStream {
-  const transport = pino.transport({
-    target: createRequire(import.meta.url).resolve(TRANSPORT_PACKAGE),
-    options: { loggerName: 'jig', resourceAttributes: { 'service.name': serviceName } },
+export function openOpenTelemetryTransport(
+  serviceName: string,
+): Result<TransportStream, TelemetryFailed> {
+  return Result.try({
+    try: () => {
+      const transport = pino.transport({
+        target: createRequire(import.meta.url).resolve(TRANSPORT_PACKAGE),
+        options: { loggerName: 'jig', resourceAttributes: { 'service.name': serviceName } },
+      });
+      pino(transport);
+      return transport;
+    },
+    catch: (cause) =>
+      new TelemetryFailed({ message: `The log export did not start: ${messageOf(cause)}` }),
   });
-  pino(transport);
-  return transport;
 }
 
 const TRANSPORT_PACKAGE = 'pino-opentelemetry-transport';

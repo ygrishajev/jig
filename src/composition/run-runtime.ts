@@ -11,7 +11,6 @@ import { createRunLogger } from '../adapters/logging/create-logger.js';
 import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import { RepositoryRunStores } from '../adapters/run-store/repository-run-stores.js';
 import { stepCredentials } from '../adapters/sandcastle/open-session.js';
-import { startTelemetry } from '../adapters/telemetry/open-telemetry.js';
 import type { RunRuntime, RunSandbox, RuntimeRequest, StartingPoint } from '../app/api.js';
 import { acquireRunScope, type RunReporting, type RunScopeParts } from '../app/run-scope.js';
 import { ensureSandboxImage } from '../app/sandbox-image.js';
@@ -36,6 +35,7 @@ import {
   type SettingsWiring,
   systemClock,
 } from './runtime-wiring.js';
+import { startTelemetry } from './telemetry.js';
 
 export type RunRuntimeWiring = ConsoleWiring & ImageWiring & SessionWiring & SettingsWiring;
 

@@ -56,11 +56,31 @@ describe('RunEvents', () => {
   });
 
   it('hands each event to the observers inside its scope, isolating each from the others', () => {
+    const { events, heard, failures } = setup({ scope: 'delivers' });
+
+    events.publish({ type: 'runFinished', runId: runId(), phase: 'done' });
+
+    expect(heard).toEqual(['opened runFinished', 'heard runFinished', 'closed runFinished']);
+    expect(failures).toHaveLength(1);
+  });
+
+  it('keeps the run going when its scope fails', () => {
+    const { events, heard, failures } = setup({ scope: 'fails' });
+
+    expect(() =>
+      events.publish({ type: 'runFinished', runId: runId(), phase: 'done' }),
+    ).not.toThrow();
+    expect(heard).toEqual([]);
+    expect(failures).toHaveLength(1);
+  });
+
+  function setup(input: { scope: 'delivers' | 'fails' }) {
     const events = new RunEvents();
     const heard: string[] = [];
     const failures: unknown[] = [];
     const scope: RunEventScope = {
       dispatch: (event, deliver) => {
+        if (input.scope === 'fails') throw new Error(faker.lorem.sentence());
         heard.push(`opened ${event.type}`);
         deliver();
         heard.push(`closed ${event.type}`);
@@ -77,28 +97,8 @@ describe('RunEvents', () => {
       (error) => failures.push(error),
       scope,
     );
-
-    events.publish({ type: 'runFinished', runId: runId(), phase: 'done' });
-
-    expect(heard).toEqual(['opened runFinished', 'heard runFinished', 'closed runFinished']);
-    expect(failures).toHaveLength(1);
-  });
-
-  it('keeps the run going when its scope fails', () => {
-    const events = new RunEvents();
-    const failures: unknown[] = [];
-    const scope: RunEventScope = {
-      dispatch: () => {
-        throw new Error(faker.lorem.sentence());
-      },
-    };
-    observeAll(events, [], (error) => failures.push(error), scope);
-
-    expect(() =>
-      events.publish({ type: 'runFinished', runId: runId(), phase: 'done' }),
-    ).not.toThrow();
-    expect(failures).toHaveLength(1);
-  });
+    return { events, heard, failures };
+  }
 });
 
 function captured(act: () => void): unknown {

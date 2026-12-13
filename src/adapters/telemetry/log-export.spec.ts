@@ -5,6 +5,7 @@ import { mock } from 'vitest-mock-extended';
 import { FakeLogTransport } from '../../../tests/support/fakes.js';
 import type { WarningLog } from '../../ports/observability.js';
 import { logExport } from './log-export.js';
+import { TelemetryFailed } from './telemetry-failed.js';
 
 describe('logExport', () => {
   it('hands the transport every record written before closing, and drops one written after', async () => {
@@ -45,7 +46,17 @@ describe('logExport', () => {
 
     transport.finishExporting();
 
-    await expect(close()).resolves.toBeUndefined();
+    expect((await close()).isOk()).toBe(true);
+  });
+
+  it('fails to close, without waiting on the worker, when the transport cannot be ended', async () => {
+    const { close, transport } = setup();
+    transport.failEnding(new Error(faker.lorem.sentence()));
+    transport.becomeReady();
+
+    const closed = await close();
+
+    expect(closed.isErr() && closed.error).toBeInstanceOf(TelemetryFailed);
   });
 
   it('reports a failed export to the log it was given', () => {
@@ -65,7 +76,7 @@ describe('logExport', () => {
   }
 });
 
-function tracked(promise: Promise<void>) {
+function tracked(promise: Promise<unknown>) {
   let settled = false;
   void promise.then(() => {
     settled = true;
