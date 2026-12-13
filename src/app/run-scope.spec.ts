@@ -12,6 +12,7 @@ import {
   SteppingClock,
 } from '../../tests/support/fakes.js';
 import { unwrap } from '../../tests/support/unwrap.js';
+import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import { ConfigInvalid } from '../config/errors.js';
 import type { RunIdentity } from '../domain/run-state.js';
 import {
@@ -27,12 +28,13 @@ import type {
   RunTelemetry,
   WarningLog,
 } from '../ports/observability.js';
+import type { PendingAgentCalls } from '../ports/pending-agent-calls.js';
 import { acquireRunScope, type SandboxStartLog } from './run-scope.js';
 import type { SandboxOpenFailure } from './sandbox-runtime.js';
 
 describe('acquireRunScope', () => {
   it("hands the engine the run's sandbox, workspace, store and events, and closes the sandbox when asked", async () => {
-    const { open, session, workspace, events } = setup({});
+    const { open, session, workspace, events, recordedTo } = setup({});
     const store = new InMemoryRunStore();
 
     const scope = unwrap(await open(store));
@@ -40,6 +42,7 @@ describe('acquireRunScope', () => {
     expect(scope.engineDependencies.ports).toEqual({ agent: session, workspace });
     expect(scope.engineDependencies.store).toBe(store);
     expect(scope.engineDependencies.events).toBe(events);
+    expect(scope.engineDependencies.calls).toBe(recordedTo());
     expect(session.closed).toBe(false);
     unwrap(await scope.closeSession());
     expect(session.closed).toBe(true);
@@ -159,6 +162,8 @@ describe('acquireRunScope', () => {
     const disposals: { sessionClosed: boolean }[] = [];
     const startedWith: (CurrentTraceContext | undefined)[] = [];
     let attempts = 0;
+    const calls = new InMemoryPendingAgentCalls();
+    let sessionCalls: PendingAgentCalls | undefined;
     const parts = {
       settings: runSettings({ maxStepRetries: 2, retryDelayMs: 0 }),
       clock: new SteppingClock(),
@@ -173,13 +178,16 @@ describe('acquireRunScope', () => {
           },
         };
       },
+      pendingAgentCalls: () => calls,
       openSession: async (
         _run: RunIdentity,
         _events: EventSink,
+        recordsTo: PendingAgentCalls,
         traceContext: CurrentTraceContext | undefined,
       ) => {
         startedWith.push(traceContext);
         attempts++;
+        sessionCalls = recordsTo;
         if (input.openPanic) throw input.openPanic;
         const failure = failures.shift();
         return failure ? Result.err(failure) : Result.ok(session);
@@ -200,6 +208,7 @@ describe('acquireRunScope', () => {
       run: () => ({ runId: state.runId, baseBranch: state.baseBranch }),
       startedWith,
       openAttempts: () => attempts,
+      recordedTo: () => sessionCalls,
       disposals: () => disposals,
     };
   }

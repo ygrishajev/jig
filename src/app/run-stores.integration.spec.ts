@@ -4,7 +4,7 @@ import path from 'node:path';
 import { simpleGit } from 'simple-git';
 import { describe, expect, it } from 'vitest';
 
-import { aJigConfig, aRunState } from '../../tests/support/builders.js';
+import { aJigConfig, aRunState, aSaveStamping } from '../../tests/support/builders.js';
 import { createRemote } from '../../tests/support/temp-repo.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { LocalRunStore } from '../adapters/local-store/local-run-store.js';
@@ -17,7 +17,7 @@ describe('openRunStore', () => {
   it('adds required stores once while keeping configured stores', async () => {
     const { repoRoot, config, state } = await setup();
     const store = unwrap(
-      await openRunStore(new RepositoryRunStores(repoRoot), config, [
+      await openRunStore(new RepositoryRunStores(repoRoot, aSaveStamping()), config, [
         'git-remote',
         'local',
         'git-remote',
@@ -36,14 +36,18 @@ describe('openRunStore', () => {
     const checkpoint = await commitOn(repoRoot, branch);
     unwrap(
       await unwrap(
-        await openRunStore(new RepositoryRunStores(repoRoot), config, ['git-remote']),
+        await openRunStore(new RepositoryRunStores(repoRoot, aSaveStamping()), config, [
+          'git-remote',
+        ]),
       ).save(deferred),
     );
     await simpleGit(repoRoot).branch(['-D', branch]);
 
     const resumed = unwrap(
       await unwrap(
-        await openRunStore(new RepositoryRunStores(repoRoot), config, ['git-remote']),
+        await openRunStore(new RepositoryRunStores(repoRoot, aSaveStamping()), config, [
+          'git-remote',
+        ]),
       ).load(deferred.runId),
     );
 
@@ -57,13 +61,17 @@ describe('openRunStore', () => {
     await commitOn(repoRoot, runBranchFor(deferred.runId));
     unwrap(
       await unwrap(
-        await openRunStore(new RepositoryRunStores(repoRoot), config, ['git-remote']),
+        await openRunStore(new RepositoryRunStores(repoRoot, aSaveStamping()), config, [
+          'git-remote',
+        ]),
       ).save(deferred),
     );
     const elsewhere = await cloneOf();
 
     const loaded = await unwrap(
-      await openRunStore(new RepositoryRunStores(elsewhere), config, ['git-remote']),
+      await openRunStore(new RepositoryRunStores(elsewhere, aSaveStamping()), config, [
+        'git-remote',
+      ]),
     ).load(deferred.runId);
 
     expect(loaded.isErr() && loaded.error._tag).toBe('RunCodeUnavailable');
@@ -75,7 +83,9 @@ describe('openRunStore', () => {
     const checkpoint = await commitOn(repoRoot, branch);
     unwrap(
       await unwrap(
-        await openRunStore(new RepositoryRunStores(repoRoot), config, ['git-remote']),
+        await openRunStore(new RepositoryRunStores(repoRoot, aSaveStamping()), config, [
+          'git-remote',
+        ]),
       ).save(deferred),
     );
     await simpleGit(repoRoot).push(['origin', `${checkpoint}:refs/heads/${branch}`]);
@@ -83,7 +93,9 @@ describe('openRunStore', () => {
 
     const resumed = unwrap(
       await unwrap(
-        await openRunStore(new RepositoryRunStores(elsewhere), config, ['git-remote']),
+        await openRunStore(new RepositoryRunStores(elsewhere, aSaveStamping()), config, [
+          'git-remote',
+        ]),
       ).load(deferred.runId),
     );
 

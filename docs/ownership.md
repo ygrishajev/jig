@@ -88,7 +88,8 @@ environment, saved credentials, config, preset directories.
 
 - **Status and presets.** `readRunStatus` and `listPresets` take the context composition captured
   and narrow capabilities. Status reads metrics and documents through `RunRecords` in
-  `src/ports/run-records.ts`, implemented by `src/adapters/local-store/local-run-records.ts`.
+  `src/ports/run-records.ts`, implemented by `src/adapters/local-store/local-run-records.ts`,
+  which totals the agent calls of the run's state with this machine's `metrics.jsonl`.
 - **Run.** The handler in `src/cli/commands/run.ts` reads the request file or standard input
   through the `RequestInputs` it is given, so unusable input calls no operation. `startOrResumeRun`
   prepares the repository, applies the preset (nobody picking refuses the run) and only then asks
@@ -131,7 +132,9 @@ A run releases its sandbox session, then its scope, then telemetry, then the loc
 opens no sandbox, image or run log. `acquireRunScope` in `src/app/run-scope.ts` decides the order
 over the parts composition supplies: the run's reporting (wired in
 `src/composition/observed-events.ts`), the sandbox start retried under `transientRetryPolicy`, the
-workspace, and the `EngineDependencies` built from them. Each run gets its own events, metrics and
+workspace, and the `EngineDependencies` built from them, with the run's `PendingAgentCalls`
+(`src/ports/pending-agent-calls.ts`) that the sandbox records each finished agent call to and the
+engine's checkpoints save. Each run gets its own events, metrics and
 workspace; the console log is shared, and a run's log file stays open for the life of the process.
 
 Stores are built by `src/adapters/run-store/repository-run-stores.ts` behind `RunStoreCatalog` in

@@ -333,7 +333,7 @@ svg text{font-family:var(--sans)}
     ["Open the run stores", "openRunStore picks configured and required stores; RepositoryRunStores builds local, git-remote or a module path.", "infra"],
     ["Start the run", "a new id or --id; the base branch is the current branch. A finished run is returned as it is.", "domain"],
     ["Make sure the image is current", "ensureSandboxImage rebuilds only what changed.", "domain"],
-    ["Open the run scope", "telemetry, then the sandbox (retried if it fails to start), run.log, metrics.jsonl and the observers.", "infra"],
+    ["Open the run scope", "telemetry, then the sandbox (retried if it fails to start), run.log, metrics.jsonl, the observers and the run's pending agent calls.", "infra"],
     ["runEngine(runFlow)", "until the run is done, halted, blocked or stuck.", "domain"],
     ["Write the result", "invocationRecord (src/app/invocation-record.ts) decides the result and each document's text, PR footer included; RunArtefacts serializes result.json with metrics and replaces or removes design.md, plan.md, design-review.md and PR_DESCRIPTION.md.", "infra"],
     ["Close", "withResource: sandbox closed, scope disposed, traces flushed, lock released, runtime disposed; each release attempted.", "step"]
@@ -348,7 +348,7 @@ svg text{font-family:var(--sans)}
     ["Peek at the run", "the freshest copy in every configured store; no branch or ref moves.", "infra"],
     ["Documents", "design.md, plan.md, design-review.md and PR_DESCRIPTION.md, when written.", "step"],
     ["Slices", "status of each, with the last reviewer feedback.", "domain"],
-    ["So far", "RunRecords (src/ports/run-records.ts): MetricsLog's summary of metrics.jsonl, and its line from src/app/run-summary.ts, shown once a step has run: slices, review rounds, tokens, cost, time.", "domain"]
+    ["So far", "RunRecords.metricsSummary(state) (src/ports/run-records.ts): the whole run's agent calls, reported tokens and cost from the saved state, and this machine's slices, review rounds and time from metrics.jsonl; its line from src/app/run-summary.ts is shown once a step or an agent call has run.", "domain"]
   ]);
   var cTInitAgent = flowCv("ia", "jig init", "initRepository in src/app/init-sandbox.ts. The planner sets up the toolchain; the sandbox proves it.", [
     ["Write the starter files", ".sandcastle/Dockerfile, its .gitignore, jig.config.json — only those missing.", "step"],
@@ -377,7 +377,7 @@ svg text{font-family:var(--sans)}
     ["Run the step", "it gets state, ports and settings; returns Result<Outcome, StepFailure> without mutating state.", "step"],
     ["applyOutcome", "a pure reducer folds the outcome's data into the state.", "domain"],
     ["Pick the next phase", "the node's transition for the outcome; guards take the first that holds.", "domain"],
-    ["Save", "RunStore.save after every transition — the checkpoint.", "infra"],
+    ["Save", "checkpointWithAgentCalls (src/flow/checkpoint.ts) after every transition, on a block and on leaving a halt: the agent calls pending since the last save go into the state, and leave the pending list only once the save succeeds.", "infra"],
     ["Publish events", "stepStarted, stepFinished, phaseChanged and the rest, to the observers.", "infra"],
     ["Stop", "at a final (done, stuck) or the halt (paused).", "step"]
   ], { h: 60, gap: 14 });
@@ -481,10 +481,10 @@ svg text{font-family:var(--sans)}
     ["run.log", "always JSON, one file per run.", "infra"]
   ]);
   var cFMetrics = flowCv("om", "Metrics", "src/observers/metrics.ts.", [
-    ["agentUsage events", "cost and tokens from each agent's own raw stream.", "infra"],
-    ["MetricsObserver", "attributes each agent call to the step it ran in.", "domain"],
-    ["metrics.jsonl", "one line per step, agent call and retry, across every invocation.", "infra"],
-    ["MetricsLog.summary", "summarizeMetrics (src/domain/metrics.ts) over the log, for result.json, the PR footer and jig status.", "domain"]
+    ["MetricsObserver", "one record per finished step and per step retry.", "domain"],
+    ["metrics.jsonl", "this machine's step and retry records, across its invocations; no agent calls.", "infra"],
+    ["Agent calls", "saved in run state (agentCalls, src/domain/agent-call.ts) with every checkpoint, so every copy carries the whole run's.", "infra"],
+    ["summarizeMetrics", "src/domain/metrics.ts: wholeRun from the state's calls, thisMachine from the log, for result.json, the PR footer and jig status.", "domain"]
   ]);
   var cFTrace = flowCv("ot", "Tracing", "src/observers/tracing-observer.ts, src/adapters/telemetry.", [
     ["OTEL endpoint set?", "otherwise the SDK is never loaded.", "step"],
@@ -505,7 +505,8 @@ svg text{font-family:var(--sans)}
     ["sandbox.run", "the agent for the role — claude, opencode or codex — with an idle timeout.", "ext"],
     ["Read the tagged result", "the last <jig-output> JSON in the reply, validated with zod.", "domain"],
     ["Unusable result", "one correction in the same session (--continue; codex exec resume --last).", "fail"],
-    ["Stream events", "tool calls, messages and usage, published as run events.", "infra"]
+    ["Stream events", "tool calls, messages and usage, published as run events.", "infra"],
+    ["Record the call", "each finished call, a correction included, goes to the run's PendingAgentCalls with its role, configured agent and model, timing, ending and reported usage; no prompt or reply.", "domain"]
   ]);
   var cFExec = flowCv("xe", "Exec", "Commands in the run's container.", [
     ["sandbox.exec", "verifyCommand and init's checks, in the same warm container.", "ext"],

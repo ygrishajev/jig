@@ -1,7 +1,8 @@
 import type { Result } from 'better-result';
 
-import type { MetricsSummary } from '../../domain/metrics.js';
+import { type MetricsSummary, summarizeMetrics } from '../../domain/metrics.js';
 import type { RunId } from '../../domain/run-id.js';
+import type { RunState } from '../../domain/run-state.js';
 import type { LocalStateUnwritable } from '../../ports/local-state.js';
 import type {
   InvocationRecord,
@@ -12,7 +13,10 @@ import type { MetricsLogCorrupt } from '../../ports/run-state-failures.js';
 import { MetricsLog } from './metrics-log.js';
 import { RunArtefacts } from './run-artefacts.js';
 
-/** What `.jig/<id>/state/` holds for a run on this machine: its metrics log and its documents. */
+/**
+ * What `.jig/<id>/state/` holds for a run on this machine: its metrics log and its documents.
+ * The run's agent calls come from its state, so its totals hold wherever the calls ran.
+ */
 export class LocalRunRecords implements InvocationRecords {
   private readonly artefacts: RunArtefacts;
 
@@ -20,8 +24,10 @@ export class LocalRunRecords implements InvocationRecords {
     this.artefacts = new RunArtefacts(repoRoot);
   }
 
-  metricsSummary(runId: RunId): Result<MetricsSummary, MetricsLogCorrupt> {
-    return new MetricsLog(this.repoRoot, runId).summary();
+  metricsSummary(state: RunState): Result<MetricsSummary, MetricsLogCorrupt> {
+    return new MetricsLog(this.repoRoot, state.runId)
+      .readAll()
+      .map((records) => summarizeMetrics(state.agentCalls, records));
   }
 
   documents(runId: RunId): RunDocumentFile[] {

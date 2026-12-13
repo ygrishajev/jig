@@ -8,20 +8,47 @@ Local artifacts live in `.jig/<id>/state/`. jig writes `result.json` and the ava
 documents each time `jig run` reports an outcome. `jig status <id>` lists the documents
 available on the current machine.
 
-| File                | Contents                                                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `result.json`       | Outcome fields: `status` (`done`, `halted`, `blocked`, `stuck`), `complete` (true for `done`), `blockedReason`, and `metrics`. |
-| `design.md`         | Current design, including any revisions requested during design review.                                                        |
-| `plan.md`           | Current implementation plan.                                                                                                   |
-| `design-review.md`  | Review findings, evidence, uncertainty, planner responses, and unresolved decisions.                                           |
-| `PR_DESCRIPTION.md` | Generated pull request description with a metrics summary; see [pull request description](#pull-request-description).          |
-| `run.log`           | Run log.                                                                                                                       |
-| `metrics.jsonl`     | One record per step or agent call, including planning and design review.                                                       |
+| File                | Contents                                                                                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `result.json`       | Outcome fields: `status` (`done`, `halted`, `blocked`, `stuck`), `complete` (true for `done`), `blockedReason`, and `metrics`; see [run metrics](#run-metrics). |
+| `design.md`         | Current design, including any revisions requested during design review.                                                                                         |
+| `plan.md`           | Current implementation plan.                                                                                                                                    |
+| `design-review.md`  | Review findings, evidence, uncertainty, planner responses, and unresolved decisions.                                                                            |
+| `PR_DESCRIPTION.md` | Generated pull request description with a metrics summary; see [pull request description](#pull-request-description).                                           |
+| `run.log`           | Run log.                                                                                                                                                        |
+| `metrics.jsonl`     | One record per step and per step retry this machine ran, including planning and design review. It holds no agent-call records.                                  |
 
 `design-review.md` preserves the documents as first reviewed and indicates how far
 the review progressed. A pending review is never reported as approved. Unresolved
 findings also appear in the saved run's `blockedReason`, which `jig status` can show
 on a machine without the local report files.
+
+## Run metrics
+
+`metrics` in `result.json`, the summary line of `jig status` and the footer of
+`PR_DESCRIPTION.md` report two scopes:
+
+- **Whole run** (`wholeRun`): every agent call the run saved in its state, on any machine
+  and in any invocation: `calls`, and `costUsd` and `tokens` with `costReported` and
+  `tokensReported`, the number of calls each total covers. Cost and tokens are what the
+  agents reported; jig does not estimate them. A total is absent, and shown as unknown,
+  when no call reported it, so unknown usage never reads as zero; a total that only some
+  calls reported names how many of them it covers.
+- **This machine** (`thisMachine`): `steps`, `retries`, `reviewRounds`, `slicesCommitted`,
+  `linesChanged` and `durationMs`, from `metrics.jsonl` on the machine that reports them.
+
+Each agent call, a correction after unusable output and each retried attempt included, is
+one record in the run's saved state. A record names the call's role, the agent and model
+alias the config chose for it, when it started, how long it took, whether it replied, went
+idle past `agentIdleTimeoutSeconds` or failed otherwise, and the usage the agent reported;
+it holds no prompt or reply. The record schema is `agentCallSchema` in
+[`src/domain/agent-call.ts`](../src/domain/agent-call.ts).
+
+Call records reach the saved state with the saves the run already makes: after each step,
+when a step blocks the run, and when a run leaves a pause. A call still running when the
+process stops, and calls finished after the last save of a process that died or of a step
+that failed fatally, are not recorded, so an interrupted run's whole-run totals are lower
+bounds.
 
 ## Pull request description
 
@@ -73,6 +100,11 @@ Set `JIG_IMAGE_CACHE=gha` to use the GitHub Actions cache through buildx.
 
 Use the same config and preset when resuming. `jig status` reads the saved state without
 updating local branches.
+
+Every copy of a run carries its run ID, its agent-call records, and, stamped by each save,
+the save counter `revision`, the `jigVersion` that saved it and the save time `savedAt`.
+One save writes the same values to every configured store. The schema of a saved run is
+`runStateSchema` in [`src/domain/run-state.ts`](../src/domain/run-state.ts).
 
 ### Custom stores
 

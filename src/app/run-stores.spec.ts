@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { aJigConfig, aRunState } from '../../tests/support/builders.js';
+import { aJigConfig, aRunState, aSaveStamping } from '../../tests/support/builders.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { LocalRunStore } from '../adapters/local-store/local-run-store.js';
 import { RepositoryRunStores } from '../adapters/run-store/repository-run-stores.js';
@@ -11,7 +11,10 @@ import { openRunStore } from './run-stores.js';
 describe('openRunStore', () => {
   it('saves to the local store by default', async () => {
     const repoRoot = await tempDirectory('jig-stores-');
-    const store = (await openRunStore(new RepositoryRunStores(repoRoot), aJigConfig())).unwrap();
+    const stamping = aSaveStamping();
+    const store = (
+      await openRunStore(new RepositoryRunStores(repoRoot, stamping), aJigConfig())
+    ).unwrap();
     const state = aRunState();
 
     await store.save(state);
@@ -19,6 +22,8 @@ describe('openRunStore', () => {
     expect((await new LocalRunStore(repoRoot).load(state.runId)).unwrap()).toEqual({
       ...state,
       revision: state.revision + 1,
+      jigVersion: stamping.jigVersion,
+      savedAt: expect.any(String),
     });
   });
 
@@ -33,17 +38,26 @@ describe('openRunStore', () => {
        });`,
     );
     const runStores = ['memory-store.mjs', 'local'];
+    const stamping = aSaveStamping();
     const store = (
-      await openRunStore(new RepositoryRunStores(repoRoot), aJigConfig({ runStores }))
+      await openRunStore(new RepositoryRunStores(repoRoot, stamping), aJigConfig({ runStores }))
     ).unwrap();
     const state = aRunState();
 
     await store.save(state);
 
-    const saved = { ...state, revision: state.revision + 1 };
+    const saved = {
+      ...state,
+      revision: state.revision + 1,
+      jigVersion: stamping.jigVersion,
+      savedAt: expect.any(String),
+    };
     expect((await new LocalRunStore(repoRoot).load(state.runId)).unwrap()).toEqual(saved);
     const reopened = (
-      await openRunStore(new RepositoryRunStores(repoRoot), aJigConfig({ runStores }))
+      await openRunStore(
+        new RepositoryRunStores(repoRoot, aSaveStamping()),
+        aJigConfig({ runStores }),
+      )
     ).unwrap();
     expect((await reopened.load(state.runId)).unwrap()).toEqual(saved);
   });

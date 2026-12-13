@@ -8,6 +8,7 @@ import {
   aMetricsSummary,
   aRejectedReview,
   aRunState,
+  aSaveStamping,
   aSlice,
   presetName,
   runSettings,
@@ -25,6 +26,7 @@ import {
   SteppingClock,
 } from '../../tests/support/fakes.js';
 import { unwrap } from '../../tests/support/unwrap.js';
+import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import {
   claimPublication,
   commentMarker,
@@ -819,6 +821,7 @@ describe('implementGithubIssue', () => {
         workspace: mock<Workspace>(),
       },
       store,
+      calls: new InMemoryPendingAgentCalls(),
       events: new RecordingEventSink(),
       clock: new SteppingClock(),
       settings: runSettings({ maxStepRetries: 0, ...settings }),
@@ -844,6 +847,7 @@ describe('implementGithubIssue', () => {
     const openRuntime = vi.fn((request: RuntimeRequest) => ({
       run: {
         config: { ...aJigConfig(), ...request.config },
+        ...aSaveStamping(),
         log,
         lockRun: async () => Result.ok(async () => undefined),
         runStores: {

@@ -55,6 +55,20 @@ describe('usageFromStreamLine', () => {
     });
   });
 
+  it('keeps a count the event leaves out unknown and a reported zero as zero', () => {
+    const output = count();
+
+    const result = usageFromStreamLine(
+      JSON.stringify({
+        type: 'result',
+        total_cost_usd: 0,
+        usage: { input_tokens: 0, output_tokens: output },
+      }),
+    );
+
+    expect(result).toStrictEqual({ costUsd: 0, tokens: { input: 0, output } });
+  });
+
   it('ignores lines that report no usage', () => {
     expect(usageFromStreamLine(faker.lorem.sentence())).toBeUndefined();
     expect(

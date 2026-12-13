@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { codexLogin } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
-import { AGENT_NAMES } from '../../config/agent-policy.js';
 import { ConfigInvalid } from '../../config/errors.js';
+import { AGENT_NAMES } from '../../domain/agent-name.js';
 import { SandboxCredentialsInvalid } from '../../ports/agent-session.js';
 import { agentLauncher, AGENTS, collectCredentials } from './agents.js';
 

@@ -24,7 +24,7 @@ import type { JigEnvironment } from '../config/environment.js';
 import { type JigConfig, runSettingsFrom } from '../config/load-config.js';
 import type { RunSettings } from '../domain/settings.js';
 import { LoggingObserver } from '../observers/logging-observer.js';
-import type { LogFormat } from '../ports/observability.js';
+import type { Clock, LogFormat } from '../ports/observability.js';
 import type { RunSession } from '../ports/run-session.js';
 import type { SandboxImages } from '../ports/sandbox-images.js';
 import { observedEvents } from './observed-events.js';
@@ -64,6 +64,8 @@ export interface SandboxSetting {
   environment: JigEnvironment;
   log: Logger;
 }
+
+export const systemClock: Clock = { now: () => Date.now() };
 
 export const productionConsole: ConsoleWiring = {
   logLevel: 'info',

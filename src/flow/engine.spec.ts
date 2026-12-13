@@ -11,6 +11,7 @@ import { mock } from 'vitest-mock-extended';
 import {
   aContext,
   aFeaturePlan,
+  anAgentCall,
   anApprovedDesignReview,
   anImplementation,
   aRunState,
@@ -20,6 +21,7 @@ import {
 } from '../../tests/support/builders.js';
 import { InMemoryRunStore, RecordingEventSink, SteppingClock } from '../../tests/support/fakes.js';
 import { unwrap } from '../../tests/support/unwrap.js';
+import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import { DesignUnresolved, PlanNotCovered } from '../domain/errors.js';
 import type { Outcome } from '../domain/outcome.js';
 import { type RunState } from '../domain/run-state.js';
@@ -83,6 +85,81 @@ describe('runEngine', () => {
     await settle(aDescribedRun({ phase: 'context' }));
 
     expect(store.saved.map((saved) => saved.phase)).toEqual(['planning', 'done']);
+  });
+
+  it("saves each step's agent calls, retried attempts included, with the save after it and no other", async () => {
+    const calls = new InMemoryPendingAgentCalls();
+    const earlier = anAgentCall();
+    const [failedAttempt, retried, planned] = [anAgentCall(), anAgentCall(), anAgentCall()];
+    let attempts = 0;
+    const { settle, store } = setup({
+      calls,
+      settings: runSettings({ maxStepRetries: 1 }),
+      flow: linearFlow({
+        context: async () => {
+          attempts++;
+          calls.record(attempts === 1 ? failedAttempt : retried);
+          return attempts === 1
+            ? Result.err(new AgentRunFailed({ message: faker.lorem.sentence() }))
+            : Result.ok({ type: 'contextBuilt', context: aContext() });
+        },
+        planning: async () => {
+          calls.record(planned);
+          return Result.ok({ type: 'featurePlanned', plan: aFeaturePlan() });
+        },
+      }),
+    });
+
+    const { state } = await settle(aDescribedRun({ phase: 'context', agentCalls: [earlier] }));
+
+    expect(store.saved.map((saved) => saved.agentCalls)).toEqual([
+      [earlier, failedAttempt, retried],
+      [earlier, failedAttempt, retried, planned],
+    ]);
+    expect(state.agentCalls).toEqual([earlier, failedAttempt, retried, planned]);
+    expect(calls.snapshot()).toEqual([]);
+  });
+
+  it('saves the agent calls of a step that blocked the run with the one save that blocks it', async () => {
+    const calls = new InMemoryPendingAgentCalls();
+    const call = anAgentCall({ ending: 'idleTimeout', usage: undefined });
+    const { settle, store } = setup({
+      calls,
+      settings: runSettings({ maxStepRetries: 0 }),
+      flow: linearFlow({
+        context: async () => {
+          calls.record(call);
+          return Result.err(new AgentRunFailed({ message: faker.lorem.sentence() }));
+        },
+      }),
+    });
+
+    const { status, state } = await settle(aDescribedRun({ phase: 'context' }));
+
+    expect(status).toBe('blocked');
+    expect(store.saved).toHaveLength(1);
+    expect(store.saved[0].agentCalls).toEqual([call]);
+    expect(state.agentCalls).toEqual([call]);
+  });
+
+  it('saves calls still pending when a run leaves its pause', async () => {
+    const calls = new InMemoryPendingAgentCalls();
+    const pending = anAgentCall();
+    calls.record(pending);
+    const { settle, store } = setup({
+      calls,
+      flow: haltingFlow({
+        beforeHalt: unused,
+        afterHalt: async () => Result.ok({ type: 'featurePlanned', plan: aFeaturePlan() }),
+      }),
+    });
+
+    await settle(aDescribedRun({ phase: 'paused' }));
+
+    expect(store.saved.map((saved) => [saved.phase, saved.agentCalls])).toEqual([
+      ['planning', [pending]],
+      ['done', [pending]],
+    ]);
   });
 
   it('starts from the saved phase without re-running earlier steps', async () => {
@@ -642,6 +719,7 @@ describe('runEngine', () => {
     settings?: RunSettings;
     events?: EventSink;
     store?: RunStore;
+    calls?: InMemoryPendingAgentCalls;
     clockStepMs?: number;
   }) {
     const store = new InMemoryRunStore();
@@ -649,6 +727,7 @@ describe('runEngine', () => {
     const dependencies = {
       ports: { agent: mock<AgentSession>(), workspace: mock<Workspace>() },
       store: input.store ?? store,
+      calls: input.calls ?? new InMemoryPendingAgentCalls(),
       events: input.events ?? events,
       clock: new SteppingClock(input.clockStepMs ?? faker.number.int({ min: 1, max: 1000 })),
       settings: input.settings ?? runSettings(),

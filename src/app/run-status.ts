@@ -63,7 +63,7 @@ export function readRunStatus(
       return Result.err(new RunRequestInvalid({ message: `No run found with id "${runId}".` }));
     }
     const records = capabilities.runRecordsAt(repoRoot);
-    const metrics = yield* records.metricsSummary(runId);
+    const metrics = yield* records.metricsSummary(state);
     return Result.ok({
       state,
       documents: records.documents(runId),

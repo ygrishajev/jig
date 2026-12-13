@@ -1,6 +1,7 @@
 import { panic } from 'better-result';
 import { z } from 'zod';
 
+import { agentCallSchema } from './agent-call.js';
 import { completionEvidenceSchema } from './completion-reuse.js';
 import { designDocsSchema } from './design-docs.js';
 import { designReviewProgressAt, designReviewProgressSchema } from './design-review.js';
@@ -19,10 +20,16 @@ export interface RunIdentity {
 /** A run in phase `P`, with everything that phase guarantees. */
 export type RunStateIn<P extends RunPhase> = RunState & { phase: P };
 
-export function startRun(input: {
+/** A new run, not yet saved: `startedAt` stands in for the save time until its first save. */
+export function startRun({
+  startedAt,
+  ...input
+}: {
   runId: RunId;
   baseBranch: string;
   request: string;
+  jigVersion: string;
+  startedAt: string;
   merge?: boolean;
   codePublication?: CodePublication;
   startingCommit?: string;
@@ -31,9 +38,11 @@ export function startRun(input: {
     ...input,
     merge: input.merge ?? true,
     revision: 0,
+    savedAt: startedAt,
     diagnosticSequence: 0,
     phase: 'context',
     slices: [],
+    agentCalls: [],
   };
 }
 
@@ -82,6 +91,9 @@ const runFields = z.object({
    * share a clock.
    */
   revision: z.number().int().nonnegative(),
+  /** The jig version that saved this copy, stamped with `savedAt` by each save. */
+  jigVersion: z.string().min(1),
+  savedAt: z.string().datetime(),
   baseBranch: z.string().min(1),
   request: z.string(),
   /** Whether the run merges its branch when it finishes under automatic merging. */
@@ -114,6 +126,8 @@ const runFields = z.object({
   prDescription: z.string().optional(),
   /** Why the last invocation stopped short; cleared when the run is resumed. */
   blockedReason: z.string().optional(),
+  /** Every agent call the run finished and saved, on any machine, in the order they finished. */
+  agentCalls: z.array(agentCallSchema),
 });
 
 export const runPhaseSchema = z.enum([
@@ -184,6 +198,18 @@ export const runStateSchema = z.discriminatedUnion('phase', [
 ]);
 
 export type RunState = z.infer<typeof runStateSchema>;
+
+/**
+ * Which run a saved copy is, how often it was saved and by which jig, read without the rest of
+ * it: a copy in a format this jig cannot load still names the version that wrote it.
+ */
+export const savedRunIdentificationSchema = z.object({
+  runId: runIdSchema,
+  revision: runFields.shape.revision,
+  jigVersion: runFields.shape.jigVersion,
+});
+
+export type SavedRunIdentification = z.infer<typeof savedRunIdentificationSchema>;
 
 /** Every slice commits onto this one branch, so the whole feature lands as one merge. */
 export function runBranchFor(runId: RunId): string {

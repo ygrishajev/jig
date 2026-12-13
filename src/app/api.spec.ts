@@ -5,7 +5,13 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { aMetricsSummary, aRunState, presetName, runId } from '../../tests/support/builders.js';
+import {
+  aMetricsSummary,
+  aRunState,
+  aSaveStamping,
+  presetName,
+  runId,
+} from '../../tests/support/builders.js';
 import {
   InMemoryConfigSource,
   InMemoryPresetSource,
@@ -57,7 +63,7 @@ describe('application API', () => {
       const result = unwrap(await status({ runId: state.runId }));
 
       expect(result).toEqual({ state, metrics, documents, metricsLine: formatSummary(metrics) });
-      expect(records.metricsSummary).toHaveBeenCalledWith(state.runId);
+      expect(records.metricsSummary).toHaveBeenCalledWith(state);
       expect(records.documents).toHaveBeenCalledWith(state.runId);
     });
 
@@ -413,7 +419,8 @@ describe('application API', () => {
           ...sources,
           context,
           runRecordsAt: () => records,
-          runStoresAt: (repoRoot) => input.runStores ?? new RepositoryRunStores(repoRoot),
+          runStoresAt: (repoRoot) =>
+            input.runStores ?? new RepositoryRunStores(repoRoot, aSaveStamping()),
         },
         statusInput,
       );

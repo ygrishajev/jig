@@ -2,8 +2,8 @@ import { defaultImageName } from '@ai-hero/sandcastle/sandboxes/docker';
 import { Result } from 'better-result';
 import path from 'node:path';
 
-import type { AgentName } from '../../config/agent-policy.js';
 import type { JigConfig } from '../../config/load-config.js';
+import type { AgentName } from '../../domain/agent-name.js';
 import type { SandboxPreparationInvalid } from '../../ports/agent-session.js';
 import type {
   AgentInstall,

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { AGENT_NAMES, type AgentName } from '../domain/agent-name.js';
+
 /** An agent that has none of the credentials that could authenticate it. */
 export interface MissingCredential {
   provider: AgentName;
@@ -17,9 +19,6 @@ export interface AgentChoice {
   provider: AgentName;
   model?: string;
 }
-
-export const AGENT_NAMES = ['claude', 'opencode', 'codex'] as const;
-export type AgentName = (typeof AGENT_NAMES)[number];
 
 export const agentNameSchema = z
   .string()

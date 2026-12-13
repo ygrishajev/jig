@@ -7,16 +7,24 @@ import {
   type RunState,
 } from '../../domain/run-state.js';
 import type { GitCommandFailed } from '../../ports/git-failures.js';
+import type { Clock } from '../../ports/observability.js';
 import type { RunCode, RunCodeRestoreFailure } from '../../ports/run-code.js';
 import { RunCodeUnavailable, RunStateConflict } from '../../ports/run-state-failures.js';
 import type { RunStore, RunStoreFailure } from '../../ports/run-store.js';
+
+/** What each save stamps on a run besides its revision: which jig saved it, and when. */
+export interface SaveStamping {
+  jigVersion: string;
+  clock: Clock;
+}
 
 /**
  * Keeps a copy of each run in every store. A load or a peek asks every store and returns the
  * copy with the highest revision; copies tied at that revision must agree on how and where the
  * run's code is published, so the store order never decides which code a run resumes with. A load
  * also lets a remote store learn what it must not overwrite. A save stamps the next revision past any this store has seen, so one
- * process never writes two different states under the same revision. A run that defers its code
+ * process never writes two different states under the same revision, and with it this jig's
+ * version and the save time, the same on every copy. A run that defers its code
  * publication records the run branch's commit at each save, and a load restores that checkpoint
  * before handing the run back, so the state never describes code this clone does not hold.
  */
@@ -26,6 +34,7 @@ export class CompositeRunStore implements RunStore {
   constructor(
     private readonly stores: RunStore[],
     private readonly code: RunCode,
+    private readonly stamping: SaveStamping,
   ) {}
 
   load(runId: RunId): Promise<Result<RunState | undefined, RunStoreFailure>> {
@@ -69,7 +78,12 @@ export class CompositeRunStore implements RunStore {
     if (checkpointed.isErr()) return Result.err(checkpointed.error);
     const revision = Math.max(state.revision, this.latestRevisions.get(state.runId) ?? 0) + 1;
     this.latestRevisions.set(state.runId, revision);
-    const stamped = { ...checkpointed.value, revision };
+    const stamped: RunState = {
+      ...checkpointed.value,
+      revision,
+      jigVersion: this.stamping.jigVersion,
+      savedAt: new Date(this.stamping.clock.now()).toISOString(),
+    };
     for (const store of this.stores) {
       const saved = await store.save(stamped);
       if (saved.isErr()) return saved;

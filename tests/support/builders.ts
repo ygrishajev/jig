@@ -3,7 +3,9 @@ import { faker } from '@faker-js/faker';
 import { type JigConfig, loadConfig, type StepConfig } from '../../src/config/load-config.js';
 import type { PresetLabel } from '../../src/config/preset-source.js';
 import { type Preset, type PresetName, presetNameSchema } from '../../src/config/presets.js';
-import { byRole } from '../../src/domain/agent-role.js';
+import type { AgentCall, AgentCallTotals } from '../../src/domain/agent-call.js';
+import { AGENT_NAMES } from '../../src/domain/agent-name.js';
+import { agentRoleSchema, byRole } from '../../src/domain/agent-role.js';
 import type { CompletionEvidence } from '../../src/domain/completion-reuse.js';
 import type { DesignDocs } from '../../src/domain/design-docs.js';
 import {
@@ -15,7 +17,7 @@ import {
 } from '../../src/domain/design-review.js';
 import type { CapturedOutput, RejectedReview } from '../../src/domain/diagnostics.js';
 import { INVOCATION_STATUSES } from '../../src/domain/invocation-status.js';
-import type { MetricsSummary } from '../../src/domain/metrics.js';
+import type { MetricsSummary, OperationalTotals } from '../../src/domain/metrics.js';
 import type { Outcome } from '../../src/domain/outcome.js';
 import { runIdSchema } from '../../src/domain/run-id.js';
 import {
@@ -35,13 +37,14 @@ import type {
   Slice,
   VerificationRecord,
 } from '../../src/domain/slice.js';
-import type { CommitSummary, TokenUsage } from '../../src/domain/usage.js';
+import type { AgentUsage, CommitSummary, TokenUsage } from '../../src/domain/usage.js';
 import type {
   CheckedWork,
   GitFacts,
   WorkFacts,
   WorkObservations,
 } from '../../src/domain/work-facts.js';
+import type { Clock } from '../../src/ports/observability.js';
 import type {
   InvocationRecord,
   InvocationResult,
@@ -252,11 +255,17 @@ export function aRunState({
   slices = [],
   merge = true,
   diagnosticSequence = 0,
+  jigVersion = faker.system.semver(),
+  savedAt = faker.date.recent().toISOString(),
+  agentCalls = [],
   ...rest
 }: Partial<Omit<RunState, 'phase'>> & { phase?: RunPhase } = {}): RunState {
   return runStateSchema.parse({
     runId: id,
     revision,
+    jigVersion,
+    savedAt,
+    agentCalls,
     baseBranch,
     request,
     phase,
@@ -414,28 +423,76 @@ export function tokenUsage({
   return { input, output, cacheRead, cacheWrite, reasoning };
 }
 
-export function aMetricsSummary({
+export function anAgentUsage({
+  costUsd = faker.number.float({ min: 0, max: 2, fractionDigits: 4 }),
+  tokens = tokenUsage(),
+}: Partial<AgentUsage> = {}): AgentUsage {
+  return { costUsd, tokens };
+}
+
+/** A finished agent call; `model: undefined` or `usage: undefined` leaves that field out. */
+export function anAgentCall({
+  id = faker.string.uuid(),
+  role = faker.helpers.arrayElement(agentRoleSchema.options),
+  agent = faker.helpers.arrayElement(AGENT_NAMES),
+  startedAt = faker.date.recent().toISOString(),
+  durationMs = faker.number.int({ min: 1, max: 600_000 }),
+  ending = 'replied',
+  ...optional
+}: Partial<AgentCall> = {}): AgentCall {
+  const model = 'model' in optional ? optional.model : faker.word.noun();
+  const usage = 'usage' in optional ? optional.usage : anAgentUsage();
+  return {
+    id,
+    role,
+    agent,
+    startedAt,
+    durationMs,
+    ending,
+    ...(model === undefined ? {} : { model }),
+    ...(usage === undefined ? {} : { usage }),
+  };
+}
+
+/** Which jig saves a run in a spec, and a clock that reads the real time. */
+export function aSaveStamping({
+  jigVersion = faker.system.semver(),
+  clock = { now: () => Date.now() },
+}: { jigVersion?: string; clock?: Clock } = {}) {
+  return { jigVersion, clock };
+}
+
+export function someOperationalTotals({
   durationMs = faker.number.int({ min: 1000, max: 3_600_000 }),
   steps = faker.number.int({ min: 1, max: 30 }),
-  agentCalls = faker.number.int({ min: 1, max: 30 }),
   retries = faker.number.int({ min: 0, max: 3 }),
   reviewRounds = faker.number.int({ min: 0, max: 5 }),
   slicesCommitted = faker.number.int({ min: 0, max: 5 }),
   linesChanged = faker.number.int({ min: 0, max: 2000 }),
-  costUsd = faker.number.float({ min: 0, max: 20, fractionDigits: 2 }),
-  tokens = tokenUsage(),
-}: Partial<MetricsSummary> = {}): MetricsSummary {
+}: Partial<OperationalTotals> = {}): OperationalTotals {
+  return { durationMs, steps, retries, reviewRounds, slicesCommitted, linesChanged };
+}
+
+/** Totals of calls that all reported their cost and tokens, unless told otherwise. */
+export function someAgentCallTotals({
+  calls = faker.number.int({ min: 1, max: 30 }),
+  ...rest
+}: Partial<AgentCallTotals> = {}): AgentCallTotals {
   return {
-    durationMs,
-    steps,
-    agentCalls,
-    retries,
-    reviewRounds,
-    slicesCommitted,
-    linesChanged,
-    costUsd,
-    tokens,
+    calls,
+    costUsd: faker.number.float({ min: 0, max: 20, fractionDigits: 2 }),
+    costReported: calls,
+    tokens: faker.number.int({ min: 0, max: 2_000_000 }),
+    tokensReported: calls,
+    ...rest,
   };
+}
+
+export function aMetricsSummary({
+  wholeRun = someAgentCallTotals(),
+  thisMachine = someOperationalTotals(),
+}: Partial<MetricsSummary> = {}): MetricsSummary {
+  return { wholeRun, thisMachine };
 }
 
 /** Spreads what it is given last, so an override of `undefined` leaves that document out. */
