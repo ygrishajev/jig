@@ -7,7 +7,6 @@ import { addUsage, type AgentUsage } from '../../domain/usage.js';
 import type { Clock } from '../../ports/observability.js';
 import type { PendingAgentCalls } from '../../ports/pending-agent-calls.js';
 
-/** The run's pending calls, the clock that times each call, and the agent each role was given. */
 export interface AgentCallRecording {
   calls: PendingAgentCalls;
   clock: Clock;

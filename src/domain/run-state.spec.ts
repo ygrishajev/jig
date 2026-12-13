@@ -76,11 +76,12 @@ describe('runStateSchema', () => {
     },
   );
 
-  it('loads the agent calls a run saved, unreported usage and reported zeros as they were', () => {
+  it('loads the agent calls a run saved, unreported usage, reported zeros and an empty model alias as they were', () => {
     const calls = [
       anAgentCall({ usage: undefined, ending: 'idleTimeout' }),
       anAgentCall({ usage: { costUsd: 0, tokens: { input: 0, output: faker.number.int() } } }),
       anAgentCall({ model: undefined }),
+      anAgentCall({ agent: 'claude', model: '', ending: 'failed' }),
     ];
     const state = aRunState({ agentCalls: calls });
 

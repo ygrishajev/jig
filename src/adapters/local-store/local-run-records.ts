@@ -1,6 +1,6 @@
 import type { Result } from 'better-result';
 
-import { type MetricsSummary, summarizeMetrics } from '../../domain/metrics.js';
+import type { MetricsSummary } from '../../domain/metrics.js';
 import type { RunId } from '../../domain/run-id.js';
 import type { RunState } from '../../domain/run-state.js';
 import type { LocalStateUnwritable } from '../../ports/local-state.js';
@@ -25,9 +25,7 @@ export class LocalRunRecords implements InvocationRecords {
   }
 
   metricsSummary(state: RunState): Result<MetricsSummary, MetricsLogCorrupt> {
-    return new MetricsLog(this.repoRoot, state.runId)
-      .readAll()
-      .map((records) => summarizeMetrics(state.agentCalls, records));
+    return new MetricsLog(this.repoRoot, state.runId).summary(state.agentCalls);
   }
 
   documents(runId: RunId): RunDocumentFile[] {

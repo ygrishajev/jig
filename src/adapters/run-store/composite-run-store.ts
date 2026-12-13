@@ -12,7 +12,6 @@ import type { RunCode, RunCodeRestoreFailure } from '../../ports/run-code.js';
 import { RunCodeUnavailable, RunStateConflict } from '../../ports/run-state-failures.js';
 import type { RunStore, RunStoreFailure } from '../../ports/run-store.js';
 
-/** What each save stamps on a run besides its revision: which jig saved it, and when. */
 export interface SaveStamping {
   jigVersion: string;
   clock: Clock;

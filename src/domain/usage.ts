@@ -21,7 +21,6 @@ export const tokenUsageSchema = z.object({
 
 export type TokenUsage = z.infer<typeof tokenUsageSchema>;
 
-/** What an agent reported about one call: agents price their own calls, when they price them. */
 export const agentUsageSchema = z.object({
   costUsd: z.number().nonnegative().optional(),
   tokens: tokenUsageSchema,
