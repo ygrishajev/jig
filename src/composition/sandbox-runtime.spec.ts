@@ -10,10 +10,13 @@ import {
   InMemoryConfigSource,
   InMemoryPresetSource,
 } from '../../tests/support/fakes.js';
+import { recordingTelemetry } from '../../tests/support/recording-telemetry.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
+import { createConsoleLogger } from '../adapters/logging/create-logger.js';
 import { parseEnvironment } from '../config/environment.js';
 import type { SandboxImages } from '../ports/sandbox-images.js';
+import type { InvocationTelemetry } from './runtime-wiring.js';
 import { sandboxRuntimeFactory, type SandboxRuntimeWiring } from './sandbox-runtime.js';
 
 describe('sandboxRuntimeFactory', () => {
@@ -66,20 +69,51 @@ describe('sandboxRuntimeFactory', () => {
     expect(images.build).not.toHaveBeenCalled();
   });
 
-  async function setup() {
+  it('exports the console from its first record, uncorrelated, and is disposed only once telemetry has shut down', async () => {
+    const recording = recordingTelemetry();
+    const message = faker.lorem.sentence();
+    const { runtime, order } = await setup({ telemetry: recording.telemetry });
+    let disposed = false;
+
+    runtime.log.warn(message);
+    const disposing = runtime.dispose().then(() => {
+      disposed = true;
+    });
+    await Promise.resolve();
+    const disposedBeforeShutdownFinished = disposed;
+    recording.finishShutdown();
+    await disposing;
+
+    expect(order).toEqual(['telemetry', 'console log']);
+    expect(recording.records).toEqual([expect.objectContaining({ message, spanId: undefined })]);
+    expect(disposedBeforeShutdownFinished).toBe(false);
+    expect(recording.timeline).toEqual(['record', 'shutdown', 'shut down']);
+  });
+
+  async function setup(input: { telemetry?: InvocationTelemetry } = {}) {
+    const order: string[] = [];
     const repoRoot = await tempDirectory('jig-sandbox-runtime-');
     const openSession = vi.fn<SandboxRuntimeWiring['openSession']>(async () =>
       Result.ok(new FakeAgentSession(repoRoot)),
     );
     const images = mock<SandboxImages>();
-    const consoleLog = vi.fn((): Logger => mock<Logger>());
+    const consoleLog = vi.fn<SandboxRuntimeWiring['consoleLog']>((format, level, exported) => {
+      order.push('console log');
+      return exported
+        ? createConsoleLogger(format, level, { console: { write: () => {} }, exported })
+        : mock<Logger>();
+    });
     const open = sandboxRuntimeFactory({
-      logLevel: 'silent',
+      logLevel: 'info',
       consoleLog,
       images: () => images,
       openSession,
+      startTelemetry: async () => {
+        order.push('telemetry');
+        return input.telemetry;
+      },
     });
-    const runtime = open({
+    const runtime = await open({
       repoRoot,
       logFormat: 'json',
       environment: anEnvironment(),
@@ -87,7 +121,7 @@ describe('sandboxRuntimeFactory', () => {
       config: aJigConfig(),
       presetSource: new InMemoryPresetSource(),
     });
-    return { runtime, openSession, images, consoleLog };
+    return { runtime, openSession, images, consoleLog, order };
   }
 });
 

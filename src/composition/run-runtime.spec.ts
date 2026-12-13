@@ -1,12 +1,6 @@
 import { faker } from '@faker-js/faker';
 import { defaultTextMapGetter, ROOT_CONTEXT, trace } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
-import {
-  BasicTracerProvider,
-  InMemorySpanExporter,
-  type ReadableSpan,
-  SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
 import { panic, Result } from 'better-result';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -16,10 +10,12 @@ import { mock } from 'vitest-mock-extended';
 
 import {
   aJigConfig,
+  anImplementation,
   aRunState,
   everyStepOn,
   runId,
   runSettings,
+  sliceId,
 } from '../../tests/support/builders.js';
 import {
   FakeAgentSession,
@@ -27,23 +23,27 @@ import {
   InMemoryPresetSource,
   InMemoryRunStore,
 } from '../../tests/support/fakes.js';
+import { recordingTelemetry } from '../../tests/support/recording-telemetry.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
+import { createConsoleLogger, createRunLogger } from '../adapters/logging/create-logger.js';
 import { sandcastleSessionOptions } from '../adapters/sandcastle/open-session.js';
+import type { LogDestination } from '../adapters/telemetry/log-destination.js';
 import { parseEnvironment } from '../config/environment.js';
 import type { JigConfig } from '../config/load-config.js';
 import type { RunEvent, StepLocation } from '../domain/events.js';
 import type { RunId } from '../domain/run-id.js';
-import { TracingObserver } from '../observers/tracing-observer.js';
-import type { EventSink, RunTelemetry } from '../ports/observability.js';
+import type { SliceStatus } from '../domain/slice.js';
+import type { EventSink } from '../ports/observability.js';
 import type { SandboxImages } from '../ports/sandbox-images.js';
 import { runRuntimeFactory, type RunRuntimeWiring } from './run-runtime.js';
+import type { InvocationTelemetry } from './runtime-wiring.js';
 
 describe('runRuntimeFactory', () => {
   it('opens no sandbox, image or run log until the run asks for one', async () => {
     const { openRuntime, openSession, images, repoRoot } = await setup({});
 
-    openRuntime();
+    await openRuntime();
 
     expect(openSession).not.toHaveBeenCalled();
     expect(images).not.toHaveBeenCalled();
@@ -52,9 +52,9 @@ describe('runRuntimeFactory', () => {
 
   it('logs the run and opens its sandbox over one console log', async () => {
     const { openRuntime, openSession, consoleLog } = await setup({});
-    const { run } = openRuntime();
+    const { run } = await openRuntime();
 
-    unwrap(await run.sandbox.openScope(aRun(), new InMemoryRunStore(), undefined));
+    unwrap(await run.sandbox.openScope(aRun(), new InMemoryRunStore()));
 
     expect(consoleLog).toHaveBeenCalledTimes(1);
     expect(openSession.mock.calls[0]?.[0].logger).toBe(run.log);
@@ -64,7 +64,7 @@ describe('runRuntimeFactory', () => {
     const sandboxImage = faker.word.noun();
     const { openRuntime, openSession, request } = await setup({ config: { sandboxImage } });
 
-    unwrap(await openRuntime().run.sandbox.openScope(aRun(), new InMemoryRunStore(), undefined));
+    unwrap(await (await openRuntime()).run.sandbox.openScope(aRun(), new InMemoryRunStore()));
 
     expect(openSession.mock.calls[0]?.[0]).toMatchObject({
       config: request.config,
@@ -76,7 +76,7 @@ describe('runRuntimeFactory', () => {
   it('refuses a step whose agent has no credential in the environment it was opened with', async () => {
     const { openRuntime } = await setup({ environment: {} });
 
-    expect(openRuntime().run.sandbox.checkCredentials().isErr()).toBe(true);
+    expect((await openRuntime()).run.sandbox.checkCredentials().isErr()).toBe(true);
   });
 
   it('runs the engine under the settings resolved from the config it was opened with', async () => {
@@ -85,7 +85,7 @@ describe('runRuntimeFactory', () => {
     const { openRuntime, request } = await setup({ runSettings: resolve });
 
     const scope = unwrap(
-      await openRuntime().run.sandbox.openScope(aRun(), new InMemoryRunStore(), undefined),
+      await (await openRuntime()).run.sandbox.openScope(aRun(), new InMemoryRunStore()),
     );
 
     expect(resolve).toHaveBeenCalledWith(request.config);
@@ -94,14 +94,14 @@ describe('runRuntimeFactory', () => {
 
   it('gives every run its own events, metrics and workspace over the shared console log', async () => {
     const { openRuntime, openSession } = await setup({});
-    const { sandbox, records, log } = openRuntime().run;
+    const { sandbox, records, log } = (await openRuntime()).run;
     const firstRun = aRun();
     const secondRun = aRun();
     const firstRetries = faker.number.int({ min: 1, max: 3 });
     const secondRetries = firstRetries + faker.number.int({ min: 1, max: 3 });
 
-    const first = unwrap(await sandbox.openScope(firstRun, new InMemoryRunStore(), undefined));
-    const second = unwrap(await sandbox.openScope(secondRun, new InMemoryRunStore(), undefined));
+    const first = unwrap(await sandbox.openScope(firstRun, new InMemoryRunStore()));
+    const second = unwrap(await sandbox.openScope(secondRun, new InMemoryRunStore()));
     publishRetries(first.engineDependencies.events, firstRun.runId, firstRetries);
     publishRetries(second.engineDependencies.events, secondRun.runId, secondRetries);
 
@@ -117,21 +117,21 @@ describe('runRuntimeFactory', () => {
 
   it("records each run's agent calls where its engine saves them, and starts runs as its jig version", async () => {
     const { openRuntime, openSession, jigVersion } = await setup({});
-    const { run } = openRuntime();
+    const { run } = await openRuntime();
 
-    const scope = unwrap(await run.sandbox.openScope(aRun(), new InMemoryRunStore(), undefined));
+    const scope = unwrap(await run.sandbox.openScope(aRun(), new InMemoryRunStore()));
 
     expect(openSession.mock.calls[0]?.[1].agentCalls?.calls).toBe(scope.engineDependencies.calls);
     expect(run.jigVersion).toBe(jigVersion);
   });
 
-  it("lets the run's telemetry hear the run's events until the scope is disposed", async () => {
-    const { openRuntime } = await setup({});
-    const heard = vi.fn<(event: RunEvent) => void>();
-    const telemetry = mock<RunTelemetry>({ observer: { handle: heard } });
+  it("lets the invocation's tracing hear a run's events until the scope is disposed", async () => {
+    const { telemetry, observer } = recordingTelemetry();
+    const heard = vi.spyOn(observer, 'handle');
+    const { openRuntime } = await setup({ telemetry });
     const run = aRun();
     const scope = unwrap(
-      await openRuntime().run.sandbox.openScope(run, new InMemoryRunStore(), telemetry),
+      await (await openRuntime()).run.sandbox.openScope(run, new InMemoryRunStore()),
     );
     const event: RunEvent = { type: 'runResumed', runId: run.runId, phase: 'context' };
 
@@ -142,16 +142,131 @@ describe('runRuntimeFactory', () => {
     expect(heard.mock.calls).toEqual([[event]]);
   });
 
+  it("starts telemetry from the parsed environment before the console log, and exports the console's records", async () => {
+    const recording = recordingTelemetry();
+    const { openRuntime, consoleLog, request, startedWith, order } = await setup({
+      telemetry: recording.telemetry,
+      environment: {
+        ANTHROPIC_API_KEY: faker.string.alphanumeric(20),
+        OTEL_EXPORTER_OTLP_ENDPOINT: faker.internet.url(),
+      },
+    });
+
+    await openRuntime();
+
+    expect(startedWith).toEqual([request.environment.telemetry]);
+    expect(consoleLog).toHaveBeenCalledWith('json', 'debug', recording.telemetry.logDestination);
+    expect(order).toEqual(['telemetry', 'console log']);
+  });
+
+  it('exports each run record under the span its event opened or ended, and a record outside the run under none', async () => {
+    const recording = recordingTelemetry();
+    const { openRuntime, openSession } = await setup({ telemetry: recording.telemetry });
+    const runtime = await openRuntime();
+    const run = aRun();
+    const slice = sliceId();
+    const at = (sliceStatus: SliceStatus): StepLocation => ({
+      phase: 'slices',
+      sliceId: slice,
+      sliceStatus,
+      sliceAttempt: 1,
+    });
+    const reason = faker.lorem.sentence();
+    const warning = faker.lorem.sentence();
+
+    runtime.run.log.warn(warning);
+    const scope = unwrap(await runtime.run.sandbox.openScope(run, new InMemoryRunStore()));
+    const { events } = scope.engineDependencies;
+    const traceContext = sessionOptionsOf(openSession.mock.calls[0]).traceContext;
+    const runEvents: RunEvent[] = [
+      { type: 'runResumed', runId: run.runId, phase: 'slices' },
+      { type: 'stepStarted', runId: run.runId, at: at('pending') },
+      {
+        type: 'agentToolCall',
+        runId: run.runId,
+        role: 'implementer',
+        tool: faker.word.verb(),
+        args: '',
+      },
+      stepFinished(run.runId, at('pending')),
+      { type: 'stepStarted', runId: run.runId, at: at('in_review') },
+      { type: 'stepFailed', runId: run.runId, at: at('in_review'), reason, durationMs: 1 },
+      { type: 'stepRetried', runId: run.runId, at: at('in_review'), attempt: 1, reason },
+      { type: 'stepStarted', runId: run.runId, at: at('in_review') },
+      stepFinished(run.runId, at('in_review')),
+      { type: 'stepStarted', runId: run.runId, at: at('pending') },
+      stepFinished(run.runId, at('pending')),
+      { type: 'runFailed', runId: run.runId, phase: 'slices', reason },
+    ];
+    for (const event of runEvents) events.publish(event);
+    const afterStep = traceContext?.currentTraceparent();
+    await scope.dispose();
+    runtime.run.log.warn(warning);
+
+    const [pending, review, retried, pendingAgain] = recording.spanIds();
+    const runSpan = recording.spanNamed('jig.run');
+    expect(recording.records.map((record) => record.spanId)).toEqual([
+      undefined,
+      runSpan,
+      pending,
+      pending,
+      pending,
+      review,
+      review,
+      runSpan,
+      retried,
+      retried,
+      pendingAgain,
+      pendingAgain,
+      runSpan,
+      undefined,
+    ]);
+    expect(recording.records[0]).toMatchObject({ message: warning, spanId: undefined });
+    expect(afterStep).toBeUndefined();
+    expect(recording.timeline).not.toContain('shutdown');
+  });
+
+  it('waits for telemetry to shut down when the runtime is disposed', async () => {
+    const recording = recordingTelemetry();
+    const { openRuntime } = await setup({ telemetry: recording.telemetry });
+    const runtime = await openRuntime();
+    let disposed = false;
+
+    const disposing = runtime.dispose().then(() => {
+      disposed = true;
+    });
+    await Promise.resolve();
+    const disposedBeforeShutdownFinished = disposed;
+    recording.finishShutdown();
+    await disposing;
+
+    expect(disposedBeforeShutdownFinished).toBe(false);
+    expect(recording.timeline).toEqual(['shutdown', 'shut down']);
+  });
+
+  it('shuts telemetry down and passes the panic on when the console log cannot be built', async () => {
+    const recording = recordingTelemetry({ holdShutdown: false });
+    const bug = new Error(faker.lorem.sentence());
+    const { openRuntime } = await setup({
+      telemetry: recording.telemetry,
+      consoleLog: () => {
+        throw bug;
+      },
+    });
+
+    const thrown = await openRuntime().catch((error: unknown) => error);
+
+    expect(thrown).toBe(bug);
+    expect(recording.timeline).toEqual(['shutdown', 'shut down']);
+  });
+
   it("launches an agent called in a step under that step's span", async () => {
-    const { openRuntime, openSession } = await setup({});
-    const { observer, spans } = inMemoryTracing();
+    const recording = recordingTelemetry();
+    const { openRuntime, openSession } = await setup({ telemetry: recording.telemetry });
     const run = aRun();
     const at: StepLocation = { phase: 'planning' };
     const scope = unwrap(
-      await openRuntime().run.sandbox.openScope(run, new InMemoryRunStore(), {
-        observer,
-        shutdown: async () => {},
-      }),
+      await (await openRuntime()).run.sandbox.openScope(run, new InMemoryRunStore()),
     );
     const { events } = scope.engineDependencies;
     const options = sessionOptionsOf(openSession.mock.calls[0]);
@@ -167,7 +282,7 @@ describe('runRuntimeFactory', () => {
       durationMs: 1,
     });
 
-    expect(decodedContext(launched.env)).toEqual(identityOf(stepSpanOf(spans())));
+    expect(decodedContext(launched.env)?.spanId).toBe(recording.spanIds()[0]);
   });
 
   it('starts the sandbox with no trace context, and agents with no trace parent, when telemetry is off', async () => {
@@ -177,9 +292,9 @@ describe('runRuntimeFactory', () => {
         TRACEPARENT: faker.string.uuid(),
       },
     });
-    const { sandbox } = openRuntime().run;
+    const { sandbox } = (await openRuntime()).run;
 
-    unwrap(await sandbox.openScope(aRun(), new InMemoryRunStore(), await sandbox.startTelemetry()));
+    unwrap(await sandbox.openScope(aRun(), new InMemoryRunStore()));
     const options = sessionOptionsOf(openSession.mock.calls[0]);
 
     expect(options.traceContext).toBeUndefined();
@@ -191,12 +306,22 @@ describe('runRuntimeFactory', () => {
     config?: Partial<JigConfig>;
     environment?: NodeJS.ProcessEnv;
     runSettings?: RunRuntimeWiring['runSettings'];
+    telemetry?: InvocationTelemetry;
+    consoleLog?: () => Logger;
   }) {
+    const order: string[] = [];
+    const startedWith: unknown[] = [];
     const repoRoot = await tempDirectory('jig-run-runtime-');
     const session = () => new FakeAgentSession(repoRoot);
     const openSession = vi.fn<RunRuntimeWiring['openSession']>(async () => Result.ok(session()));
     const images = vi.fn((): SandboxImages => mock<SandboxImages>());
-    const consoleLog = vi.fn((): Logger => mock<Logger>());
+    const consoleLog = vi.fn<RunRuntimeWiring['consoleLog']>((format, level, exported) => {
+      order.push('console log');
+      if (input.consoleLog) return input.consoleLog();
+      return input.telemetry
+        ? createConsoleLogger(format, level, quietStreams(exported))
+        : mock<Logger>();
+    });
     const request = {
       repoRoot,
       logFormat: 'json' as const,
@@ -212,10 +337,19 @@ describe('runRuntimeFactory', () => {
     };
     const jigVersion = faker.system.semver();
     const open = runRuntimeFactory(jigVersion, {
-      logLevel: 'silent',
+      logLevel: input.telemetry ? 'debug' : 'silent',
       consoleLog,
+      runLog: (format, logFile, level, exported) =>
+        createRunLogger(format, logFile, level, quietStreams(exported)),
       images,
       openSession,
+      ...(input.telemetry && {
+        startTelemetry: async (settings) => {
+          order.push('telemetry');
+          startedWith.push(settings);
+          return input.telemetry;
+        },
+      }),
       ...(input.runSettings && { runSettings: input.runSettings }),
     });
     return {
@@ -226,6 +360,8 @@ describe('runRuntimeFactory', () => {
       request,
       repoRoot,
       jigVersion,
+      order,
+      startedWith,
     };
   }
 });
@@ -242,17 +378,17 @@ function publishRetries(events: EventSink, runId: RunId, count: number) {
   }
 }
 
-function aRun() {
-  return { runId: runId(), baseBranch: faker.git.branch() };
+function stepFinished(id: RunId, at: StepLocation): RunEvent {
+  return { type: 'stepFinished', runId: id, at, outcome: anImplementation(), durationMs: 1 };
 }
 
-function inMemoryTracing() {
-  const exporter = new InMemorySpanExporter();
-  const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
-  return {
-    observer: new TracingObserver(provider.getTracer('test')),
-    spans: () => exporter.getFinishedSpans(),
-  };
+/** The console is left quiet; only the exported destination is read back. */
+function quietStreams(exported: LogDestination | undefined) {
+  return { console: { write: () => {} }, exported };
+}
+
+function aRun() {
+  return { runId: runId(), baseBranch: faker.git.branch() };
 }
 
 function sessionOptionsOf(call: Parameters<RunRuntimeWiring['openSession']> | undefined) {
@@ -268,15 +404,4 @@ function decodedContext(env: Record<string, string>) {
   );
   const context = trace.getSpanContext(extracted);
   return context && { traceId: context.traceId, spanId: context.spanId };
-}
-
-function stepSpanOf(spans: ReadableSpan[]) {
-  const step = spans.find((span) => span.name.startsWith('jig.step '));
-  if (!step) panic('No step span was exported');
-  return step;
-}
-
-function identityOf(span: ReadableSpan) {
-  const { traceId, spanId } = span.spanContext();
-  return { traceId, spanId };
 }

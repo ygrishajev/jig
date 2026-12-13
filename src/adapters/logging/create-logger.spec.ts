@@ -23,13 +23,32 @@ describe('createConsoleLogger', () => {
     expect(createConsoleLogger('json').level).toBe('info');
     expect(createConsoleLogger('pretty', 'warn').level).toBe('warn');
   });
+
+  it('writes each record at or above its level to the console and the exported destination alike', () => {
+    const consoleLines: string[] = [];
+    const exportedLines: string[] = [];
+    const kept = faker.lorem.sentence();
+    const logger = createConsoleLogger('json', 'warn', {
+      console: { write: (line) => void consoleLines.push(line) },
+      exported: { write: (line) => void exportedLines.push(line) },
+    });
+
+    logger.info(faker.lorem.sentence());
+    logger.warn(kept);
+
+    expect(consoleLines.map((line) => JSON.parse(line).msg)).toEqual([kept]);
+    expect(exportedLines).toEqual(consoleLines);
+  });
 });
 
 describe('createRunLogger', () => {
-  it("writes JSON lines at or above its level into the run's log file, creating its directory", async () => {
+  it("writes JSON lines at or above its level into the run's log file and the exported destination, creating its directory", async () => {
     const { logFile } = await setup();
     const kept = faker.lorem.sentence();
-    const logger = createRunLogger('pretty', logFile, 'error');
+    const exportedLines: string[] = [];
+    const logger = createRunLogger('pretty', logFile, 'error', {
+      exported: { write: (line) => void exportedLines.push(line) },
+    });
 
     logger.warn(faker.lorem.sentence());
     logger.error({ runId: faker.string.alphanumeric(8) }, kept);
@@ -41,6 +60,7 @@ describe('createRunLogger', () => {
       .map((line) => JSON.parse(line));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ level: 50, msg: kept });
+    expect(exportedLines.map((line) => JSON.parse(line))).toEqual(lines);
   });
 
   async function setup() {
@@ -96,9 +116,9 @@ describe('logged failures', () => {
       write: (line) => void consoleLines.push(line),
     };
     const message = faker.lorem.sentence();
-    const runLogger = createRunLogger('json', logFile, 'info', consoleDestination);
+    const runLogger = createRunLogger('json', logFile, 'info', { console: consoleDestination });
     if ('failure' in input) {
-      createConsoleLogger('json', 'info', consoleDestination).error(
+      createConsoleLogger('json', 'info', { console: consoleDestination }).error(
         { err: input.failure },
         message,
       );

@@ -72,9 +72,12 @@ describe('parseEnvironment', () => {
     expect(environment.xdgConfigHome).toBeUndefined();
   });
 
-  it.each(['OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT'])(
-    'turns telemetry on once %s is set, forwarding only OTEL_ variables',
-    (endpointVariable) => {
+  it.each([
+    ['a general endpoint', 'OTEL_EXPORTER_OTLP_ENDPOINT', true],
+    ['a traces endpoint alone', 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', false],
+  ])(
+    'turns telemetry on with %s, forwarding only OTEL_ variables',
+    (_case, endpointVariable, exportsLogs) => {
       const endpoint = faker.internet.url();
       const serviceName = faker.word.noun();
 
@@ -93,15 +96,51 @@ describe('parseEnvironment', () => {
       expect(telemetry).toEqual({
         serviceName,
         forwarded: { [endpointVariable]: endpoint, OTEL_SERVICE_NAME: serviceName },
+        exportsLogs,
       });
     },
   );
 
-  it('leaves telemetry off without an endpoint, and names the service jig by default', () => {
+  it.each([
+    [
+      'a traces endpoint with a logs endpoint',
+      { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: faker.internet.url() },
+      true,
+    ],
+    [
+      'a traces endpoint with an empty logs endpoint',
+      { OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: '' },
+      false,
+    ],
+    [
+      'the logs exporter set to none',
+      { OTEL_EXPORTER_OTLP_ENDPOINT: faker.internet.url(), OTEL_LOGS_EXPORTER: 'otlp, none' },
+      false,
+    ],
+    [
+      'an empty logs exporter',
+      { OTEL_EXPORTER_OTLP_ENDPOINT: faker.internet.url(), OTEL_LOGS_EXPORTER: '' },
+      true,
+    ],
+  ])('decides whether logs are exported with %s', (_case, variables, exportsLogs) => {
+    const { telemetry } = unwrap(
+      parseEnvironment(
+        { OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: faker.internet.url(), ...variables },
+        faker.system.directoryPath(),
+      ),
+    );
+
+    expect(telemetry?.exportsLogs).toBe(exportsLogs);
+  });
+
+  it('leaves telemetry off without a traces or general endpoint, and names the service jig by default', () => {
     const endpoint = faker.internet.url();
 
     const withoutEndpoint = unwrap(
-      parseEnvironment({ OTEL_SERVICE_NAME: faker.word.noun() }, faker.system.directoryPath()),
+      parseEnvironment(
+        { OTEL_SERVICE_NAME: faker.word.noun(), OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: endpoint },
+        faker.system.directoryPath(),
+      ),
     );
     const withEndpoint = unwrap(
       parseEnvironment({ OTEL_EXPORTER_OTLP_ENDPOINT: endpoint }, faker.system.directoryPath()),
@@ -132,6 +171,7 @@ describe('parseEnvironment', () => {
     ['JIG_IMAGE_CACHE', faker.word.noun()],
     ['OTEL_EXPORTER_OTLP_ENDPOINT', faker.word.noun()],
     ['OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', faker.word.noun()],
+    ['OTEL_EXPORTER_OTLP_LOGS_ENDPOINT', faker.word.noun()],
   ])('refuses %s set to a value jig cannot use, naming the variable', (variable, value) => {
     const result = parseEnvironment({ [variable]: value }, faker.system.directoryPath());
 

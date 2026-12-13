@@ -22,12 +22,7 @@ import {
   SetupCommandFailed,
 } from '../ports/agent-session.js';
 import { LocalPreparationFailed } from '../ports/local-state.js';
-import type {
-  CurrentTraceContext,
-  EventSink,
-  RunTelemetry,
-  WarningLog,
-} from '../ports/observability.js';
+import type { WarningLog } from '../ports/observability.js';
 import type { PendingAgentCalls } from '../ports/pending-agent-calls.js';
 import { acquireRunScope, type SandboxStartLog } from './run-scope.js';
 import type { SandboxOpenFailure } from './sandbox-runtime.js';
@@ -48,13 +43,12 @@ describe('acquireRunScope', () => {
     expect(session.closed).toBe(true);
   });
 
-  it("builds the run's reporting for its own run, with the telemetry it is given", async () => {
+  it("builds the run's reporting for its own run", async () => {
     const { open, reportedFor, run } = setup({});
-    const telemetry = mock<RunTelemetry>();
 
-    await open(new InMemoryRunStore(), telemetry);
+    await open(new InMemoryRunStore());
 
-    expect(reportedFor).toEqual([{ run: run(), telemetry }]);
+    expect(reportedFor).toEqual([run()]);
   });
 
   it('opens the sandbox once a start that may pass succeeds', async () => {
@@ -65,25 +59,6 @@ describe('acquireRunScope', () => {
     expect(result.isOk()).toBe(true);
     expect(openAttempts()).toBe(2);
     expect(startLog.warn).toHaveBeenCalledTimes(1);
-  });
-
-  it("hands every start of the sandbox the telemetry's trace context, without asking it for a step", async () => {
-    const { open, startedWith } = setup({ failWith: [sandboxUnavailable()] });
-    const observer = mock<RunTelemetry['observer']>();
-
-    await open(new InMemoryRunStore(), { observer, shutdown: async () => {} });
-
-    expect(startedWith).toHaveLength(2);
-    for (const traceContext of startedWith) expect(traceContext).toBe(observer);
-    expect(observer.currentTraceparent).not.toHaveBeenCalled();
-  });
-
-  it('starts the sandbox with no trace context when the run has no telemetry', async () => {
-    const { open, startedWith } = setup({});
-
-    await open(new InMemoryRunStore());
-
-    expect(startedWith).toEqual([undefined]);
   });
 
   it('gives up opening the sandbox after the bounded retries with the last failure', async () => {
@@ -160,7 +135,6 @@ describe('acquireRunScope', () => {
     const state = { runId: runId(), baseBranch: faker.git.branch(), request: faker.lorem.word() };
     const reportedFor: unknown[] = [];
     const disposals: { sessionClosed: boolean }[] = [];
-    const startedWith: (CurrentTraceContext | undefined)[] = [];
     let attempts = 0;
     const calls = new InMemoryPendingAgentCalls();
     let sessionCalls: PendingAgentCalls | undefined;
@@ -168,8 +142,8 @@ describe('acquireRunScope', () => {
       settings: runSettings({ maxStepRetries: 2, retryDelayMs: 0 }),
       clock: new SteppingClock(),
       log: mock<WarningLog>(),
-      reportingFor: (run: RunIdentity, telemetry: RunTelemetry | undefined) => {
-        reportedFor.push({ run, telemetry });
+      reportingFor: (run: RunIdentity) => {
+        reportedFor.push(run);
         return {
           events,
           log: startLog,
@@ -179,13 +153,7 @@ describe('acquireRunScope', () => {
         };
       },
       pendingAgentCalls: () => calls,
-      openSession: async (
-        _run: RunIdentity,
-        _events: EventSink,
-        recordsTo: PendingAgentCalls,
-        traceContext: CurrentTraceContext | undefined,
-      ) => {
-        startedWith.push(traceContext);
+      openSession: async (_run: RunIdentity, _events: unknown, recordsTo: PendingAgentCalls) => {
         attempts++;
         sessionCalls = recordsTo;
         if (input.openPanic) throw input.openPanic;
@@ -198,15 +166,13 @@ describe('acquireRunScope', () => {
       },
     };
     return {
-      open: (store: InMemoryRunStore, telemetry?: RunTelemetry) =>
-        acquireRunScope(parts, state, store, telemetry),
+      open: (store: InMemoryRunStore) => acquireRunScope(parts, state, store),
       session,
       workspace,
       events,
       startLog,
       reportedFor,
       run: () => ({ runId: state.runId, baseBranch: state.baseBranch }),
-      startedWith,
       openAttempts: () => attempts,
       recordedTo: () => sessionCalls,
       disposals: () => disposals,

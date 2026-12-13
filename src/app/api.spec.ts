@@ -398,7 +398,7 @@ describe('application API', () => {
     });
     const log = mock<RunLog>();
     const built: ReturnType<typeof localRunRuntime>[] = [];
-    const openRuntime = vi.fn((request: RuntimeRequest) => {
+    const openRuntime = vi.fn(async (request: RuntimeRequest) => {
       const opened = localRunRuntime(request, {
         sandbox,
         log,

@@ -833,7 +833,6 @@ describe('implementGithubIssue', () => {
           : Result.err(new SandboxCredentialsInvalid({ message: faker.lorem.sentence() })),
       ),
       ensureImage: vi.fn().mockResolvedValue(Result.ok()),
-      startTelemetry: vi.fn().mockResolvedValue(undefined),
       openScope: vi.fn().mockResolvedValue(
         Result.ok({
           engineDependencies,
@@ -844,7 +843,7 @@ describe('implementGithubIssue', () => {
     });
     const storesNamed: string[] = [];
     let disposed = 0;
-    const openRuntime = vi.fn((request: RuntimeRequest) => ({
+    const openRuntime = vi.fn(async (request: RuntimeRequest) => ({
       run: {
         config: { ...aJigConfig(), ...request.config },
         ...aSaveStamping(),

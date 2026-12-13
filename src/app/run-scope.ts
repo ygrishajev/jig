@@ -5,13 +5,7 @@ import type { RunSettings } from '../domain/settings.js';
 import { retryResult } from '../failures/retry.js';
 import type { EngineDependencies } from '../flow/engine.js';
 import { transientRetryPolicy } from '../flow/retry-policy.js';
-import type {
-  Clock,
-  CurrentTraceContext,
-  EventSink,
-  RunTelemetry,
-  WarningLog,
-} from '../ports/observability.js';
+import type { Clock, EventSink, WarningLog } from '../ports/observability.js';
 import type { PendingAgentCalls } from '../ports/pending-agent-calls.js';
 import type { RunSession } from '../ports/run-session.js';
 import type { RunStore } from '../ports/run-store.js';
@@ -29,16 +23,14 @@ export interface RunScopeParts {
   readonly clock: Clock;
   /** Where a release that fails after a panic is reported. */
   readonly log: WarningLog;
-  /** The run's events, heard by its observers and by `telemetry`'s, and its own log. */
-  reportingFor(run: RunIdentity, telemetry: RunTelemetry | undefined): RunReporting;
+  /** The run's events, heard by its observers, and its own log. */
+  reportingFor(run: RunIdentity): RunReporting;
   /** Holds the agent calls the run's sandbox finishes until its engine saves them. */
   pendingAgentCalls(): PendingAgentCalls;
-  /** `traceContext` is the run's step context, which the session asks at each agent call. */
   openSession(
     run: RunIdentity,
     events: EventSink,
     calls: PendingAgentCalls,
-    traceContext: CurrentTraceContext | undefined,
   ): Promise<Result<RunSession, SandboxOpenFailure>>;
   workspaceFor(run: RunIdentity, session: RunSession): Workspace;
 }
@@ -64,17 +56,16 @@ export async function acquireRunScope(
   parts: RunScopeParts,
   { runId, baseBranch }: RunIdentity,
   store: RunStore,
-  telemetry: RunTelemetry | undefined,
 ): Promise<Result<RunScope, SandboxOpenFailure>> {
   const run: RunIdentity = { runId, baseBranch };
-  const reporting = parts.reportingFor(run, telemetry);
+  const reporting = parts.reportingFor(run);
   const calls = parts.pendingAgentCalls();
   const disposeReporting: Release<never> = async () => {
     await reporting.dispose();
     return Result.ok();
   };
   const opened = await releasingOnPanic(
-    () => openSessionRetrying(parts, { run, reporting, calls, traceContext: telemetry?.observer }),
+    () => openSessionRetrying(parts, { run, reporting, calls }),
     [disposeReporting],
     parts.log,
   );
@@ -100,16 +91,14 @@ function openSessionRetrying(
     run,
     reporting,
     calls,
-    traceContext,
   }: {
     run: RunIdentity;
     reporting: RunReporting;
     calls: PendingAgentCalls;
-    traceContext: CurrentTraceContext | undefined;
   },
 ): Promise<Result<RunSession, SandboxOpenFailure>> {
   return retryResult<RunSession, SandboxOpenFailure>(
-    () => parts.openSession(run, reporting.events, calls, traceContext),
+    () => parts.openSession(run, reporting.events, calls),
     {
       ...transientRetryPolicy(parts.settings),
       onFailedAttempt: ({ error, attempt }) =>

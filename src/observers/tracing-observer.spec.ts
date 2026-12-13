@@ -1,5 +1,6 @@
 import { faker } from '@faker-js/faker';
 import {
+  type Context,
   defaultTextMapGetter,
   ROOT_CONTEXT,
   type SpanContext,
@@ -366,6 +367,81 @@ describe('TracingObserver', () => {
     expect(outsideSteps).toEqual([undefined, undefined, undefined, undefined]);
   });
 
+  it('joins each log record to the span its event opened or ended, else the open step, else the run', () => {
+    const { observe, observer, spans } = setup();
+    const id = runId();
+    const slice = sliceId();
+    const at = (sliceStatus: SliceStatus): StepLocation => ({
+      phase: 'slices',
+      sliceId: slice,
+      sliceStatus,
+      sliceAttempt: 1,
+    });
+    const reason = faker.lorem.sentence();
+    const events: RunEvent[] = [
+      { type: 'runResumed', runId: id, phase: 'slices' },
+      { type: 'stepStarted', runId: id, at: at('pending') },
+      { type: 'agentMessage', runId: id, role: 'implementer', text: faker.lorem.sentence() },
+      stepFinished(id, at('pending')),
+      { type: 'sliceStatusChanged', runId: id, sliceId: slice, from: 'pending', to: 'in_review' },
+      { type: 'stepStarted', runId: id, at: at('in_review') },
+      { type: 'stepFailed', runId: id, at: at('in_review'), reason, durationMs: 1 },
+      { type: 'stepRetried', runId: id, at: at('in_review'), attempt: 1, reason },
+      { type: 'stepStarted', runId: id, at: at('in_review') },
+      stepFinished(id, at('in_review')),
+      { type: 'stepStarted', runId: id, at: at('pending') },
+      stepFinished(id, at('pending')),
+      { type: 'runFailed', runId: id, phase: 'slices', reason },
+    ];
+
+    const joined = events.map((event) => {
+      observe(event);
+      return spanIdOf(observer.currentLogContext());
+    });
+    const afterRun = spanIdOf(observer.currentLogContext());
+    observer.forgetRun();
+
+    const [pending, review, retried, pendingAgain] = spans().map(
+      (span) => span.spanContext().spanId,
+    );
+    const run = spans()
+      .find((span) => span.name === 'jig.run')
+      ?.spanContext().spanId;
+    expect(joined).toEqual([
+      run,
+      pending,
+      pending,
+      pending,
+      run,
+      review,
+      review,
+      run,
+      retried,
+      retried,
+      pendingAgain,
+      pendingAgain,
+      run,
+    ]);
+    expect(afterRun).toBe(run);
+    expect(spanIdOf(observer.currentLogContext())).toBeUndefined();
+    expect(observer.currentTraceparent()).toBeUndefined();
+  });
+
+  it('leaves a record uncorrelated before any run, and an agent call without context once its step closes', () => {
+    const { observe, observer } = setup();
+    const id = runId();
+    const at: StepLocation = { phase: 'planning' };
+
+    const beforeRun = observer.currentLogContext();
+    observe({ type: 'runResumed', runId: id, phase: 'planning' });
+    observe({ type: 'stepStarted', runId: id, at });
+    observe(stepFinished(id, at));
+
+    expect(beforeRun).toBe(ROOT_CONTEXT);
+    expect(spanIdOf(observer.currentLogContext())).toBeDefined();
+    expect(observer.currentTraceparent()).toBeUndefined();
+  });
+
   function setup() {
     const exporter = new InMemorySpanExporter();
     const provider = new BasicTracerProvider({
@@ -421,6 +497,10 @@ function decoded(
   );
   const context = trace.getSpanContext(extracted);
   return context && { traceId: context.traceId, spanId: context.spanId };
+}
+
+function spanIdOf(context: Context): string | undefined {
+  return trace.getSpanContext(context)?.spanId;
 }
 
 function identityOf(span: ReadableSpan): Pick<SpanContext, 'traceId' | 'spanId'> {

@@ -1,10 +1,8 @@
 import { faker } from '@faker-js/faker';
 import { panic, Result } from 'better-result';
 import path from 'node:path';
-import type { Logger } from 'pino';
 import { simpleGit } from 'simple-git';
-import { describe, expect, it } from 'vitest';
-import { mock } from 'vitest-mock-extended';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   aDescription,
@@ -17,6 +15,7 @@ import { aPlannedSlice, everyStepOn, implementingPlanSteps } from '../../tests/s
 import { anIssue, FakeGithub } from '../../tests/support/fake-github.js';
 import { FakeAgentSession } from '../../tests/support/fakes.js';
 import { openRunWorktree, sandboxCloneOf } from '../../tests/support/open-run-worktree.js';
+import { recordingTelemetry } from '../../tests/support/recording-telemetry.js';
 import {
   operationContextIn,
   realRepositorySources,
@@ -26,6 +25,7 @@ import { unwrap } from '../../tests/support/unwrap.js';
 import { githubOriginName } from '../adapters/git/github-origin.js';
 import { GitOrchestrationStore } from '../adapters/git/orchestration-ref.js';
 import { GitRunBranches } from '../adapters/git/run-branches.js';
+import { createConsoleLogger, createRunLogger } from '../adapters/logging/create-logger.js';
 import { GitRemoteRunStore } from '../adapters/run-store/git-remote-run-store.js';
 import { sandcastleSessionOptions } from '../adapters/sandcastle/open-session.js';
 import { runRuntimeFactory } from '../composition/run-runtime.js';
@@ -40,7 +40,7 @@ import {
 } from './api.js';
 
 describe('implementGithubIssue on real git', () => {
-  it('publishes a finished run once, from any clone, without merging it or showing the sandbox a GitHub token', async () => {
+  it('publishes a finished run once, from any clone, without merging it or showing the sandbox a GitHub token, exporting its records before telemetry shuts down', async () => {
     const {
       implement,
       implementFromFreshClone,
@@ -52,9 +52,29 @@ describe('implementGithubIssue on real git', () => {
       key,
       agent,
       sessionCredentials,
-    } = await setup({ auto: true });
+      telemetry,
+    } = await setup({ auto: true, holdShutdown: true });
     const before = await simpleGit(dir).revparse(['HEAD']);
-    const outcome = unwrap(await implement());
+    let completed = false;
+    const implementing = implement().then((result) => {
+      completed = true;
+      return result;
+    });
+    await vi.waitFor(() => expect(telemetry.timeline).toContain('shutdown'), { timeout: 30_000 });
+    const completedBeforeShutdownFinished = completed;
+    telemetry.finishShutdown();
+    const outcome = unwrap(await implementing);
+    expect(completedBeforeShutdownFinished).toBe(false);
+    expect(telemetry.timeline.indexOf('shutdown')).toBe(
+      telemetry.timeline.lastIndexOf('record') + 1,
+    );
+    const recordOf = (event: string) =>
+      telemetry.records.findIndex((record) => record.attributes?.event === event);
+    const finished = recordOf('runFinished');
+    const published = recordOf('githubIssueRunFinished');
+    expect(telemetry.records[finished]?.spanId).toBe(telemetry.spanNamed('jig.run'));
+    expect(telemetry.records[published]?.spanId).toBeUndefined();
+    expect(published).toBeGreaterThan(finished);
     const pr = github.pullRequests.get(runBranchFor(id));
     expect(outcome).toEqual({ kind: 'pullRequest', url: pr?.url, reused: false });
     expect(pr).toMatchObject({ draft: false, base: github.defaultBranch });
@@ -107,7 +127,8 @@ describe('implementGithubIssue on real git', () => {
   async function setup({
     auto = false,
     workflow = false,
-  }: { auto?: boolean; workflow?: boolean } = {}) {
+    holdShutdown = false,
+  }: { auto?: boolean; workflow?: boolean; holdShutdown?: boolean } = {}) {
     const remote = await createRemote();
     const dir = await remote.cloneOf();
     const github = new FakeGithub();
@@ -116,7 +137,7 @@ describe('implementGithubIssue on real git', () => {
     const repository = { owner: faker.string.alpha(10), repo: faker.string.alpha(10) };
     const key = `${repository.owner}/${repository.repo}#${issue.number}`;
     const id = runIdFor({ name: issue.title, key });
-    const logger = mock<Logger>();
+    const telemetry = recordingTelemetry({ holdShutdown });
     const imageName = faker.string.alpha(10);
     const workflowPath = `.github/workflows/${faker.string.alpha(8)}.yml`;
     const agent = new FakeAgentSession(
@@ -131,9 +152,14 @@ describe('implementGithubIssue on real git', () => {
       agent.script('describer', aDescription());
     } else scriptWholeRun(agent);
     const sessionCredentials: Record<string, string>[] = [];
+    const quietConsole = { write: () => {} };
     const openSandboxedRuntime = runRuntimeFactory(faker.system.semver(), {
-      logLevel: 'silent',
-      consoleLog: () => logger,
+      logLevel: 'info',
+      consoleLog: (format, level, exported) =>
+        createConsoleLogger(format, level, { console: quietConsole, exported }),
+      runLog: (format, logFile, level, exported) =>
+        createRunLogger(format, logFile, level, { console: quietConsole, exported }),
+      startTelemetry: async () => telemetry.telemetry,
       runSettings: (config) => ({
         ...runSettingsFrom(config),
         maxStepRetries: 0,
@@ -148,7 +174,7 @@ describe('implementGithubIssue on real git', () => {
         return Result.ok(agent.recordCallsTo(agentCalls.calls));
       },
     });
-    const openRuntime = (request: RuntimeRequest): RunRuntime =>
+    const openRuntime = (request: RuntimeRequest): Promise<RunRuntime> =>
       openSandboxedRuntime({
         ...request,
         config: {
@@ -188,6 +214,7 @@ describe('implementGithubIssue on real git', () => {
       });
     return {
       dir,
+      telemetry,
       workflow: workflowPath,
       sessionCredentials,
       id,

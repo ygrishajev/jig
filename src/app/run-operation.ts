@@ -41,8 +41,11 @@ export type RunFailure = RunPreparationFailure | RunJigFailure;
 export type RunPreparationFailure = RepositoryPreparationFailure | ConfigInvalid;
 
 export interface RunOperationCapabilities extends PresetPreparation {
-  /** Builds what the run works with once the repository and its config are known. */
-  openRuntime(request: RuntimeRequest): RunRuntime;
+  /**
+   * Builds what the run works with once the repository and its config are known. Its telemetry
+   * starts here and stops when the runtime is disposed, so it outlives everything the run does.
+   */
+  openRuntime(request: RuntimeRequest): Promise<RunRuntime>;
 }
 
 /** A repository prepared for a run, with the preset it was asked for applied. */
@@ -59,6 +62,7 @@ export interface RuntimeRequest {
 /** The capabilities a run works with, and how to release what was built for them. */
 export interface RunRuntime {
   readonly run: RunCapabilities;
+  /** Resolves once the invocation's telemetry has been flushed and shut down. */
   dispose(): Promise<void>;
 }
 
@@ -90,7 +94,7 @@ export function withPreparedRun<T, E>(
     const { repository, presetName } = yield* Result.await(
       prepareWithPreset(capabilities, { configPath, preset }),
     );
-    const runtime = capabilities.openRuntime({ ...repository, configPath, logFormat });
+    const runtime = await capabilities.openRuntime({ ...repository, configPath, logFormat });
     return await withResource(disposableLifetime(runtime), runtime.run.log, (opened) => {
       if (presetName !== undefined) {
         opened.run.log.info({ preset: presetName }, `Using preset ${presetName}`);

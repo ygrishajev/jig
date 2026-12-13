@@ -22,7 +22,7 @@ import type { ThrowawaySandboxes } from './throwaway-sandbox.js';
 export interface SandboxOperationCapabilities extends RepositorySources {
   context(): OperationContext;
   /** Builds what the operation works with once the repository and its config are known. */
-  openSandboxRuntime(request: RuntimeRequest): SandboxRuntime;
+  openSandboxRuntime(request: RuntimeRequest): Promise<SandboxRuntime>;
 }
 
 /** What image and sandbox checks work with, and how to release what was built for them. */
@@ -32,6 +32,7 @@ export interface SandboxRuntime {
   readonly credentials: AgentCredentials;
   /** The image and throwaway sandboxes for the agents and credentials these settings name. */
   sandboxFor(settings: SandboxSettings): SandboxCapabilities;
+  /** Resolves once the invocation's telemetry has been flushed and shut down. */
   dispose(): Promise<void>;
 }
 
