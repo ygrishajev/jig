@@ -1,6 +1,6 @@
 {
   "runId": "record-each-agent-call-in-saved-run-e50aca11",
-  "revision": 9,
+  "revision": 10,
   "baseBranch": "main",
   "request": "# Record each agent call in saved run state, with the jig version and save time\n\nOne part of the run-retrospective work. **Treat this request as self-contained**: everything\nneeded is below; don't assume access to any other issue or its siblings.\n\n**Order:** this is the first recording change. It lands after the change that ends every\nfinished run as `done` (no `completed` or `awaitingMerge` phase). If `runPhaseSchema` in\n`src/domain/run-state.ts` still lists `awaitingMerge`, stop and say so.\n\n## What\n\nFor every agent call, the run records which role and model answered, when the call\nstarted, how long it took, how it ended (finished, timed out waiting for output, or\nfailed), and the tokens and cost the agent reported. The records are part of the run's\nsaved state, so they are still there when the run is read on another machine. Each save\nalso records the jig version that made it and the time of the save.\n\n## Why\n\nToday a run's metrics show cost and tokens per role, nothing more, and they stay on the\nmachine that ran. We can't tell which model is slow or expensive, or how often calls hit\nthe idle timeout. One past run lost an attempt to \"Agent idle for 600 seconds — no output\nreceived\", visible only as free text in a retry reason. Runs also execute on short-lived\nmachines and are resumed elsewhere; for those runs the metrics file is lost.\n\n## Context — read this first\n\njig is a Node/TypeScript CLI. Domain rules and zod schemas live in `src/domain/`, the run\nflow and engine in `src/app/run-flow.ts` and `src/flow/`, steps in `src/steps/`,\ninterfaces in `src/ports/`, implementations in `src/adapters/`, configuration and its\ndefaults in `src/config/`, and explicit factories that wire everything in\n`src/composition/` (no DI container). Which owner may import which is set by\n`allowedOwners` in `.dependency-cruiser.mjs` and explained in `docs/ownership.md`. Specs\nsit beside their code (`run-state.ts` → `run-state.spec.ts`). Read the rules in\n`.claude/rules/` that cover the files you change before editing; they override your\ndefaults: errors are `Result` values, outside input is parsed once at the edge, a rule\nlives once in the module it is about, tests use fakes and `mock<T>()` rather than module\nmocks.\n\nSaved runs load in the current format only (`.claude/rules/parse-input-at-the-edge.md`).\nA new field every run carries is required in its schema. Do not add a default, a\nfallback or a test so that a run saved by an older jig loads: it is refused as not\nvalid. The user documentation this change touches says to finish or discard open runs\nbefore upgrading.\n\nHow a call is recorded today:\n\n- `src/adapters/sandcastle/sandcastle-session.ts`: every agent invocation goes through\n  the private `reply(...)` (around line 157), used by `run` and `runForOutput`. A\n  correction after unparseable output (`parseWithCorrections`, around line 221) is\n  another `reply`. `publishAgentEvent` turns stream lines into events; usage is\n  published as `{ type: 'agentUsage', runId, role, costUsd?, tokens }`, possibly several\n  times per invocation and sometimes never.\n- `src/domain/events.ts`: the `RunEvent` union, including `agentUsage`.\n- `src/observers/metrics.ts` writes metric records (`kind: 'agentCall'` per usage event,\n  `'step'`, `'retry'`) and `src/adapters/local-store/metrics-log.ts` writes and reads\n  `.jig/<runId>/state/metrics.jsonl`. The summary (`src/domain/metrics.ts:28-65`) feeds\n  `result.json`, `jig status` and the pull request description footer. The port\n  `src/ports/run-records.ts` defines it as this machine's totals.\n- `src/flow/engine.ts` saves run state in three places: after a step succeeds (line\n  112), when a run leaves a pause (line 124) and when a step blocks the run (line 322). A\n  retry makes no save. Every configured run store saves the whole state; the\n  `git-remote` store pushes it to `refs/jig/<runId>` on `origin`.\n- `runStateSchema` in `src/domain/run-state.ts` has a `revision` field that counts saves.\n  It holds no timestamp and no jig version.\n\n## Target\n\nStart with a refactor, in its own commit and with unchanged output:\n\n- one save path in the engine that the three saves go through;\n- one place in `SandcastleSession` that observes each agent invocation, start and end.\n\nThen:\n\n- **One call record per agent invocation.** A retry and a correction after unparseable\n  output each get their own record. A record holds: a call id unique in the run, role,\n  agent provider, the model name jig passed to the agent (an alias such as `opus`, or\n  absent when none is configured), start time, `durationMs`,\n  `ending: 'completed' | 'idleTimeout' | 'failed'`, and usage: the sum of the usage events\n  the invocation reported, with cost and each token kind absent when not reported. A\n  missing cost stays missing; never write zero for it.\n- **Saved with the saves the engine already makes.** jig keeps finished call records\n  pending and saves them with the next save through the one save path: after a step,\n  when a step blocks the run, and when a run leaves a pause. Add no save of its own.\n  A call cut off before it finishes leaves no record; calls that finished after the last\n  save of a process that died are not recorded. Record nothing that guesses.\n- **No output in the records.** They hold no agent output and no prompt text. Every call\n  is kept; none is dropped to save space.\n- **Agent calls live only in run state.** `metrics.jsonl` keeps its `step` and `retry`\n  records and no `agentCall` records. The metrics summary takes agent calls, cost and\n  tokens from run state, for the whole run; steps, retries, review rounds and duration\n  stay totals of this machine's invocations. `result.json`, `jig status` and the pull\n  request description label which totals are which. Live cost display keeps working.\n- **Every save records `jigVersion`** (`version` in `package.json`) **and `savedAt`.**\n  Export a small schema that reads only `runId`, `revision` and `jigVersion` from a saved\n  run, so a later reader can name the version of a run whose full state no longer parses.\n\n## Don't undo these\n\n- **Run state has one writer.** Do not call `store.save` from an observer or the session\n  with its own copy of the state; it would overwrite the engine's newer state and break\n  the `revision` count. Route records through the engine's save path.\n- **A failed save behaves like today's.** Pending call records are not lost by a failed\n  save; they go out with the next one.\n- **No record of a call's start.** Do not add a start record or an extra save per call.\n- Token usage parsing for Codex is a separate change; record what the existing parsers\n  report and leave Codex usage absent.\n- Do not touch `src/domain/slice.ts` or `src/steps/slice.ts` beyond what type changes\n  force; sibling requests own them.\n\n## Public documentation\n\n- `docs/operations.md`: the `metrics.jsonl` row says it holds step and retry records; the\n  run state description says it holds agent calls; the summary fields say which totals\n  cover the whole run and which this machine.\n- The upgrade note: runs saved before this change are refused; finish or discard open\n  runs before upgrading.\n\n## How to work\n\n```sh\nnpm run validate -- --skip test:mutation\n```\n\nRun it from the repository root. Do not run bare `npm run validate`; mutation testing\ntakes over 20 minutes.\n\n## Done when\n\n- [ ] each agent invocation, retries and corrections included, produces one call record\n      in saved run state with role, provider, model, start time, duration, ending and usage\n- [ ] an idle-timeout failure is recorded with `ending: 'idleTimeout'`\n- [ ] a step that blocks the run after failed attempts saves its call records\n- [ ] a spec shows no save is made per call: the number of saves for a run is unchanged\n- [ ] `metrics.jsonl` holds no `agentCall` records, and `result.json` and `jig status`\n      label whole-run and this-machine totals\n- [ ] every save records `jigVersion` and `savedAt`; the small version schema reads them\n      from a run whose other fields do not parse\n- [ ] a spec shows a run saved before this change is refused as not valid\n- [ ] `npm run validate -- --skip test:mutation` passes from the repository root\n\n\nSource: https://github.com/ygrishajev/jig/issues/4\n",
   "merge": false,
@@ -44,42 +44,20 @@
       "title": "refactor(flow): centralize invocation and checkpoint boundaries",
       "description": "Implements plan steps 1 and 6. Treat this request as self-contained. Consolidate the engine’s three saves into one private checkpoint operation and wrap every SandcastleSession.reply invocation, including corrections, in one lifecycle boundary without recording calls. Verify the phase prerequisite before editing and stop if awaitingMerge remains. Read applicable house rules, docs/architecture.html and docs/ownership.md. Preserve initial application saves, composite revision ownership, streaming, correction behavior and existing save counts. Keep characterization specs with this refactor and verify success, pause, block and failure behavior using existing builders and fake ports. This slice lands first as the explicitly required behavior-preserving refactor commit; the state-backed accounting slice builds on it and may modify the same files. Follow the repository’s commit procedure. Done when focused colocated tests and npm run validate -- --skip test:mutation pass from the repository root, and the diff introduces neither recording nor additional saves. Never run bare npm run validate; report actual validation results.",
       "order": 0,
-      "status": "in_review",
+      "status": "pending",
       "reviewCycles": 0,
       "hookFailures": 0,
       "verificationFailures": 0,
       "emptyAttempts": 0,
-      "ruleFixCycles": 0,
-      "feedbackHistory": [],
+      "ruleFixCycles": 1,
+      "feedbackHistory": [
+        "1. src/adapters/sandcastle/sandcastle-session.ts:164: Remove the JSDoc that restates what invoke does. clean-code-over-comments.md permits declaration comments only for a non-obvious constraint, gotcha or tradeoff; this comment merely narrates the method.\n\nThe refactor otherwise meets the description. Both protected spec changes are required characterization coverage and strengthen checks without removing or weakening tests. Save counts, correction behavior and streaming remain intact; no recording is introduced. Recorded validation passed; verification and mutation testing were not rerun."
+      ],
       "commit": "aaaad16ae597bd6af508d77d3f19d371800d69aa",
-      "verification": {
-        "command": "npm run validate",
-        "observed": {
-          "before": {
-            "host": {
-              "commit": "aaaad16ae597bd6af508d77d3f19d371800d69aa",
-              "tree": "b3eaf644733468f89a174a4b038faae2450add51",
-              "clean": true
-            },
-            "sandbox": {
-              "commit": "aaaad16ae597bd6af508d77d3f19d371800d69aa",
-              "tree": "b3eaf644733468f89a174a4b038faae2450add51",
-              "clean": true
-            }
-          },
-          "after": {
-            "host": {
-              "commit": "aaaad16ae597bd6af508d77d3f19d371800d69aa",
-              "tree": "b3eaf644733468f89a174a4b038faae2450add51",
-              "clean": true
-            },
-            "sandbox": {
-              "commit": "aaaad16ae597bd6af508d77d3f19d371800d69aa",
-              "tree": "b3eaf644733468f89a174a4b038faae2450add51",
-              "clean": true
-            }
-          }
-        }
+      "lastFeedback": "1. src/adapters/sandcastle/sandcastle-session.ts:164: Remove the JSDoc that restates what invoke does. clean-code-over-comments.md permits declaration comments only for a non-obvious constraint, gotcha or tradeoff; this comment merely narrates the method.\n\nThe refactor otherwise meets the description. Both protected spec changes are required characterization coverage and strengthen checks without removing or weakening tests. Save counts, correction behavior and streaming remain intact; no recording is introduced. Recorded validation passed; verification and mutation testing were not rerun.",
+      "rejectedReview": {
+        "feedback": "1. src/adapters/sandcastle/sandcastle-session.ts:164: Remove the JSDoc that restates what invoke does. clean-code-over-comments.md permits declaration comments only for a non-obvious constraint, gotcha or tradeoff; this comment merely narrates the method.\n\nThe refactor otherwise meets the description. Both protected spec changes are required characterization coverage and strengthen checks without removing or weakening tests. Save counts, correction behavior and streaming remain intact; no recording is introduced. Recorded validation passed; verification and mutation testing were not rerun.",
+        "at": 1
       }
     },
     {
@@ -96,7 +74,7 @@
       "feedbackHistory": []
     }
   ],
-  "diagnosticSequence": 0,
+  "diagnosticSequence": 1,
   "phase": "slices",
   "codeRevision": "aaaad16ae597bd6af508d77d3f19d371800d69aa"
 }
