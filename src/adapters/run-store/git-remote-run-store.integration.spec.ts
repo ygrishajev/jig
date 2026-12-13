@@ -16,7 +16,7 @@ import { unwrap } from '../../../tests/support/unwrap.js';
 import type { RunId } from '../../domain/run-id.js';
 import { runBranchFor } from '../../domain/run-state.js';
 import { GitCommandFailed, RemoteUnavailable } from '../../ports/git-failures.js';
-import { RunStateConflict } from '../../ports/run-state-failures.js';
+import { RunStateConflict, RunStateInvalid } from '../../ports/run-state-failures.js';
 import { GitRemoteRunStore } from './git-remote-run-store.js';
 
 describe('GitRemoteRunStore', () => {
@@ -238,6 +238,17 @@ describe('GitRemoteRunStore', () => {
     });
   });
 
+  it('refuses a run saved on the remote in the retired awaitingMerge phase', async () => {
+    const { cloneOf } = await setup();
+    const state = aRunState({ phase: 'describing' });
+    await new GitRemoteRunStore(await cloneOf()).save(state);
+    await pushRawState(await cloneOf(), state.runId, { ...state, phase: 'awaitingMerge' });
+
+    const loaded = await new GitRemoteRunStore(await cloneOf()).load(state.runId);
+
+    expect(loaded.isErr() && loaded.error).toBeInstanceOf(RunStateInvalid);
+  });
+
   it('knows nothing about a run that was never pushed', async () => {
     const { cloneOf } = await setup();
 
@@ -278,6 +289,17 @@ async function commitOnRunBranch(repo: string, runId: RunId) {
   const head = await git.revparse(['HEAD']);
   await git.checkout('main');
   return head;
+}
+
+async function pushRawState(repo: string, runId: RunId, state: object) {
+  const git = simpleGit({ baseDir: repo });
+  const ref = `refs/jig/${runId}`;
+  await git.fetch(['origin', `+${ref}:${ref}`]);
+  await git.checkout(ref);
+  await writeFile(path.join(repo, 'run.json'), JSON.stringify(state));
+  await git.add('run.json');
+  await git.commit(faker.lorem.sentence());
+  await git.push(['origin', `HEAD:${ref}`]);
 }
 
 async function objectExists(repo: string, object: string) {

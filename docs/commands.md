@@ -80,8 +80,9 @@ Command errors, such as invalid configuration, exit nonzero.
 | `blocked` | A step could not continue, including unresolved design findings.                     | Inspect the reason and fix its cause before resuming.                                |
 | `stuck`   | A slice hit a cap or the final check still failed after repair.                      | Finish by hand on `jig/run/<id>`, or start a new run. Resuming does no further work. |
 
-jig refuses a run saved in an `awaitingMerge` or `completed` phase as not valid and
-does not resume it. Finish such a run by hand on `jig/run/<id>`, or start a new run.
+Before upgrading jig, finish or discard open runs. jig refuses a run saved in an
+`awaitingMerge` or `completed` phase as not valid and does not resume it. Finish such a
+run by hand on `jig/run/<id>`, or start a new run.
 
 A design blocked after re-review has spent its automatic revision allowance. Resuming
 alone does not grant another revision; use its findings to clarify a new request.
