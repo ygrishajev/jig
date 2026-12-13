@@ -88,22 +88,25 @@ describe('LocalRunStore', () => {
     expect(await readFile(path.join(repoRoot, '.jig', '.gitignore'), 'utf-8')).toBe('*\n');
   });
 
-  it('refuses a saved run that no longer matches the expected shape', async () => {
-    const { store, repoRoot } = await setup();
-    const state = aRunState();
-    await store.save(state);
-    await writeFile(
-      path.join(stateDirectory(repoRoot, state.runId), 'run.json'),
-      JSON.stringify({ ...state, phase: faker.word.noun() }),
-    );
+  it.each(['awaitingMerge', 'completed'])(
+    'refuses a run saved in the retired %s phase',
+    async (retiredPhase) => {
+      const { store, repoRoot } = await setup();
+      const state = aRunState();
+      await store.save(state);
+      await writeFile(
+        path.join(stateDirectory(repoRoot, state.runId), 'run.json'),
+        JSON.stringify({ ...state, phase: retiredPhase }),
+      );
 
-    const loaded = await store.load(state.runId);
+      const loaded = await store.load(state.runId);
 
-    expect(loaded.isErr() && loaded.error).toBeInstanceOf(RunStateInvalid);
-    expect(loaded.isErr() && loaded.error.message).toMatch(
-      `The saved run in ${path.join(stateDirectory(repoRoot, state.runId), 'run.json')} is not valid: `,
-    );
-  });
+      expect(loaded.isErr() && loaded.error).toBeInstanceOf(RunStateInvalid);
+      expect(loaded.isErr() && loaded.error.message).toMatch(
+        `The saved run in ${path.join(stateDirectory(repoRoot, state.runId), 'run.json')} is not valid: `,
+      );
+    },
+  );
 
   it.each([
     ['revisingDesign', aFirstDesignReview()],

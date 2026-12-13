@@ -38,7 +38,7 @@ export function registerRunCommand(
     .option('--id <id>', 'run id: resumes that run if it exists, otherwise names the new one')
     .option(
       '--no-merge',
-      'under automatic merging, finish without merging and leave the branch for review (ignored when resuming an existing run)',
+      'end the run "done" without merging, leaving the branch for review; matters only with mergeMode: "auto" (ignored when resuming an existing run)',
     )
     .addOption(configOption())
     .addOption(presetOption())
@@ -117,7 +117,7 @@ export function nextStep(report: RunReport): string {
   const { state } = report;
   switch (report.status) {
     case 'done':
-      return `Run complete — the work is on "${runBranchFor(state.runId)}" and its pull request description is in ${prDescriptionPath(state)}.`;
+      return `Run finished — branch "${runBranchFor(state.runId)}", pull request description in ${prDescriptionPath(state)}.`;
     case 'halted':
       return `Planning done — review the design and plan, then resume with: jig run --id ${state.runId}`;
     case 'blocked':
