@@ -186,7 +186,8 @@ Each failure class lives with the owner of what it means to callers:
 | Use-case failures                                    | `src/app/`, reached through `src/app/api.ts` outside app and composition                                                        |
 | Command input failures                               | `src/cli/`                                                                                                                      |
 
-Import a class from its owner; no module re-exports another's and there is no union of every class.
+Import a class from its owner. Only the app's public entry, `src/app/api.ts`, re-exports; lint rejects
+a re-export anywhere else in production code. There is no union of every class.
 A class a step or a sandbox start can fail with carries a literal `kind`; no other class does.
 
 `src/failures/` holds no failure class. It presents a failure (`messageOf`), unwraps a panic to its
