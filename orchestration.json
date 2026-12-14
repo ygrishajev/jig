@@ -36,6 +36,10 @@
     "test-answer-surviving-mutants-in-run-f19a2823": {
       "number": 147,
       "url": "https://github.com/ygrishajev/jig/pull/147"
+    },
+    "refactor-leave-the-integration-only-2c289749": {
+      "number": 148,
+      "url": "https://github.com/ygrishajev/jig/pull/148"
     }
   },
   "comments": {
