@@ -26,7 +26,6 @@ import {
   type RunBranchPublication,
   RunBranchUnpublishable,
 } from '../../src/ports/run-branches.js';
-import type { Workspace } from '../../src/ports/workspace.js';
 
 /**
  * Receipts and leases shared by every job that is handed the same instance, kept as the real store
@@ -113,29 +112,13 @@ export class FakeRunBranches implements RunBranches {
   branch = 'main';
   refusedPaths: string[] = [];
   changesFiles = true;
-  private worktree?: Pick<Workspace, 'headCommit'>;
-
-  /**
-   * A run with no head told here keeps its branch where `worktree` committed, as a run executed
-   * on this clone does.
-   */
-  holdWorkOf(worktree: Pick<Workspace, 'headCommit'>): void {
-    this.worktree = worktree;
-  }
 
   async checkedOutBranch() {
     return Result.ok(this.branch);
   }
 
   async head(runId: RunId) {
-    return Result.ok(await this.headOf(runId));
-  }
-
-  private async headOf(runId: RunId): Promise<string | undefined> {
-    const told = this.heads.get(runId);
-    if (told || !this.worktree) return told;
-    const committed = await this.worktree.headCommit();
-    return committed.isOk() ? committed.value : undefined;
+    return Result.ok(this.heads.get(runId));
   }
 
   async hasWorkBeyondStart({ startingCommit, codeRevision }: CodeCheckpoint) {
@@ -160,7 +143,7 @@ export class FakeRunBranches implements RunBranches {
     Result<RunBranchPublication, RunBranchUnpublishable>
   > {
     const { runId, revision } = inspected;
-    if ((await this.headOf(runId)) !== revision)
+    if (this.heads.get(runId) !== revision)
       return Result.err(new RunBranchUnpublishable({ message: faker.lorem.sentence() }));
     const inspection = (await this.inspect(inspected)).value;
     if (inspection.kind === 'refused') return Result.ok(inspection);

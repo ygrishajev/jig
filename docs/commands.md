@@ -110,12 +110,11 @@ and comment on issues and pull requests. `GITHUB_REPOSITORY=owner/repo` override
 from an HTTPS or SSH GitHub origin. Configure Git push authentication separately.
 
 Each invocation fetches the issue and uses its current title and body as the request.
-Without `--id`, it starts a fresh run with its own branch, pull request and publication
-records; the command logs the run id it selected and the command that resumes it.
-`--id <id>` resumes that run when it exists and otherwise starts a new run with that id.
-jig refuses to resume a run whose saved request differs from the issue as it reads now, for
-example after the issue was edited or when the run belongs to another issue, and publishes
-nothing; omit `--id` to start a fresh run from the current issue. See
+Without `--id`, it starts a fresh run with its own branch and pull request, and logs the run id
+and the command that resumes it. `--id <id>` resumes that run when it exists and otherwise starts
+a new run with that id. jig refuses to resume a run whose saved request differs from the issue as
+it reads now, for example after the issue was edited, and publishes nothing; omit `--id` to start
+a fresh run from the current issue. See
 [resuming issue runs](operations.md#github-issue-implementation) for repository requirements
 after an interruption.
 

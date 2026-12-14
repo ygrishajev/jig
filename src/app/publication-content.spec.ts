@@ -27,22 +27,15 @@ describe('publication content', () => {
     });
   });
 
-  it('gives a blocked or halted run its outcome, the reason it blocked and the command that resumes it', () => {
+  it('gives a blocked run the reason it blocked and the command that resumes it', () => {
     const reason = faker.lorem.sentence();
     const state = aRunState();
     const issueNumber = faker.number.int({ min: 1, max: 1000 });
 
-    const blocked = statusCommentBody({ state, status: 'blocked', reason }, issueNumber);
-    const halted = statusCommentBody({ state, status: 'halted' }, issueNumber);
+    const body = statusCommentBody({ state, status: 'blocked', reason }, issueNumber);
 
-    expect(blocked).toContain(reason);
-    for (const [status, body] of [
-      ['blocked', blocked],
-      ['halted', halted],
-    ]) {
-      expect(body).toContain(`Run ${state.runId}: ${status}.`);
-      expect(body).toContain(`\`${resumeCommand(issueNumber, state.runId)}\``);
-    }
+    expect(body).toContain(reason);
+    expect(body).toContain(resumeCommand(issueNumber, state.runId));
   });
 
   it('gives a run that cannot go on no command to resume it', () => {

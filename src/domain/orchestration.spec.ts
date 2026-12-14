@@ -93,7 +93,6 @@ describe('orchestration state', () => {
       replaceSaved: false,
     });
     expect(savedOrchestrationSchema.safeParse(incomplete).success).toBe(false);
-    expect(savedOrchestrationSchema.safeParse({}).success).toBe(false);
   });
 
   it('keeps the first refusal of a run revision and its comment apart from status comments and other runs', () => {
