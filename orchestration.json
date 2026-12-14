@@ -12,6 +12,10 @@
     "add-a-manual-command-that-lists-dd985bca": {
       "number": 140,
       "url": "https://github.com/ygrishajev/jig/pull/140"
+    },
+    "test-register-temp-directory-cleanup-61dcff0e": {
+      "number": 141,
+      "url": "https://github.com/ygrishajev/jig/pull/141"
     }
   },
   "comments": {
