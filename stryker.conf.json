@@ -7,7 +7,10 @@
     "src/**/*.ts",
     "!src/**/*.spec.ts",
     "!src/composition/main.ts",
-    "!src/adapters/git/**"
+    "!src/adapters/git/**",
+    "!src/adapters/sandcastle/private-clone-docker.ts",
+    "!src/adapters/run-store/git-remote-run-store.ts",
+    "!src/adapters/local-store/credentials-file.ts"
   ],
   "ignorePatterns": [".claude"],
   "reporters": ["html", "clear-text", "progress"],

@@ -2,15 +2,14 @@ import { Result } from 'better-result';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { parseEnv } from 'node:util';
 import { simpleGit } from 'simple-git';
 import writeFileAtomic from 'write-file-atomic';
-import { z } from 'zod';
 
 import { JIG_DIR } from '../../config/scratch-directory.js';
 import { messageOf } from '../../failures/messages.js';
 import { LocalPreparationFailed, type LocalStateUnwritable } from '../../ports/local-state.js';
 import { refuseSymlinks } from '../find-symlink.js';
+import { CREDENTIALS_FILE, parseCredentials, withCredential } from './credentials-content.js';
 import { onLocalState } from './local-state.js';
 import { ignoreJigDirectory } from './run-paths.js';
 
@@ -29,25 +28,6 @@ export function readCredentialsFile(
       }),
   }).andThen(parseCredentials);
 }
-
-/** Credentials the operator keeps for this repository, relative to its root. */
-export const CREDENTIALS_FILE = `${JIG_DIR}/.env`;
-
-/** Parser and schema diagnostics can quote the file, so the error names only the file. */
-function parseCredentials(text: string): Result<Record<string, string>, LocalPreparationFailed> {
-  const unreadableCredentials = (): LocalPreparationFailed =>
-    new LocalPreparationFailed({ message: `Cannot parse ${CREDENTIALS_FILE} as a dotenv file.` });
-  return Result.try({ try: (): unknown => parseEnv(text), catch: unreadableCredentials }).andThen(
-    (parsed) => {
-      const credentials = credentialsSchema.safeParse(parsed);
-      return credentials.success
-        ? Result.ok(credentials.data)
-        : Result.err(unreadableCredentials());
-    },
-  );
-}
-
-const credentialsSchema = z.record(z.string(), z.string());
 
 /** Sets one credential, keeping the rest of the file, readable only by the operator. */
 export async function saveCredential(
@@ -74,8 +54,8 @@ export async function saveCredential(
   }
   return onLocalState(file, async () => {
     const current = existsSync(file) ? await readFile(file, 'utf-8') : '';
-    const others = current.split('\n').filter((line) => line && !line.startsWith(`${name}=`));
-    const lines = [...others, `${name}="${value}"`];
-    await writeFileAtomic(file, `${lines.join('\n')}\n`, { mode: 0o600 });
+    await writeFileAtomic(file, withCredential(current, name, value), { mode: 0o600 });
   });
 }
+
+export { CREDENTIALS_FILE };
