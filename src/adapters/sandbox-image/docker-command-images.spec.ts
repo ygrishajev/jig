@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { anImageBuildSpec } from '../../../tests/support/builders.js';
 import { ImageBuildFailed } from '../../ports/sandbox-images.js';
+import { type DockerCommand, DockerCommandImages } from './docker-command-images.js';
 import type { DockerOutcome } from './docker-image-policy.js';
-import { type DockerCommand, DockerImages } from './docker-images.js';
 
-describe('DockerImages', () => {
+describe('DockerCommandImages', () => {
   it('inspects the image and answers with the labels docker printed', async () => {
     const image = faker.word.noun();
     const labels = { [faker.word.noun()]: faker.string.alphanumeric(8) };
@@ -54,8 +54,8 @@ describe('DockerImages', () => {
   });
 
   it.each([
-    ['labels', (images: DockerImages) => images.labels(faker.word.noun())],
-    ['build', (images: DockerImages) => images.build(anImageBuildSpec())],
+    ['labels', (images: DockerCommandImages) => images.labels(faker.word.noun())],
+    ['build', (images: DockerCommandImages) => images.build(anImageBuildSpec())],
   ])('turns a docker command that rejects during %s into a failure', async (_case, call) => {
     const cause = faker.lorem.sentence();
     const { images } = setup({ rejection: new Error(cause) });
@@ -76,7 +76,10 @@ describe('DockerImages', () => {
       if (input.rejection) throw input.rejection;
       return input.outcome ?? {};
     });
-    const images = new DockerImages({ docker, cache: input.cache, onOutput: input.onOutput });
+    const images = new DockerCommandImages(docker, {
+      cache: input.cache,
+      onOutput: input.onOutput,
+    });
     return { images, docker };
   }
 });
