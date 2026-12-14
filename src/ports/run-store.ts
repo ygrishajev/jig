@@ -6,6 +6,7 @@ import type { GitCommandFailed, RemoteUnavailable } from './git-failures.js';
 import type { LocalStateUnwritable } from './local-state.js';
 import type {
   RunCodeUnavailable,
+  RunLockLost,
   RunStateConflict,
   RunStateInvalid,
 } from './run-state-failures.js';
@@ -36,7 +37,8 @@ export type RunStoreFailure =
   | RunStoreOperationFailed
   | GitCommandFailed
   | LocalStateUnwritable
-  | RunCodeUnavailable;
+  | RunCodeUnavailable
+  | RunLockLost;
 
 /** The operator's own run store module threw while loading, peeking or saving a run. */
 export class RunStoreOperationFailed extends TaggedError('RunStoreOperationFailed')<{

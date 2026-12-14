@@ -275,10 +275,10 @@ describe('application API', () => {
     it('refuses a run another process holds without opening a sandbox, and releases what it built', async () => {
       const { run, repoRoot, sandbox, runtimes } = await setup();
       const id = runId();
-      const release = unwrap(await lockRun(repoRoot, id));
+      const lock = unwrap(await lockRun(repoRoot, id));
 
       const result = await run({ run: { resume: id } });
-      await release();
+      unwrap(await lock.release());
 
       expect(result.isErr() && result.error).toBeInstanceOf(RunInProgress);
       expect(sandbox.openScope).not.toHaveBeenCalled();

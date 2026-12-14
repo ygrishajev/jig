@@ -40,6 +40,8 @@ import type { GitCommandFailed } from '../../src/ports/git-failures.js';
 import type { Clock, EventSink } from '../../src/ports/observability.js';
 import type { PendingAgentCalls } from '../../src/ports/pending-agent-calls.js';
 import type { StandardInput } from '../../src/ports/request-inputs.js';
+import type { RunLock } from '../../src/ports/run-lock.js';
+import { RunLockLost } from '../../src/ports/run-state-failures.js';
 import type { RunStore, RunStoreFailure } from '../../src/ports/run-store.js';
 import { anAgentCall, aPresetLabel } from './builders.js';
 
@@ -225,6 +227,30 @@ export class InMemoryRunStore implements RunStore {
 
   async save(state: RunState) {
     this.saved.push(structuredClone(state));
+    return Result.ok();
+  }
+}
+
+/** A run lock this process holds until `lose` is called, as a lock that went stale is lost. */
+export class FakeRunLock implements RunLock {
+  released = false;
+  private lost = false;
+
+  constructor(private readonly onRelease: () => void = () => undefined) {}
+
+  lose() {
+    this.lost = true;
+  }
+
+  checkHeld() {
+    return this.lost
+      ? Result.err(new RunLockLost({ message: faker.lorem.sentence() }))
+      : Result.ok();
+  }
+
+  async release() {
+    this.released = true;
+    this.onRelease();
     return Result.ok();
   }
 }

@@ -330,7 +330,7 @@ svg text{font-family:var(--sans)}
   var cTNew = flowCv("tn", "Start a run", "jig run request.md [--id <id>]. src/cli/commands/run.ts → startOrResumeRun (src/app/api.ts) → src/app/run-jig.ts.", [
     ["Parse and read the request", "commander and zod; then the file or standard input through supplied input capabilities. Unusable input calls no operation.", "iface"],
     ["Prepare and build", "startOrResumeRun: repository, environment, credentials, config, preset; then openRuntime (runRuntimeFactory, src/composition/run-runtime.ts), which starts the command's telemetry when configured and opens nothing else yet.", "step"],
-    ["Lock the run", "a second process for the same id fails with RunInProgress; a stale lock expires.", "infra"],
+    ["Lock the run", "a second process for the same id fails with RunInProgress; a stale lock expires. A run that loses its lock starts no further save, records no invocation once it knows, and fails with RunLockLost; work, a save or a record already under way finish, and cleanup still runs.", "infra"],
     ["Open the run stores", "openRunStore picks configured and required stores; RepositoryRunStores builds local, git-remote or a module path.", "infra"],
     ["Start the run", "a new id or --id; the base branch is the current branch. A finished run is returned as it is.", "domain"],
     ["Make sure the image is current", "ensureSandboxImage rebuilds only what changed.", "domain"],
@@ -388,7 +388,7 @@ svg text{font-family:var(--sans)}
     ["Tried again", "retryResult (src/failures/retry.ts) under transientRetryPolicy (src/flow/retry-policy.ts), up to maxStepRetries (2) with backoff; the engine publishes a stepRetried event each time.", "step"],
     ["block — MergeFailed, DesignUnresolved, retries used up", "also GitCommandFailed, CommitImportRefused, CommitRejected: the reason is saved and the run stops; resume runs the step again.", "fail"],
     ["fatal — LocalStateUnwritable from a step", "the engine returns it as an EngineFailure Err; no blocked reason is saved.", "fail"],
-    ["A save fails", "RunStore.save's RunStoreFailure — RunStateConflict, RemoteUnavailable, RunStateInvalid and the rest — is returned as an EngineFailure Err; it is never retried as a step or saved as a blocked reason.", "fail"],
+    ["A save fails", "RunStore.save's RunStoreFailure — RunStateConflict, RemoteUnavailable, RunStateInvalid, RunLockLost and the rest — is returned as an EngineFailure Err; it is never retried as a step or saved as a blocked reason.", "fail"],
     ["Around the engine", "opening the sandbox retries SandboxUnavailable and SetupCommandFailed under transientRetryPolicy (acquireRunScope, src/app/run-scope.ts); ConfigInvalid, SandboxCredentialsInvalid and the other fatal ones are not, and every other use-case failure, such as RunRequestInvalid or RunInProgress, returns an Err and prints its message.", "fail"],
     ["Anything else", "a bug: panic; the CLI prints the original cause and stack.", "fail"]
   ], { h: 60, gap: 14 });

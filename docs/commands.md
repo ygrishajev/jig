@@ -64,7 +64,10 @@ ends `done`.
 merging and leaves its branch for you. The choice is saved with the run, so a resumed
 run keeps it and the flag is ignored on resume.
 
-Only one process can run a given id at a time. With `designGate: "checkpoint"`, read
+Only one process can run a given id at a time. A run that loses its lock, because it
+could not refresh it in time or its lock file went away, saves nothing more and fails with a message saying so;
+the step or save already under way finishes first. Check that no other process is running
+that id, then resume it. With `designGate: "checkpoint"`, read
 the design and plan when the run pauses, then resume with `jig run --id <id>`.
 
 ## Outcomes and recovery
