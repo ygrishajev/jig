@@ -41,7 +41,8 @@ import { AgentCallInProgress, type AgentCallRecording } from './agent-call-recor
 import { type AgentLauncher, runsCodex } from './agents.js';
 import { type CodexAuthCache, openCodexAuthCache } from './codex-auth.js';
 import { hookManagerOf } from './git-hooks.js';
-import { type PrivateClone, privateCloneDocker, shellQuote } from './private-clone-docker.js';
+import { privateCloneDocker, shellQuote } from './private-clone-docker.js';
+import type { PrivateClone } from './private-clone-policy.js';
 import { extractOutput, OUTPUT_TAG, outputInstruction } from './structured-output.js';
 import { SessionUsageAccountant, type UsageSink } from './usage-accounting.js';
 
