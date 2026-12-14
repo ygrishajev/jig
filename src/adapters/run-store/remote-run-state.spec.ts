@@ -146,7 +146,7 @@ describe('remoteRunStore', () => {
     it('reports a worktree listing that fails, moving nothing', async () => {
       const state = aRunState();
       const failure = aGitCommandFailure();
-      const { store, repository } = setup({ failures: { listWorktrees: failure } });
+      const { store, repository } = setup({ failures: { listWorktreesPorcelain: failure } });
       repository.publishState(state);
       const behindHead = repository.commit();
       repository.publishBranch(state.runId, repository.commit(behindHead));
@@ -315,7 +315,7 @@ interface Failures {
   listRemote?: RemoteUnavailable;
   fetch?: RemoteUnavailable;
   isAncestor?: GitCommandFailed;
-  listWorktrees?: GitCommandFailed;
+  listWorktreesPorcelain?: GitCommandFailed;
   commitFile?: GitCommandFailed;
 }
 
@@ -418,15 +418,17 @@ class FakeRemoteRunRepository implements RemoteRunRepository {
     return Result.ok(this.reaches(descendant, ancestor));
   }
 
-  async updateRef(ref: string, to: string, expected: string | undefined) {
-    const checkedOut = [...this.worktrees.values()].some((worktree) => worktree.ref === ref);
-    if (checkedOut || this.local.get(ref) !== expected) return Result.err(aGitCommandFailure());
-    this.local.set(ref, to);
-    return Result.ok();
+  async createRef(ref: string, at: string) {
+    return this.updateLocalRef(ref, undefined, at);
   }
 
-  async listWorktrees() {
-    if (this.failures.listWorktrees) return Result.err(this.failures.listWorktrees);
+  async moveRef(ref: string, from: string, to: string) {
+    return this.updateLocalRef(ref, from, to);
+  }
+
+  async listWorktreesPorcelain() {
+    if (this.failures.listWorktreesPorcelain)
+      return Result.err(this.failures.listWorktreesPorcelain);
     const blocks = [...this.worktrees].map(
       ([path, { ref, head }]) => `worktree ${path}\nHEAD ${head}\nbranch ${ref}`,
     );
@@ -461,6 +463,13 @@ class FakeRemoteRunRepository implements RemoteRunRepository {
       return Result.err(new RunStateConflict({ message: faker.lorem.sentence() }));
     }
     for (const { ref, source } of updates) this.remoteRefs.set(ref, this.local.get(source) ?? '');
+    return Result.ok();
+  }
+
+  private updateLocalRef(ref: string, from: string | undefined, to: string) {
+    const checkedOut = [...this.worktrees.values()].some((worktree) => worktree.ref === ref);
+    if (checkedOut || this.local.get(ref) !== from) return Result.err(aGitCommandFailure());
+    this.local.set(ref, to);
     return Result.ok();
   }
 

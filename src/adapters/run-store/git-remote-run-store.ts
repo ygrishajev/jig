@@ -41,8 +41,9 @@ function gitRemoteRunRepository(repoRoot: string, remote: string): RemoteRunRepo
     showFile: (ref, file) => refs.required(['show', `${ref}:${file}`]),
     peekRemoteFiles: (ref) => refs.peek(ref),
     isAncestor: (ancestor, descendant) => isAncestor(repoRoot, ancestor, descendant),
-    updateRef: (ref, to, expected) => run(['update-ref', ref, to, expected ?? '']),
-    listWorktrees: () => refs.required(['worktree', 'list', '--porcelain']),
+    createRef: (ref, at) => run(['update-ref', ref, at, '']),
+    moveRef: (ref, from, to) => run(['update-ref', ref, to, from]),
+    listWorktreesPorcelain: () => refs.required(['worktree', 'list', '--porcelain']),
     fastForwardWorktree: (worktree, to) =>
       run(['-C', worktree, 'merge', '--ff-only', '--quiet', to]),
     commitFile: (ref, file, contents, message) => refs.commitFile(ref, file, contents, message),
