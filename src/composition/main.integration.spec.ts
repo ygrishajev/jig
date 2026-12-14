@@ -79,7 +79,7 @@ describe('jig executable', () => {
     });
 
     expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).toContain('logFormat');
+    expect(result.stderr).toContain('--log-format');
   }, 30_000);
 
   it('runs a request read from standard input to done', async () => {
