@@ -10,7 +10,7 @@ import { unwrap } from '../../../tests/support/unwrap.js';
 import {
   emptyOrchestration,
   type Orchestration,
-  OWNERSHIP_LEASE_MS,
+  publicationLease,
   withPullRequest,
 } from '../../domain/orchestration.js';
 import type { RunId } from '../../domain/run-id.js';
@@ -106,7 +106,7 @@ describe('GitOrchestrationStore', () => {
     const { cloneOf } = await setup();
     const now = faker.number.int({ min: 1, max: 1_000_000 });
     const first = new GitOrchestrationStore(await cloneOf(), () => now);
-    const second = new GitOrchestrationStore(await cloneOf(), () => now + OWNERSHIP_LEASE_MS - 1);
+    const second = new GitOrchestrationStore(await cloneOf(), () => now + LEASE_PERIOD - 1);
     const id = runId();
 
     const held = unwrap(await first.claim(id));
@@ -120,7 +120,7 @@ describe('GitOrchestrationStore', () => {
     const { cloneOf } = await setup();
     const now = faker.number.int({ min: 1, max: 1_000_000 });
     const crashed = new GitOrchestrationStore(await cloneOf(), () => now);
-    const later = new GitOrchestrationStore(await cloneOf(), () => now + OWNERSHIP_LEASE_MS);
+    const later = new GitOrchestrationStore(await cloneOf(), () => now + LEASE_PERIOD);
     const id = runId();
     const abandoned = unwrap(await crashed.claim(id));
 
@@ -137,13 +137,13 @@ describe('GitOrchestrationStore', () => {
     const store = new GitOrchestrationStore(await cloneOf(), () => clock.now);
     const id = runId();
     const held = aHeld(unwrap(await store.claim(id)));
-    clock.now += faker.number.int({ min: 1, max: OWNERSHIP_LEASE_MS });
+    clock.now += faker.number.int({ min: 1, max: LEASE_PERIOD });
 
     unwrap(await store.renew(held));
 
     expect(unwrap(await store.read()).owners[id]).toEqual({
       token: held.token,
-      expiresAt: clock.now + OWNERSHIP_LEASE_MS,
+      expiresAt: clock.now + LEASE_PERIOD,
     });
   });
 
@@ -206,3 +206,6 @@ function aHeld(held: HeldPublication | undefined): HeldPublication {
   if (!held) panic('Expected the claim to grant the lease');
   return held;
 }
+
+/** How long a lease holds unrenewed, read off one granted at time zero. */
+const LEASE_PERIOD = publicationLease(faker.string.uuid(), 0).expiresAt;

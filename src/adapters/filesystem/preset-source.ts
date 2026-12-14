@@ -40,8 +40,8 @@ export function presetDirectoriesSource(
 }
 
 /** The starters ship in the package's `presets/`, three levels up from both `src/adapters/filesystem/` and `dist/adapters/filesystem/`. */
-export function packagedPresetsDirectory(moduleUrl: string = import.meta.url): string {
-  return fileURLToPath(new URL('../../../presets', moduleUrl));
+function packagedPresetsDirectory(): string {
+  return fileURLToPath(new URL('../../../presets', import.meta.url));
 }
 
 /** A directory two sources share is looked in once, for the source that takes precedence. */

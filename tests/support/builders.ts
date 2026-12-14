@@ -17,7 +17,7 @@ import {
 } from '../../src/domain/design-review.js';
 import type { CapturedOutput, RejectedReview } from '../../src/domain/diagnostics.js';
 import type { StepLocation } from '../../src/domain/events.js';
-import { INVOCATION_STATUSES } from '../../src/domain/invocation-status.js';
+import type { InvocationStatus } from '../../src/domain/invocation-status.js';
 import type { MetricsSummary, OperationalTotals } from '../../src/domain/metrics.js';
 import type { Outcome } from '../../src/domain/outcome.js';
 import { runIdSchema } from '../../src/domain/run-id.js';
@@ -528,7 +528,7 @@ export function someRunDocuments({
 }
 
 export function anInvocationResult({
-  status = faker.helpers.arrayElement(INVOCATION_STATUSES),
+  status = faker.helpers.arrayElement<InvocationStatus>(['done', 'stuck', 'halted', 'blocked']),
   phase = faker.helpers.arrayElement(runPhaseSchema.options),
   complete = faker.datatype.boolean(),
   blockedReason = faker.helpers.maybe(() => faker.lorem.sentence()),

@@ -58,7 +58,7 @@ export function enterPhase(state: Omit<RunState, 'phase'>, phase: RunPhase): Run
   return entered.data;
 }
 
-export const codePublicationSchema = z.enum(['deferred']);
+const codePublicationSchema = z.enum(['deferred']);
 
 export type CodePublication = z.infer<typeof codePublicationSchema>;
 
@@ -75,7 +75,7 @@ export const featurePlanSchema = z.object({
 export type FeaturePlan = z.infer<typeof featurePlanSchema>;
 
 /** What the run's whole-request final check decided, recorded as each check completes. */
-export const finalCheckResultSchema = z.object({
+const finalCheckResultSchema = z.object({
   verified: z.boolean(),
   command: z.string().optional(),
   fulfilled: z.boolean(),
@@ -224,18 +224,6 @@ const STAGE_OF_PHASE: Record<RunPhase, RunStage | undefined> = {
   done: undefined,
   stuck: undefined,
 };
-
-/**
- * Which run a saved copy is, how often it was saved and by which jig, read without the rest of
- * it: a copy in a format this jig cannot load still names the version that wrote it.
- */
-export const savedRunIdentificationSchema = z.object({
-  runId: runIdSchema,
-  revision: runFields.shape.revision,
-  jigVersion: runFields.shape.jigVersion,
-});
-
-export type SavedRunIdentification = z.infer<typeof savedRunIdentificationSchema>;
 
 /** Every slice commits onto this one branch, so the whole feature lands as one merge. */
 export function runBranchFor(runId: RunId): string {

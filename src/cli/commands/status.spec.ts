@@ -17,8 +17,9 @@ import {
 import { type JigOperations, RunRequestInvalid, type RunStatus } from '../../app/api.js';
 import type { RunState } from '../../domain/run-state.js';
 import { runBranchFor } from '../../domain/run-state.js';
+import type { CommandIo } from '../command-io.js';
 import type { FailureOutput } from '../with-error-handling.js';
-import { describeRun, registerStatusCommand } from './status.js';
+import { registerStatusCommand } from './status.js';
 
 describe('status command', () => {
   it('asks for the run it was given, read through the config file it was given', async () => {
@@ -51,112 +52,127 @@ describe('status command', () => {
     expect(output.setExitCode).toHaveBeenCalledWith(1);
   });
 
+  describe('what it prints', () => {
+    it("shows the run's phase, base and branch", async () => {
+      const { printedFor } = setup();
+      const state = aRunState({ phase: 'slices' });
+
+      const lines = (await printedFor(aStatus({ state }))).split('\n');
+
+      expect(lines[0]).toContain(state.runId);
+      expect(lines[0]).toContain(state.phase);
+      expect(lines[0]).toContain(state.baseBranch);
+      expect(lines.some((line) => line.endsWith(runBranchFor(state.runId)))).toBe(true);
+    });
+
+    it('lists the slices in order with their status and the feedback the last attempt got', async () => {
+      const { printedFor } = setup();
+      const lastFeedback = faker.lorem.sentence();
+      const first = aSlice({ order: 0, status: 'approved' });
+      const second = aSlice({ order: 1, status: 'pending', lastFeedback });
+
+      const shown = await printedFor(aStatus({ state: aRunState({ slices: [second, first] }) }));
+
+      expect(shown.indexOf(first.id)).toBeLessThan(shown.indexOf(second.id));
+      expect(shown).toContain(`[${first.status}] ${first.id}`);
+      expect(shown).toContain(lastFeedback);
+    });
+
+    it('says why a blocked run stopped and where its documents are', async () => {
+      const { printedFor } = setup();
+      const blockedReason = faker.lorem.sentence();
+      const path = faker.system.filePath();
+
+      const shown = await printedFor(
+        aStatus({
+          state: aRunState({ blockedReason }),
+          documents: [{ name: 'design.md', path }],
+        }),
+      );
+
+      expect(shown).toContain(blockedReason);
+      expect(shown).toContain(path);
+    });
+
+    it('names every design finding that blocks the run, and where its review report is', async () => {
+      const { printedFor } = setup();
+      const outstanding = [aDesignFinding(), aDesignFinding()];
+      const state = aRunBlockedByDesignReview({ outstanding });
+      const path = faker.system.filePath();
+
+      const shown = await printedFor(
+        aStatus({
+          state,
+          documents: [{ name: 'design-review.md', path }],
+        }),
+      );
+
+      for (const finding of outstanding) {
+        expect(shown).toContain(finding.id);
+        expect(shown).toContain(finding.recommendation);
+      }
+      expect(shown).toContain(path);
+    });
+
+    it.each([
+      ['a step has run here', { steps: 1 }, { calls: 0 }],
+      ['the run saved an agent call elsewhere', { steps: 0 }, { calls: 1 }],
+    ])('sums up the run so far once %s', async (_case, operational, calls) => {
+      const { printedFor } = setup();
+      const metricsLine = faker.lorem.sentence();
+      const metrics = aMetricsSummary({
+        thisMachine: someOperationalTotals(operational),
+        wholeRun: someAgentCallTotals(calls),
+      });
+
+      const shown = await printedFor(aStatus({ state: aRunState(), metrics, metricsLine }));
+
+      expect(shown.split('\n').at(-1)).toBe(`So far: ${metricsLine}`);
+    });
+
+    it('shows no summary before any step or agent call', async () => {
+      const { printedFor } = setup();
+      const metricsLine = faker.lorem.sentence();
+      const metrics = aMetricsSummary({
+        thisMachine: someOperationalTotals({ steps: 0 }),
+        wholeRun: someAgentCallTotals({ calls: 0 }),
+      });
+
+      const shown = await printedFor(aStatus({ state: aRunState(), metrics, metricsLine }));
+
+      expect(shown).not.toContain(metricsLine);
+    });
+
+    it('shows no slice list for a run that has none yet', async () => {
+      const { printedFor } = setup();
+
+      const plain = await printedFor(aStatus({ state: aRunState({ slices: [] }) }));
+      const sliced = await printedFor(aStatus({ state: aRunState({ slices: [aSlice()] }) }));
+
+      expect(plain.split('\n').length).toBeLessThan(sliced.split('\n').length - 1);
+    });
+  });
+
   function setup({
     found = Result.ok(aStatus({ state: aRunState() })),
   }: { found?: Awaited<ReturnType<JigOperations['status']>> } = {}) {
     const status = vi.fn<JigOperations['status']>(async () => found);
+    const io = mock<CommandIo>();
     const output = mock<FailureOutput>();
     const program = new Command();
-    registerStatusCommand(program, status, output);
+    registerStatusCommand(program, status, io, output);
+    const run = (args: string[]) => program.parseAsync(['status', ...args], { from: 'user' });
     return {
       status,
       output,
-      run: (args: string[]) => program.parseAsync(['status', ...args], { from: 'user' }),
+      run,
+      printedFor: async (shown: RunStatus) => {
+        status.mockResolvedValueOnce(Result.ok(shown));
+        await run([shown.state.runId]);
+        return io.print.mock.calls.at(-1)?.[0] ?? '';
+      },
     };
   }
-});
-
-describe('describeRun', () => {
-  it("shows the run's phase, base and branch", () => {
-    const state = aRunState({ phase: 'slices' });
-
-    const lines = describeRun(aStatus({ state })).split('\n');
-
-    expect(lines[0]).toContain(state.runId);
-    expect(lines[0]).toContain(state.phase);
-    expect(lines[0]).toContain(state.baseBranch);
-    expect(lines.some((line) => line.endsWith(runBranchFor(state.runId)))).toBe(true);
-  });
-
-  it('lists the slices in order with their status and the feedback the last attempt got', () => {
-    const lastFeedback = faker.lorem.sentence();
-    const first = aSlice({ order: 0, status: 'approved' });
-    const second = aSlice({ order: 1, status: 'pending', lastFeedback });
-
-    const shown = describeRun(aStatus({ state: aRunState({ slices: [second, first] }) }));
-
-    expect(shown.indexOf(first.id)).toBeLessThan(shown.indexOf(second.id));
-    expect(shown).toContain(`[${first.status}] ${first.id}`);
-    expect(shown).toContain(lastFeedback);
-  });
-
-  it('says why a blocked run stopped and where its documents are', () => {
-    const blockedReason = faker.lorem.sentence();
-    const path = faker.system.filePath();
-
-    const shown = describeRun(
-      aStatus({
-        state: aRunState({ blockedReason }),
-        documents: [{ name: 'design.md', path }],
-      }),
-    );
-
-    expect(shown).toContain(blockedReason);
-    expect(shown).toContain(path);
-  });
-
-  it('names every design finding that blocks the run, and where its review report is', () => {
-    const outstanding = [aDesignFinding(), aDesignFinding()];
-    const state = aRunBlockedByDesignReview({ outstanding });
-    const path = faker.system.filePath();
-
-    const shown = describeRun(
-      aStatus({
-        state,
-        documents: [{ name: 'design-review.md', path }],
-      }),
-    );
-
-    for (const finding of outstanding) {
-      expect(shown).toContain(finding.id);
-      expect(shown).toContain(finding.recommendation);
-    }
-    expect(shown).toContain(path);
-  });
-
-  it.each([
-    ['a step has run here', { steps: 1 }, { calls: 0 }],
-    ['the run saved an agent call elsewhere', { steps: 0 }, { calls: 1 }],
-  ])('sums up the run so far once %s', (_case, operational, calls) => {
-    const metricsLine = faker.lorem.sentence();
-    const metrics = aMetricsSummary({
-      thisMachine: someOperationalTotals(operational),
-      wholeRun: someAgentCallTotals(calls),
-    });
-
-    const lines = describeRun(aStatus({ state: aRunState(), metrics, metricsLine })).split('\n');
-
-    expect(lines.at(-1)).toBe(`So far: ${metricsLine}`);
-  });
-
-  it('shows no summary before any step or agent call', () => {
-    const metricsLine = faker.lorem.sentence();
-    const metrics = aMetricsSummary({
-      thisMachine: someOperationalTotals({ steps: 0 }),
-      wholeRun: someAgentCallTotals({ calls: 0 }),
-    });
-
-    const shown = describeRun(aStatus({ state: aRunState(), metrics, metricsLine }));
-
-    expect(shown).not.toContain(metricsLine);
-  });
-
-  it('shows no slice list for a run that has none yet', () => {
-    const plain = describeRun(aStatus({ state: aRunState({ slices: [] }) }));
-    const sliced = describeRun(aStatus({ state: aRunState({ slices: [aSlice()] }) }));
-
-    expect(plain.split('\n').length).toBeLessThan(sliced.split('\n').length - 1);
-  });
 });
 
 function aStatus({

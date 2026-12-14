@@ -49,7 +49,7 @@ const leaseSchema = z.object({ token: z.string(), expiresAt: z.number() });
 export type PublicationLease = z.infer<typeof leaseSchema>;
 
 /** Every receipt, refusal and lease is keyed by the run it belongs to. */
-export const orchestrationSchema = z.object({
+const orchestrationSchema = z.object({
   version: z.literal(2),
   receipts: z.record(receiptSchema),
   comments: z.record(z.string()),
@@ -200,7 +200,7 @@ export function publicationLease(token: string, now: number): PublicationLease {
 }
 
 /** How long a publication owner holds its lease unrenewed; a crashed job's lease lapses after this. */
-export const OWNERSHIP_LEASE_MS = 15 * 60 * 1000;
+const OWNERSHIP_LEASE_MS = 15 * 60 * 1000;
 
 /** Takes publication of run `runId` for `claim` unless another owner holds an unexpired lease. */
 export function claimPublication(

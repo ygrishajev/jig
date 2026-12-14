@@ -10,7 +10,7 @@ import {
   workObservations,
 } from '../../tests/support/builders.js';
 import { applyOutcome } from './apply-outcome.js';
-import { captureOutput, DIAGNOSTIC_OUTPUT_TAIL } from './diagnostics.js';
+import { captureOutput } from './diagnostics.js';
 import type { Outcome } from './outcome.js';
 import { runDiagnostics } from './run-diagnostics.js';
 import { type RunState, runStateSchema } from './run-state.js';
@@ -156,13 +156,13 @@ describe('run diagnostics', () => {
 
   it('keeps only the tail of long output, with the reference it ends on', () => {
     const reference = failureOutput();
-    const output = `${faker.string.alpha(DIAGNOSTIC_OUTPUT_TAIL)}\n${reference}`;
+    const output = `${faker.string.alpha(KEPT_OUTPUT_TAIL)}\n${reference}`;
 
     const captured = captureOutput(output);
 
     expect(captured).toEqual({
       captured: true,
-      tail: output.slice(-DIAGNOSTIC_OUTPUT_TAIL),
+      tail: output.slice(-KEPT_OUTPUT_TAIL),
       truncated: true,
     });
     expect(captured.captured && captured.tail.endsWith(reference)).toBe(true);
@@ -196,7 +196,7 @@ describe('run diagnostics', () => {
     expect(captureOutput(undefined)).toEqual({ captured: false });
   });
 
-  it.each([0, DIAGNOSTIC_OUTPUT_TAIL])(
+  it.each([0, KEPT_OUTPUT_TAIL])(
     'keeps all %i characters without marking output truncated',
     (length) => {
       const output = faker.string.alpha(length);
@@ -241,3 +241,6 @@ function finalCheck({
     gaps,
   };
 }
+
+/** How much of a failed command's output a run keeps, from its end. */
+const KEPT_OUTPUT_TAIL = 3000;

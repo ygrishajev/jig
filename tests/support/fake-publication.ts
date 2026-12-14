@@ -5,11 +5,11 @@ import {
   claimPublication,
   emptyOrchestration,
   type Orchestration,
-  orchestrationSchema,
   ownsPublication,
   publicationLease,
   releasePublication,
   renewPublication,
+  savedOrchestrationSchema,
 } from '../../src/domain/orchestration.js';
 import type { RunId } from '../../src/domain/run-id.js';
 import type {
@@ -73,7 +73,7 @@ export class InMemoryPublicationReceipts implements ReceiptStore, PublicationOwn
       this.refusal = undefined;
       return Result.err(failure);
     }
-    this.state = orchestrationSchema.parse(JSON.parse(JSON.stringify(next)));
+    this.state = savedOrchestrationSchema.parse(JSON.parse(JSON.stringify(next))).state;
     return Result.ok(next);
   }
 

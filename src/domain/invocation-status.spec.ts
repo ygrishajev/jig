@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  INVOCATION_STATUSES,
   type InvocationStatus,
   outcomeIsComplete,
   outcomeIsResumable,
@@ -15,7 +14,7 @@ describe('outcomeIsComplete', () => {
     blocked: false,
   };
 
-  it.each(INVOCATION_STATUSES)('reports whether %s finished the work', (status) => {
+  it.each(statusesOf(completion))('reports whether %s finished the work', (status) => {
     expect(outcomeIsComplete(status)).toBe(completion[status]);
   });
 });
@@ -28,7 +27,12 @@ describe('outcomeIsResumable', () => {
     blocked: true,
   };
 
-  it.each(INVOCATION_STATUSES)('reports whether a run that ended %s can be resumed', (status) => {
+  it.each(statusesOf(resumable))('reports whether a run that ended %s can be resumed', (status) => {
     expect(outcomeIsResumable(status)).toBe(resumable[status]);
   });
 });
+
+/** Every status, read off a record the compiler holds to the whole list. */
+function statusesOf(expected: Record<InvocationStatus, boolean>): InvocationStatus[] {
+  return Object.keys(expected) as InvocationStatus[];
+}

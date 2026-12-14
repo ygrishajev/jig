@@ -18,7 +18,7 @@ export interface AgentCallTotals {
   tokensIncomplete: number;
 }
 
-export const agentCallEndingSchema = z.enum(['completed', 'idleTimeout', 'failed']);
+const agentCallEndingSchema = z.enum(['completed', 'idleTimeout', 'failed']);
 
 export type AgentCallEnding = z.infer<typeof agentCallEndingSchema>;
 
@@ -26,7 +26,7 @@ export type AgentCallEnding = z.infer<typeof agentCallEndingSchema>;
  * The usage measured for one call. `tokensIncomplete` marks token counts that stop where
  * accounting lost track of the call, so they are a lower bound.
  */
-export const agentCallUsageSchema = agentUsageSchema.extend({
+const agentCallUsageSchema = agentUsageSchema.extend({
   tokensIncomplete: z.literal(true).optional(),
 });
 

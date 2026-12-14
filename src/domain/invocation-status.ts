@@ -1,6 +1,4 @@
-export const INVOCATION_STATUSES = ['done', 'stuck', 'halted', 'blocked'] as const;
-
-export type InvocationStatus = (typeof INVOCATION_STATUSES)[number];
+export type InvocationStatus = 'done' | 'stuck' | 'halted' | 'blocked';
 
 /** Whether an invocation finished the run's work, merged or not. */
 export function outcomeIsComplete(status: InvocationStatus): boolean {

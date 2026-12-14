@@ -23,9 +23,9 @@ const ACTION_OF_STATUS: Record<SliceStatus, SliceAction | undefined> = {
 };
 
 /** Slice ids become lookup keys in state and log lines, so they are restricted to safe characters. */
-export const SLICE_ID_PATTERN = /^[a-z0-9-]+$/;
+const SLICE_ID_PATTERN = /^[a-z0-9-]+$/;
 
-export const SLICE_ID_MESSAGE = 'slice id must be lowercase letters, digits and hyphens';
+const SLICE_ID_MESSAGE = 'slice id must be lowercase letters, digits and hyphens';
 
 export const plannedSliceSchema = z.object({
   id: z.string().regex(SLICE_ID_PATTERN, SLICE_ID_MESSAGE),
@@ -52,7 +52,7 @@ export type VerificationRecord = z.infer<typeof verificationRecordSchema>;
  * change the work it failed on, so the facts around it are recorded for the audit. It stays after
  * a later verification passes, marked `passedSince`.
  */
-export const failedVerificationSchema = z.object({
+const failedVerificationSchema = z.object({
   command: z.string().min(1),
   observed: workObservationsSchema,
   output: capturedOutputSchema,

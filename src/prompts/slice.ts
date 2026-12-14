@@ -77,7 +77,7 @@ function keepTail(text: string, limit: number): string {
 }
 
 /** An earlier round is history, not the task: cap each one so old rounds cannot drown the latest. */
-export const EARLIER_FEEDBACK_LIMIT = 3000;
+const EARLIER_FEEDBACK_LIMIT = 3000;
 
 /**
  * Path-scoped rule files (`.claude/rules/`, `.cursor/rules/`…) load on their own only in the tool
@@ -162,7 +162,7 @@ export function verifyFailedFeedback(command: string, output: string): string {
   ].join('\n');
 }
 
-export const VERIFY_OUTPUT_TAIL = 3000;
+const VERIFY_OUTPUT_TAIL = 3000;
 
 /** `range` is a git revision range holding exactly this slice's commits, e.g. `<start>..HEAD`. */
 export function reviewPrompt(

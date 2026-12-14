@@ -83,7 +83,7 @@ export function completionEvidenceOf(input: {
 }
 
 /** How the settings a review ran under are identified, so a later check can see they did not change. */
-export function settingsIdentityOf(settings: RunSettings): string {
+function settingsIdentityOf(settings: RunSettings): string {
   return digestOf(stringify(settings));
 }
 

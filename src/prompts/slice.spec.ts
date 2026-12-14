@@ -5,7 +5,6 @@ import { aSlice, aVerification } from '../../tests/support/builders.js';
 import {
   combinedReviewPrompt,
   commitRejectedFeedback,
-  EARLIER_FEEDBACK_LIMIT,
   implementPrompt,
   reviewPrompt,
   verifyFailedFeedback,
@@ -41,11 +40,11 @@ describe('implementPrompt', () => {
   });
 
   it('cuts an earlier round to its last characters when it exceeds the limit', () => {
-    const longRound = faker.string.alphanumeric({ length: EARLIER_FEEDBACK_LIMIT + 500 });
+    const longRound = faker.string.alphanumeric({ length: EARLIER_ROUND_LIMIT + 500 });
     const latest = faker.lorem.sentence();
     const { prompt } = setup({ rounds: [longRound, latest] });
 
-    expect(prompt).toContain(`…${longRound.slice(-EARLIER_FEEDBACK_LIMIT)}`);
+    expect(prompt).toContain(`…${longRound.slice(-EARLIER_ROUND_LIMIT)}`);
     expect(prompt).not.toContain(longRound.slice(0, 100));
   });
 
@@ -227,3 +226,6 @@ describe('combinedReviewPrompt', () => {
     return `${faker.git.commitSha()}..HEAD`;
   }
 });
+
+/** How much of an earlier review round the prompt keeps, from its end. */
+const EARLIER_ROUND_LIMIT = 3000;

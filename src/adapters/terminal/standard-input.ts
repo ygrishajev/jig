@@ -11,7 +11,7 @@ export function processRequestInputs(): RequestInputs {
   };
 }
 
-export function processStandardInput(): StandardInput {
+function processStandardInput(): StandardInput {
   return {
     isTerminal: process.stdin.isTTY === true,
     readAll: () => text(process.stdin),

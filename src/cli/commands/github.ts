@@ -17,7 +17,7 @@ import { withInput } from '../with-input.js';
 export function registerGithubCommands(
   program: Command,
   implementIssue: JigOperations['implementIssue'],
-  { defaultLogFormat }: Pick<CommandIo, 'defaultLogFormat'>,
+  { defaultLogFormat, print }: Pick<CommandIo, 'defaultLogFormat' | 'print'>,
   failureOutput?: FailureOutput,
 ): void {
   program
@@ -44,7 +44,7 @@ export function registerGithubCommands(
             logFormat,
           });
           return outcome.map((published) => {
-            console.log(describeIssueOutcome(published));
+            print(describeIssueOutcome(published));
           });
         }),
         failureOutput,
@@ -57,7 +57,7 @@ const githubInputSchema = logFormatInputSchema
   .merge(presetInputSchema)
   .extend({ issue: z.coerce.number().int().positive(), id: runIdSchema.optional() });
 
-export function describeIssueOutcome(outcome: IssueOutcome): string {
+function describeIssueOutcome(outcome: IssueOutcome): string {
   if (outcome.kind === 'commented') return `${outcome.outcome}: ${outcome.url}`;
   if (outcome.kind === 'refused')
     return `Refused, changes workflows (${outcome.paths.join(', ')}): ${outcome.url}`;

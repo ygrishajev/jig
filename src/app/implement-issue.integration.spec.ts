@@ -32,7 +32,7 @@ import { GitOrchestrationStore } from '../adapters/git/orchestration-ref.js';
 import { GitRunBranches } from '../adapters/git/run-branches.js';
 import { createConsoleLogger, createRunLogger } from '../adapters/logging/create-logger.js';
 import { GitRemoteRunStore } from '../adapters/run-store/git-remote-run-store.js';
-import { sandcastleSessionOptions } from '../adapters/sandcastle/open-session.js';
+import { openSandcastleSession } from '../adapters/sandcastle/open-session.js';
 import { runRuntimeFactory } from '../composition/run-runtime.js';
 import { runSettingsFrom } from '../config/load-config.js';
 import type { RunId } from '../domain/run-id.js';
@@ -160,14 +160,14 @@ describe('implementGithubIssue on real git', () => {
         maxStepRetries: 0,
         retryDelayMs: 0,
       }),
-      openSession: async (context, input) => {
-        const { run, agentCalls } = input;
-        const options = unwrap(sandcastleSessionOptions({ ...context, imageName }, input));
-        sessionCredentials.push(options.credentials);
-        await openRunWorktree({ repoRoot: context.repoRoot, ...run });
-        if (!agentCalls) panic('A run opened its sandbox without recording its agent calls');
-        return Result.ok(agent.recordCallsTo(agentCalls.calls));
-      },
+      openSession: (context, input) =>
+        openSandcastleSession({ ...context, imageName }, input, async (options) => {
+          const { agentCalls } = input;
+          sessionCredentials.push(options.credentials);
+          await openRunWorktree({ repoRoot: context.repoRoot, ...input.run });
+          if (!agentCalls) panic('A run opened its sandbox without recording its agent calls');
+          return Result.ok(agent.recordCallsTo(agentCalls.calls));
+        }),
     });
     const openRuntime = (request: RuntimeRequest): Promise<RunRuntime> =>
       openSandboxedRuntime({

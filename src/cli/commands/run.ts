@@ -23,7 +23,7 @@ type RunToDo = { start: RequestSource; runId?: RunId; merge: boolean } | { resum
 export function registerRunCommand(
   program: Command,
   run: JigOperations['run'],
-  { requestInputs, outcomeLog, defaultLogFormat }: CommandIo,
+  { requestInputs, outcomeLog, defaultLogFormat }: Omit<CommandIo, 'print'>,
   failureOutput?: FailureOutput,
 ): void {
   program
@@ -66,7 +66,7 @@ const STANDARD_INPUT_ARGUMENT = '-';
  * `jig run [request | -] [--id <id>]`: a request file, or `-` for standard input, starts a run,
  * named by `--id` when given; an id alone resumes that run.
  */
-export const runInputSchema = logFormatInputSchema
+const runInputSchema = logFormatInputSchema
   .merge(configInputSchema)
   .merge(presetInputSchema)
   .extend({
@@ -113,7 +113,7 @@ async function runRequestOf(
 }
 
 /** What the operator does next, for where the run stopped. */
-export function nextStep(report: RunReport): string {
+function nextStep(report: RunReport): string {
   const { state } = report;
   switch (report.status) {
     case 'done':

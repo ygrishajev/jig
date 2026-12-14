@@ -7,6 +7,8 @@ export interface CommandIo {
   outcomeLog(format: LogFormat): OutcomeLog;
   /** The format a command logs in when `--log-format` is not given. */
   defaultLogFormat: LogFormat;
+  /** Prints what a command found or did for the operator to read, as plain text. */
+  print(text: string): void;
 }
 
 export interface OutcomeLog {

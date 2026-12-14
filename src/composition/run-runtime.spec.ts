@@ -5,7 +5,7 @@ import { panic, Result } from 'better-result';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from 'pino';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, type Mock, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -25,7 +25,10 @@ import { recordingTelemetry } from '../../tests/support/recording-telemetry.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { createConsoleLogger, createRunLogger } from '../adapters/logging/create-logger.js';
-import { sandcastleSessionOptions } from '../adapters/sandcastle/open-session.js';
+import {
+  openSandcastleSession,
+  type StartSandcastleSession,
+} from '../adapters/sandcastle/open-session.js';
 import type { LogDestination } from '../adapters/telemetry/log-destination.js';
 import { parseEnvironment } from '../config/environment.js';
 import type { JigConfig } from '../config/load-config.js';
@@ -218,14 +221,14 @@ describe('runRuntimeFactory', () => {
 
   it("launches an agent called in a step under that step's span", async () => {
     const recording = recordingTelemetry();
-    const { openRuntime, openSession } = await setup({ telemetry: recording.telemetry });
+    const { openRuntime, startSession } = await setup({ telemetry: recording.telemetry });
     const run = aRun();
     const at: StepLocation = { phase: 'planning' };
     const scope = unwrap(
       await (await openRuntime()).run.sandbox.openScope(run, new InMemoryRunStore()),
     );
     const { events } = scope.engineDependencies;
-    const options = sessionOptionsOf(openSession.mock.calls[0]);
+    const options = startedOptions(startSession);
 
     events.publish({ type: 'runResumed', runId: run.runId, phase: 'planning' });
     events.publish({ type: 'stepStarted', runId: run.runId, at });
@@ -242,7 +245,7 @@ describe('runRuntimeFactory', () => {
   });
 
   it('starts the sandbox with no trace context, and agents with no trace parent, when telemetry is off', async () => {
-    const { openRuntime, openSession } = await setup({
+    const { openRuntime, startSession } = await setup({
       environment: {
         ANTHROPIC_API_KEY: faker.string.alphanumeric(20),
         TRACEPARENT: faker.string.uuid(),
@@ -251,7 +254,7 @@ describe('runRuntimeFactory', () => {
     const { sandbox } = (await openRuntime()).run;
 
     unwrap(await sandbox.openScope(aRun(), new InMemoryRunStore()));
-    const options = sessionOptionsOf(openSession.mock.calls[0]);
+    const options = startedOptions(startSession);
 
     expect(options.traceContext).toBeUndefined();
     expect(options.credentials).not.toHaveProperty('TRACEPARENT');
@@ -269,7 +272,10 @@ describe('runRuntimeFactory', () => {
     const startedWith: unknown[] = [];
     const repoRoot = await tempDirectory('jig-run-runtime-');
     const session = () => new FakeAgentSession(repoRoot);
-    const openSession = vi.fn<RunRuntimeWiring['openSession']>(async () => Result.ok(session()));
+    const startSession = vi.fn<StartSandcastleSession>(async () => Result.ok(session()));
+    const openSession = vi.fn<RunRuntimeWiring['openSession']>((context, sessionInput) =>
+      openSandcastleSession(context, sessionInput, startSession),
+    );
     const images = vi.fn((): SandboxImages => mock<SandboxImages>());
     const consoleLog = vi.fn<RunRuntimeWiring['consoleLog']>((format, level, exported) => {
       order.push('console log');
@@ -311,6 +317,7 @@ describe('runRuntimeFactory', () => {
     return {
       openRuntime: () => open(request),
       openSession,
+      startSession,
       images,
       consoleLog,
       request,
@@ -343,9 +350,10 @@ function aRun() {
   return { runId: runId(), baseBranch: faker.git.branch() };
 }
 
-function sessionOptionsOf(call: Parameters<RunRuntimeWiring['openSession']> | undefined) {
-  if (!call) panic('The sandbox was not opened');
-  return unwrap(sandcastleSessionOptions(...call));
+function startedOptions(startSession: Mock<StartSandcastleSession>) {
+  const options = startSession.mock.calls[0]?.[0];
+  if (!options) panic('The sandbox was not started');
+  return options;
 }
 
 function decodedContext(env: Record<string, string>) {

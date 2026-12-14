@@ -24,7 +24,7 @@ export function protectedChanges(changes: readonly ChangedFile[]): ChangedFile[]
  * decides what gets checked, is flagged for review. A `notAdded` pattern welcomes a new file and
  * flags one that was already there; a `changed` pattern flags the file however it changed.
  */
-export const protectedPathPatterns = [
+const protectedPathPatterns = [
   { pattern: '**/*.spec.*', flaggedWhen: 'notAdded' },
   { pattern: '**/*.test.*', flaggedWhen: 'notAdded' },
   { pattern: '**/test/**', flaggedWhen: 'notAdded' },

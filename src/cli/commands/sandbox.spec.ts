@@ -5,67 +5,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { presetName } from '../../../tests/support/builders.js';
+import type { InitResult } from '../../app/api.js';
 import { LocalPreparationFailed } from '../../ports/local-state.js';
 import { ImageBuildFailed } from '../../ports/sandbox-images.js';
 import type { OutcomeLog } from '../command-io.js';
 import type { FailureOutput } from '../with-error-handling.js';
-import {
-  buildInputSchema,
-  initSummary,
-  registerSandboxCommands,
-  type SandboxOperations,
-} from './sandbox.js';
-
-describe('initSummary', () => {
-  it('tells the operator to check the starter files without an agent', () => {
-    expect(initSummary({ status: 'written' }, configName())).toContain('jig init --no-agent');
-  });
-
-  it('passes on what to set when steps have no agent', () => {
-    const instruction = faker.lorem.sentence();
-
-    expect(initSummary({ status: 'needs-agents', instruction }, configName())).toContain(
-      instruction,
-    );
-  });
-
-  it('counts the attempts a verified sandbox took only when it took more than one', () => {
-    const attempts = faker.number.int({ min: 2, max: 3 });
-
-    expect(initSummary({ status: 'verified', attempts }, configName())).toContain(
-      `${attempts} attempts`,
-    );
-    expect(initSummary({ status: 'verified', attempts: 1 }, configName())).not.toContain('attempt');
-  });
-
-  it('shows why the sandbox failed, and how many attempts were spent on it', () => {
-    const failure = faker.lorem.paragraph();
-    const attempts = faker.number.int({ min: 2, max: 3 });
-
-    const summary = initSummary({ status: 'failed', attempts, failure }, configName());
-
-    expect(summary).toContain(failure);
-    expect(summary).toContain(`${attempts} attempts`);
-    expect(initSummary({ status: 'failed', attempts: 1, failure }, configName())).not.toContain(
-      'attempts',
-    );
-  });
-});
-
-describe('buildInputSchema', () => {
-  const logFormat = 'json';
-
-  it('passes on a named preset, asks on a bare --preset, and uses none when it is left out', () => {
-    const name = presetName();
-
-    expect(buildInputSchema.parse({ preset: name, logFormat }).preset).toEqual({
-      kind: 'named',
-      name,
-    });
-    expect(buildInputSchema.parse({ preset: true, logFormat }).preset).toEqual({ kind: 'ask' });
-    expect(buildInputSchema.parse({ logFormat }).preset).toBeUndefined();
-  });
-});
+import { registerSandboxCommands, type SandboxOperations } from './sandbox.js';
 
 describe('sandbox commands', () => {
   it('asks init for the agent and the config file it was given, and prints its summary', async () => {
@@ -79,7 +24,7 @@ describe('sandbox commands', () => {
     expect(init).toHaveBeenCalledWith({ useAgent: false, configPath, logFormat: 'json' });
     expect(outcomeLog.info).toHaveBeenCalledWith(
       { status: 'written' },
-      initSummary({ status: 'written' }, configPath),
+      expect.stringContaining(configPath),
     );
     expect(output.setExitCode).not.toHaveBeenCalled();
   });
@@ -146,6 +91,63 @@ describe('sandbox commands', () => {
 
     expect(output.printError).toHaveBeenCalledWith(failure.message);
     expect(output.setExitCode).toHaveBeenCalledWith(1);
+  });
+
+  describe('the init summary', () => {
+    it('tells the operator to check the starter files without an agent', async () => {
+      expect(await summaryFor({ status: 'written' })).toContain('jig init --no-agent');
+    });
+
+    it('passes on what to set when steps have no agent', async () => {
+      const instruction = faker.lorem.sentence();
+
+      expect(await summaryFor({ status: 'needs-agents', instruction })).toContain(instruction);
+    });
+
+    it('counts the attempts a verified sandbox took only when it took more than one', async () => {
+      const attempts = faker.number.int({ min: 2, max: 3 });
+
+      expect(await summaryFor({ status: 'verified', attempts })).toContain(`${attempts} attempts`);
+      expect(await summaryFor({ status: 'verified', attempts: 1 })).not.toContain('attempt');
+    });
+
+    it('shows why the sandbox failed, and how many attempts were spent on it', async () => {
+      const failure = faker.lorem.paragraph();
+      const attempts = faker.number.int({ min: 2, max: 3 });
+
+      const summary = await summaryFor({ status: 'failed', attempts, failure });
+
+      expect(summary).toContain(failure);
+      expect(summary).toContain(`${attempts} attempts`);
+      expect(await summaryFor({ status: 'failed', attempts: 1, failure })).not.toContain(
+        'attempts',
+      );
+    });
+
+    async function summaryFor(outcome: InitResult) {
+      const { parse, outcomeLog } = setup({
+        initialized: Result.ok({ outcome, configName: configName() }),
+      });
+      await parse(['init']);
+      return outcomeLog.info.mock.calls.at(-1)?.[1];
+    }
+  });
+
+  it.each([
+    [
+      'a named preset',
+      (name: string) => ['--preset', name],
+      (name: string) => ({ kind: 'named', name }),
+    ],
+    ['a bare --preset', () => ['--preset'], () => ({ kind: 'ask' })],
+    ['no preset', () => [], () => undefined],
+  ])('asks build for %s as it was given', async (_, argsFor, presetFor) => {
+    const name = presetName();
+    const { parse, buildImage } = setup({});
+
+    await parse(['build', ...argsFor(name)]);
+
+    expect(buildImage).toHaveBeenCalledWith(expect.objectContaining({ preset: presetFor(name) }));
   });
 
   function setup(input: {

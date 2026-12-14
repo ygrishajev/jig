@@ -10,6 +10,7 @@ import type { RunIdentity } from '../../domain/run-state.js';
 import type { SandboxCredentialsInvalid } from '../../ports/agent-session.js';
 import type { Clock, CurrentTraceContext, EventSink } from '../../ports/observability.js';
 import type { PendingAgentCalls } from '../../ports/pending-agent-calls.js';
+import type { RunSession } from '../../ports/run-session.js';
 import { agentLogFile } from '../local-store/run-paths.js';
 import { sandboxTelemetryEnvironment } from '../telemetry/open-telemetry.js';
 import { type AgentLauncher, agentLauncher, collectCredentials } from './agents.js';
@@ -39,22 +40,25 @@ export interface SandcastleContext {
   imageName: string;
 }
 
+/** Starts the sandbox a run's agents and commands run in, from the options jig resolved for it. */
+export type StartSandcastleSession = (
+  options: SandcastleSessionOptions,
+) => Promise<Result<RunSession, SessionOpenFailure>>;
+
 /** Starts a sandbox for `input.run`, warning first about variables `.sandcastle/.env` adds to it. */
 export async function openSandcastleSession(
   context: SandcastleContext & { logger: Logger },
   input: OpenSessionInput,
-): Promise<Result<SandcastleSession, SessionOpenFailure>> {
+  startSession: StartSandcastleSession = (options) => SandcastleSession.open(options),
+): Promise<Result<RunSession, SessionOpenFailure>> {
   await warnWhenSandcastleEnvAddsVariables(context.repoRoot, context.logger);
   const options = sandcastleSessionOptions(context, input);
   if (options.isErr()) return Result.err(options.error);
-  return SandcastleSession.open(options.value);
+  return startSession(options.value);
 }
 
 /** jig passes credentials from the environment; a variable from `.sandcastle/.env` is usually a mistake. */
-export async function warnWhenSandcastleEnvAddsVariables(
-  repoRoot: string,
-  logger: Logger,
-): Promise<void> {
+async function warnWhenSandcastleEnvAddsVariables(repoRoot: string, logger: Logger): Promise<void> {
   const injected = await sandcastleEnvKeys(repoRoot);
   if (injected.length === 0) return;
   logger.warn(
@@ -63,7 +67,7 @@ export async function warnWhenSandcastleEnvAddsVariables(
 }
 
 /** What the run's sandbox is started with: the configured agents, their credentials and limits. */
-export function sandcastleSessionOptions(
+function sandcastleSessionOptions(
   { repoRoot, config, environment, imageName, logger }: SandcastleContext & { logger: Logger },
   { run, events, traceContext, setupCommand, agentCalls }: OpenSessionInput,
 ): Result<SandcastleSessionOptions, ConfigInvalid | SandboxCredentialsInvalid> {

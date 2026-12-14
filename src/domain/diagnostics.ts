@@ -10,10 +10,10 @@ export function captureOutput(output: string | undefined): CapturedOutput {
   };
 }
 
-export const OUTPUT_UNAVAILABLE: CapturedOutput = { captured: false };
+const OUTPUT_UNAVAILABLE: CapturedOutput = { captured: false };
 
 /** How much of a failed command's output the run keeps, from its end, where failures report. */
-export const DIAGNOSTIC_OUTPUT_TAIL = 3000;
+const DIAGNOSTIC_OUTPUT_TAIL = 3000;
 
 /**
  * Where a recorded failure falls among the run's others: the run's failure count when it was

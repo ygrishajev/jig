@@ -22,7 +22,6 @@ import {
   completionStillReusable,
   reusedCompletion,
   reusedCompletionReport,
-  settingsIdentityOf,
   wholeRequestOf,
 } from './completion-reuse.js';
 import type { FulfillmentVerdict } from './final-check.js';
@@ -90,7 +89,7 @@ describe('completionEvidenceOf', () => {
     expect(evidence).toEqual({
       verdict,
       verification,
-      settingsIdentity: settingsIdentityOf(settings),
+      settingsIdentity: expect.any(String),
       checked: { commit: work.host.commit, tree: work.host.tree },
       observed: { before: work, after: work },
       scope: { request: digestOf(request), plan: digestOf(docs.plan), range },

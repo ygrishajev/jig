@@ -18,7 +18,7 @@ export async function githubOriginName(
 }
 
 /** The `owner/repository` a remote URL names, if it is on GitHub. */
-export function githubNameIn(remoteUrl: string): string | undefined {
+function githubNameIn(remoteUrl: string): string | undefined {
   return GITHUB_REMOTE_URL.exec(remoteUrl)?.[1]?.replace(/\.git$/, '');
 }
 

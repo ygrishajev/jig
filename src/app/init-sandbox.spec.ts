@@ -17,7 +17,7 @@ import {
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { configDestination, configFileSource } from '../adapters/filesystem/config-source.js';
-import { TOOLCHAIN_END, TOOLCHAIN_START } from '../adapters/sandbox-image/image-recipe.js';
+import { BASE_DOCKERFILE, withToolchain } from '../adapters/sandbox-image/image-recipe.js';
 import type { AgentChoice, EnteredCredential } from '../config/agent-policy.js';
 import { ConfigUnwritable } from '../config/config-source.js';
 import { ConfigInvalid } from '../config/errors.js';
@@ -42,7 +42,7 @@ describe('initRepository', () => {
 
     await init({ useAgent: false });
 
-    expect(await file('.sandcastle/Dockerfile')).toContain(TOOLCHAIN_START);
+    expect(await file('.sandcastle/Dockerfile')).toBe(BASE_DOCKERFILE);
     expect(await file('.sandcastle/.gitignore')).toContain('worktrees/');
     expect(JSON.parse(await file('jig.config.json'))).toEqual({});
   });
@@ -230,8 +230,8 @@ describe('initRepository', () => {
     });
 
     expect(await init({ useAgent: true })).toEqual({ status: 'verified', attempts: 1 });
-    expect(await file('.sandcastle/Dockerfile')).toContain(
-      `${TOOLCHAIN_START}\n${proposal.toolchain}\n${TOOLCHAIN_END}`,
+    expect(await file('.sandcastle/Dockerfile')).toBe(
+      unwrap(withToolchain(BASE_DOCKERFILE, proposal.toolchain)),
     );
     expect(JSON.parse(await file('jig.config.json'))).toEqual({
       ...everyStepOn(),

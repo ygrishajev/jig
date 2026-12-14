@@ -72,7 +72,7 @@ export function sandboxImageName(
 }
 
 /** The agent-free image the agent layer of `image` is built on. */
-export function baseImageName(image: string): string {
+function baseImageName(image: string): string {
   const lastSlash = image.lastIndexOf('/');
   return image.lastIndexOf(':') > lastSlash ? `${image}-base` : `${image}:base`;
 }

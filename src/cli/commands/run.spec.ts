@@ -14,132 +14,7 @@ import { runBranchFor, runStopReason } from '../../domain/run-state.js';
 import type { StandardInput } from '../../ports/request-inputs.js';
 import type { OutcomeLog } from '../command-io.js';
 import type { FailureOutput } from '../with-error-handling.js';
-import { nextStep, registerRunCommand, runInputSchema } from './run.js';
-
-describe('nextStep', () => {
-  it('names the branch holding the work, with nothing to resume, once the run is done', () => {
-    const state = aRunState({ phase: 'done' });
-
-    const step = nextStep({ state, status: 'done' });
-
-    expect(step).toContain(runBranchFor(state.runId));
-    expect(step).not.toContain(`jig run --id ${state.runId}`);
-  });
-
-  it('asks for the design to be read before resuming a run paused after planning', () => {
-    const state = aRunState({ phase: 'paused' });
-
-    const step = nextStep({ state, status: 'halted' });
-
-    expect(step).toContain(`jig run --id ${state.runId}`);
-    expect(step).not.toContain(runBranchFor(state.runId));
-  });
-
-  it('gives the reason a blocked run stopped and how to resume it', () => {
-    const reason = faker.lorem.sentence();
-    const state = aRunState({ phase: 'merging', blockedReason: reason });
-
-    const step = nextStep({ state, status: 'blocked', reason });
-
-    expect(step).toContain(reason);
-    expect(step).toContain(`jig run --id ${state.runId}`);
-  });
-
-  it.each(['hookFailures', 'verificationFailures'] as const)(
-    'reports an exhausted %s budget and points to its feedback',
-    (counter) => {
-      const state = aRunState({
-        phase: 'stuck',
-        slices: [aSlice({ status: 'stuck', [counter]: 3 })],
-      });
-
-      const step = nextStep({ state, status: 'stuck' });
-
-      expect(step).toContain(runStopReason(state));
-      expect(step).toContain(`jig status ${state.runId}`);
-    },
-  );
-
-  it('names the stuck slice and its branch, and points to status rather than a resume', () => {
-    const stuck = aSlice({ status: 'stuck' });
-    const state = aRunState({ phase: 'stuck', slices: [aSlice({ status: 'approved' }), stuck] });
-
-    const step = nextStep({ state, status: 'stuck' });
-
-    expect(step).toContain(stuck.id);
-    expect(step).toContain(runBranchFor(state.runId));
-    expect(step).toContain(`jig status ${state.runId}`);
-    expect(step).not.toContain('jig run --id');
-  });
-});
-
-describe('runInputSchema', () => {
-  const logFormat = 'json';
-
-  it('starts a run from a request, named by the id when one is given', () => {
-    const request = faker.system.filePath();
-    const id = runId();
-
-    expect(runInputSchema.parse({ request, logFormat }).run).toEqual({
-      start: { file: request },
-      merge: true,
-    });
-    expect(runInputSchema.parse({ request, id, logFormat }).run).toEqual({
-      start: { file: request },
-      runId: id,
-      merge: true,
-    });
-  });
-
-  it('starts a run that skips the merge when --no-merge is given', () => {
-    const request = faker.system.filePath();
-
-    expect(runInputSchema.parse({ request, merge: false, logFormat }).run).toMatchObject({
-      merge: false,
-    });
-  });
-
-  it('reads the request from standard input when the request is -', () => {
-    expect(runInputSchema.parse({ request: '-', logFormat }).run).toEqual({
-      start: { stdin: true },
-      merge: true,
-    });
-  });
-
-  it('resumes the run named by an id given alone', () => {
-    const id = runId();
-
-    expect(runInputSchema.parse({ id, logFormat }).run).toEqual({ resume: id });
-  });
-
-  it('refuses neither a request nor an id, and an id that is not a valid run id', () => {
-    expect(runInputSchema.safeParse({ logFormat }).success).toBe(false);
-    expect(runInputSchema.safeParse({ id: '../x', logFormat }).success).toBe(false);
-    expect(
-      runInputSchema.safeParse({ request: faker.system.filePath(), id: '../x', logFormat }).success,
-    ).toBe(false);
-  });
-
-  it('passes on the preset it was asked for and refuses a name that could leave the presets directory', () => {
-    const request = faker.system.filePath();
-    const name = presetName();
-
-    expect(runInputSchema.parse({ request, preset: name, logFormat }).preset).toEqual({
-      kind: 'named',
-      name,
-    });
-    expect(runInputSchema.safeParse({ request, preset: '../x', logFormat }).success).toBe(false);
-  });
-
-  it('asks for a preset on a bare --preset and uses none when it is left out', () => {
-    const request = faker.system.filePath();
-
-    expect(runInputSchema.parse({ request, preset: true, logFormat }).preset).toEqual({
-      kind: 'ask',
-    });
-    expect(runInputSchema.parse({ request, logFormat }).preset).toBeUndefined();
-  });
-});
+import { registerRunCommand } from './run.js';
 
 describe('run command', () => {
   it('starts the run a request file describes, with the options it was given', async () => {
@@ -169,7 +44,7 @@ describe('run command', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ run: { resume: state.runId } }));
     expect(outcomeLog.info).toHaveBeenCalledWith(
       { runId: state.runId, branch: runBranchFor(state.runId) },
-      nextStep({ state, status: 'done' }),
+      expect.stringContaining(runBranchFor(state.runId)),
     );
     expect(output.setExitCode).not.toHaveBeenCalled();
   });
@@ -233,6 +108,114 @@ describe('run command', () => {
     expect(output.setExitCode).toHaveBeenCalledWith(1);
   });
 
+  it('starts a run that merges and leaves its id to the operation when neither is given', async () => {
+    const text = faker.lorem.paragraph();
+    const { parse, run, writeRequest } = setup();
+    const file = await writeRequest(text);
+
+    await parse([file]);
+
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ run: { start: { text, file, merge: true } }, preset: undefined }),
+    );
+  });
+
+  it('reads the request from standard input when the request is -', async () => {
+    const text = faker.lorem.paragraph();
+    const { parse, run } = setup({ standardInput: fakeStandardInput({ text }) });
+
+    await parse(['-']);
+
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ run: { start: { text, merge: true } } }),
+    );
+  });
+
+  it.each([
+    ['a run id', ['--id', '../x']],
+    ['a preset name that could leave the presets directory', ['--id', 'a', '--preset', '../x']],
+  ])('refuses %s it cannot parse without asking for a run', async (_, args) => {
+    const { parse, run, output } = setup();
+
+    await parse(args);
+
+    expect(run).not.toHaveBeenCalled();
+    expect(output.setExitCode).toHaveBeenCalledWith(1);
+  });
+
+  it('refuses a run id it cannot parse beside a request without reading the request', async () => {
+    const { parse, run, output, writeRequest } = setup();
+    const file = await writeRequest(faker.lorem.paragraph());
+
+    await parse([file, '--id', '../x']);
+
+    expect(run).not.toHaveBeenCalled();
+    expect(output.setExitCode).toHaveBeenCalledWith(1);
+  });
+
+  describe('what it tells the operator to do next', () => {
+    it('names the branch holding the work, with nothing to resume, once the run is done', async () => {
+      const state = aRunState({ phase: 'done' });
+
+      const step = await nextStepFor({ state, status: 'done' });
+
+      expect(step).toContain(runBranchFor(state.runId));
+      expect(step).not.toContain(`jig run --id ${state.runId}`);
+    });
+
+    it('asks for the design to be read before resuming a run paused after planning', async () => {
+      const state = aRunState({ phase: 'paused' });
+
+      const step = await nextStepFor({ state, status: 'halted' });
+
+      expect(step).toContain(`jig run --id ${state.runId}`);
+      expect(step).not.toContain(runBranchFor(state.runId));
+    });
+
+    it('gives the reason a blocked run stopped and how to resume it', async () => {
+      const reason = faker.lorem.sentence();
+      const state = aRunState({ phase: 'merging', blockedReason: reason });
+
+      const step = await nextStepFor({ state, status: 'blocked', reason });
+
+      expect(step).toContain(reason);
+      expect(step).toContain(`jig run --id ${state.runId}`);
+    });
+
+    it.each(['hookFailures', 'verificationFailures'] as const)(
+      'reports an exhausted %s budget and points to its feedback',
+      async (counter) => {
+        const state = aRunState({
+          phase: 'stuck',
+          slices: [aSlice({ status: 'stuck', [counter]: 3 })],
+        });
+
+        const step = await nextStepFor({ state, status: 'stuck' });
+
+        expect(step).toContain(runStopReason(state));
+        expect(step).toContain(`jig status ${state.runId}`);
+      },
+    );
+
+    it('names the stuck slice and its branch, and points to status rather than a resume', async () => {
+      const stuck = aSlice({ status: 'stuck' });
+      const state = aRunState({ phase: 'stuck', slices: [aSlice({ status: 'approved' }), stuck] });
+
+      const step = await nextStepFor({ state, status: 'stuck' });
+
+      expect(step).toContain(stuck.id);
+      expect(step).toContain(runBranchFor(state.runId));
+      expect(step).toContain(`jig status ${state.runId}`);
+      expect(step).not.toContain('jig run --id');
+    });
+
+    async function nextStepFor(report: RunReport) {
+      const { parse, outcomeLog } = setup({ report });
+      await parse(['--id', report.state.runId]);
+      return outcomeLog.info.mock.calls.at(-1)?.[1];
+    }
+  });
+
   function setup(
     input: {
       report?: RunReport;
@@ -246,7 +229,6 @@ describe('run command', () => {
     );
     const outcomeLog = mock<OutcomeLog>();
     const output = mock<FailureOutput>();
-    const directory = tempDirectory('jig-run-request-');
     const standardInput = input.standardInput ?? fakeStandardInput();
     const program = new Command();
     registerRunCommand(
@@ -271,7 +253,10 @@ describe('run command', () => {
         await program.parseAsync(['run', ...argv, '--log-format', 'json'], { from: 'user' });
       },
       writeRequest: async (text: string) => {
-        const file = path.join(await directory, `${faker.string.uuid()}.md`);
+        const file = path.join(
+          await tempDirectory('jig-run-request-'),
+          `${faker.string.uuid()}.md`,
+        );
         await writeFile(file, text);
         return file;
       },

@@ -63,7 +63,7 @@ export function prepareWithPreset(
  * Applies the preset the operation was asked for. A bare `--preset` asks the operator to pick
  * one, and a pick nobody made refuses the operation rather than running without the preset.
  */
-export function configWithSelectedPreset(
+function configWithSelectedPreset(
   { config, presetSource }: Pick<PreparedRepository, 'config' | 'presetSource'>,
   selection: PresetSelection | undefined,
   chooser: PresetChooser,

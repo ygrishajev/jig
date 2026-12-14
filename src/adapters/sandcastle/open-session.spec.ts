@@ -1,8 +1,9 @@
 import { faker } from '@faker-js/faker';
+import { panic, Result } from 'better-result';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import pino, { type Logger } from 'pino';
-import { describe, expect, it } from 'vitest';
+import { type Logger } from 'pino';
+import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { aJigConfig, everyStepOn, runId } from '../../../tests/support/builders.js';
@@ -13,15 +14,16 @@ import { DEFAULT_CLAUDE_MODEL } from '../../config/agent-policy.js';
 import { parseEnvironment } from '../../config/environment.js';
 import { type JigConfig } from '../../config/load-config.js';
 import type { CurrentTraceContext } from '../../ports/observability.js';
+import type { RunSession } from '../../ports/run-session.js';
 import { stateDirectory } from '../local-store/run-paths.js';
 import { InMemoryPendingAgentCalls } from '../run-store/in-memory-pending-agent-calls.js';
 import {
+  openSandcastleSession,
   type OpenSessionInput,
-  sandcastleSessionOptions,
-  warnWhenSandcastleEnvAddsVariables,
+  type StartSandcastleSession,
 } from './open-session.js';
 
-describe('sandcastleSessionOptions', () => {
+describe('openSandcastleSession', () => {
   it("gives each role the agent its step names, with that step's model", async () => {
     const model = `openrouter/${faker.word.noun()}`;
     const { options } = await setup({
@@ -32,8 +34,8 @@ describe('sandcastleSessionOptions', () => {
       },
     });
 
-    const reviewer = options().agents.reviewer.launch(undefined);
-    const implementer = options().agents.implementer.launch(undefined);
+    const reviewer = (await options()).agents.reviewer.launch(undefined);
+    const implementer = (await options()).agents.implementer.launch(undefined);
 
     expect(reviewer.name).toBe('opencode');
     expect(implementer.name).toBe('claude-code');
@@ -53,7 +55,7 @@ describe('sandcastleSessionOptions', () => {
       },
     });
 
-    const { callRecording } = options({ agentCalls: { calls, clock: new SteppingClock() } });
+    const { callRecording } = await options({ agentCalls: { calls, clock: new SteppingClock() } });
 
     expect(callRecording?.calls).toBe(calls);
     expect(callRecording?.choices.reviewer).toEqual({ provider: 'opencode', model });
@@ -61,14 +63,14 @@ describe('sandcastleSessionOptions', () => {
       provider: 'claude',
       model: DEFAULT_CLAUDE_MODEL,
     });
-    expect(options().callRecording).toBeUndefined();
+    expect((await options()).callRecording).toBeUndefined();
   });
 
   it("hands the session the run's trace context without asking it for a step", async () => {
     const { options } = await setup({});
     const traceContext = mock<CurrentTraceContext>();
 
-    expect(options({ traceContext }).traceContext).toBe(traceContext);
+    expect((await options({ traceContext })).traceContext).toBe(traceContext);
     expect(traceContext.currentTraceparent).not.toHaveBeenCalled();
   });
 
@@ -84,7 +86,7 @@ describe('sandcastleSessionOptions', () => {
       },
     });
 
-    expect(options().credentials).toEqual({
+    expect((await options()).credentials).toEqual({
       CLAUDE_CODE_OAUTH_TOKEN: token,
       OTEL_EXPORTER_OTLP_ENDPOINT: endpoint,
       CLAUDE_CODE_ENABLE_TELEMETRY: '1',
@@ -96,17 +98,39 @@ describe('sandcastleSessionOptions', () => {
     const override = `pnpm ${faker.word.verb()}`;
     const { options } = await setup({ config: { setupCommand: configured } });
 
-    expect(options().setupCommand).toBe(configured);
-    expect(options({ setupCommand: override }).setupCommand).toBe(override);
-    expect(options({ setupCommand: null }).setupCommand).toBeUndefined();
+    expect((await options()).setupCommand).toBe(configured);
+    expect((await options({ setupCommand: override })).setupCommand).toBe(override);
+    expect((await options({ setupCommand: null })).setupCommand).toBeUndefined();
   });
 
   it("logs agents into the run's state", async () => {
     const { options, repoRoot } = await setup({ config: {} });
 
-    const { agentLogFile, runId } = options();
+    const { agentLogFile, runId } = await options();
 
     expect(agentLogFile.startsWith(stateDirectory(repoRoot, runId))).toBe(true);
+  });
+
+  it('names the variables .sandcastle/.env would add to the sandbox', async () => {
+    const variable = faker.word.noun().toUpperCase();
+    const { open, logger, repoRoot } = await setup({});
+    await mkdir(path.join(repoRoot, '.sandcastle'), { recursive: true });
+    await writeFile(
+      path.join(repoRoot, '.sandcastle', '.env'),
+      `${variable}=${faker.lorem.word()}\n`,
+    );
+
+    await open();
+
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(variable));
+  });
+
+  it('stays quiet when there is no .sandcastle/.env', async () => {
+    const { open, logger } = await setup({});
+
+    await open();
+
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   async function setup(input: { config?: Partial<JigConfig>; environment?: NodeJS.ProcessEnv }) {
@@ -118,48 +142,24 @@ describe('sandcastleSessionOptions', () => {
         faker.system.directoryPath(),
       ),
     );
-    const options = (overrides: Partial<OpenSessionInput> = {}) =>
-      unwrap(
-        sandcastleSessionOptions(
-          {
-            repoRoot,
-            config,
-            environment,
-            imageName: `sandcastle:${faker.word.noun()}`,
-            logger: pino({ level: 'silent' }),
-          },
-          {
-            run: { runId: runId(), baseBranch: 'main' },
-            events: new RecordingEventSink(),
-            ...overrides,
-          },
-        ),
+    const logger = mock<Logger>();
+    const startSession = vi.fn<StartSandcastleSession>(async () => Result.ok(mock<RunSession>()));
+    const open = (overrides: Partial<OpenSessionInput> = {}) =>
+      openSandcastleSession(
+        { repoRoot, config, environment, imageName: `sandcastle:${faker.word.noun()}`, logger },
+        {
+          run: { runId: runId(), baseBranch: 'main' },
+          events: new RecordingEventSink(),
+          ...overrides,
+        },
+        startSession,
       );
-    return { options, repoRoot };
+    const options = async (overrides: Partial<OpenSessionInput> = {}) => {
+      unwrap(await open(overrides));
+      const started = startSession.mock.lastCall?.[0];
+      if (!started) panic('The sandbox was not started');
+      return started;
+    };
+    return { open, options, logger, repoRoot };
   }
-});
-
-describe('warnWhenSandcastleEnvAddsVariables', () => {
-  it('names the variables .sandcastle/.env would add to the sandbox', async () => {
-    const repoRoot = await tempDirectory('jig-session-');
-    const variable = faker.word.noun().toUpperCase();
-    await mkdir(path.join(repoRoot, '.sandcastle'), { recursive: true });
-    await writeFile(
-      path.join(repoRoot, '.sandcastle', '.env'),
-      `${variable}=${faker.lorem.word()}\n`,
-    );
-    const logger = mock<Logger>();
-
-    await warnWhenSandcastleEnvAddsVariables(repoRoot, logger);
-
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(variable));
-  });
-
-  it('stays quiet when there is no .sandcastle/.env', async () => {
-    const logger = mock<Logger>();
-
-    await warnWhenSandcastleEnvAddsVariables(await tempDirectory('jig-session-'), logger);
-
-    expect(logger.warn).not.toHaveBeenCalled();
-  });
 });

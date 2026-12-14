@@ -35,14 +35,14 @@ export function hookFailureCapReached(slice: Slice): boolean {
 }
 
 /** Hook failures cannot consume the allowance reserved for reviewer findings. */
-export const HOOK_FAILURE_CAP = 3;
+const HOOK_FAILURE_CAP = 3;
 
 export function verificationFailureCapReached(slice: Slice): boolean {
   return slice.verificationFailures >= VERIFICATION_FAILURE_CAP;
 }
 
 /** Verification failures cannot consume the allowance reserved for reviewer findings. */
-export const VERIFICATION_FAILURE_CAP = 3;
+const VERIFICATION_FAILURE_CAP = 3;
 
 export function emptyAttemptCapReached(slice: Slice): boolean {
   return slice.emptyAttempts >= EMPTY_ATTEMPT_CAP;
@@ -52,7 +52,7 @@ export function emptyAttemptCapReached(slice: Slice): boolean {
  * An attempt that changes nothing is retried without spending a review cycle — an agent that
  * stalls once usually works on the next try — but not forever.
  */
-export const EMPTY_ATTEMPT_CAP = 2;
+const EMPTY_ATTEMPT_CAP = 2;
 
 export function ruleFixCapReached(slice: Slice): boolean {
   return slice.ruleFixCycles >= RULE_FIX_CAP;
@@ -63,4 +63,4 @@ export function ruleFixCapReached(slice: Slice): boolean {
  * spending a review cycle, so which rules one review happened to notice does not decide whether
  * the slice gets stuck — but not forever.
  */
-export const RULE_FIX_CAP = 2;
+const RULE_FIX_CAP = 2;

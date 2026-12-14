@@ -354,7 +354,7 @@ function ignoresEverything(gitignore: string): boolean {
  * What sandcastle writes under `.sandcastle/` is scratch; the Dockerfile there is the
  * repository's own and gets committed. Untracked scratch would block the final merge.
  */
-export const SANDCASTLE_GITIGNORE = 'worktrees/\nlogs/\n.env\n';
+const SANDCASTLE_GITIGNORE = 'worktrees/\nlogs/\n.env\n';
 
 async function openCodexAuth(
   options: SandcastleSessionOptions,

@@ -123,6 +123,7 @@ const commandIo: CommandIo = {
   requestInputs: processRequestInputs(),
   outcomeLog: (format) => createConsoleLogger(format),
   defaultLogFormat: defaultLogFormat(),
+  print: (text) => console.log(text),
 };
 
 /**

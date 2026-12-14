@@ -72,7 +72,7 @@ const initInputSchema = logFormatInputSchema
   .merge(configInputSchema)
   .extend({ agent: z.boolean() });
 
-export function initSummary(result: InitResult, configName: string): string {
+function initSummary(result: InitResult, configName: string): string {
   return INIT_SUMMARY[result.status](result, configName);
 }
 
@@ -90,7 +90,7 @@ const INIT_SUMMARY: Record<
     `Setup or verify did not pass in the sandbox${'attempts' in result && result.attempts > 1 ? ` after ${result.attempts} attempts` : ''} — fix what this shows, then run jig init --no-agent:\n${'failure' in result ? result.failure : ''}`,
 };
 
-export const buildInputSchema = logFormatInputSchema
+const buildInputSchema = logFormatInputSchema
   .merge(configInputSchema)
   .merge(presetInputSchema)
   .extend({ pullAgents: z.boolean().optional() });

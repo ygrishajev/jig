@@ -16,7 +16,6 @@ import { FakeWorkspace } from '../../tests/support/fake-workspace.js';
 import { type AgentScript, FakeAgentSession } from '../../tests/support/fakes.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
-import { settingsIdentityOf } from '../domain/completion-reuse.js';
 import type { RunPhase, RunState } from '../domain/run-state.js';
 import type { RunSettings } from '../domain/settings.js';
 import type { Slice } from '../domain/slice.js';
@@ -216,7 +215,7 @@ describe('slice steps', () => {
       it('judges the whole request too, recording what it saw as completion evidence', async () => {
         const docs = designDocs();
         const verification = aVerification();
-        const { run, agent, state, settings, workspace } = await setup({
+        const { run, agent, state, workspace } = await setup({
           implementer: [someWork()],
           reviewer: [approval()],
           state: { phase: 'slices', docs },
@@ -232,7 +231,7 @@ describe('slice steps', () => {
           completion: {
             verdict: { fulfilled: true, gaps: [] },
             verification,
-            settingsIdentity: settingsIdentityOf(settings),
+            settingsIdentity: expect.any(String),
             checked: { commit: host.commit, tree: host.tree },
             observed: { before: { host, sandbox }, after: { host, sandbox } },
             scope: {

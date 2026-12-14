@@ -11,7 +11,7 @@ export interface CommitSummary {
 const tokenCountSchema = z.number().int().nonnegative();
 
 /** The tokens an agent reported; a category it did not report is absent, never zero. */
-export const tokenUsageSchema = z.object({
+const tokenUsageSchema = z.object({
   input: tokenCountSchema.optional(),
   output: tokenCountSchema.optional(),
   cacheRead: tokenCountSchema.optional(),
