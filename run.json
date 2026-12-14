@@ -1,8 +1,8 @@
 {
   "runId": "refactor-leave-integration-only-code-out-b3ec57e4",
-  "revision": 19,
+  "revision": 20,
   "jigVersion": "1.11.2",
-  "savedAt": "2026-12-14T19:22:16.930Z",
+  "savedAt": "2026-12-14T19:23:52.301Z",
   "baseBranch": "main",
   "request": "# refactor: leave integration-only code out of unit mutation\n\nOne slice of a mutation-testing cleanup. **Treat this request as self-contained**: everything\nneeded is below. Don't assume access to any other issue.\n\n## What\n\nCode that only works against real git, Docker or the real filesystem is left out of mutation\ntesting, the way `src/adapters/git/` already is. The decisions inside those files move out and stay\nmeasured.\n\n## Why\n\nMutation testing runs the unit specs only. Unit specs aren't allowed to start processes, so these\nfiles can never be covered there. Their 381 no-coverage mutants hide the no-coverage mutants that\nare real gaps.\n\n## Context: read this first\n\njig is a Node CLI in TypeScript, tested with Vitest, with `unit` and `integration` projects in\n`vitest.workspace.ts`. Mutation testing (StrykerJS 8.7, `stryker.conf.json`) runs only the `unit`\nproject, through `vitest.mutation.workspace.ts`. `.claude/rules/testing-conventions.md` says: \"A\nunit spec starts no process\", and \"Test a decision in a unit spec, with fakes for the ports; keep an\nintegration spec for what only the real thing can show\". `stryker.conf.json` today:\n\n```json\n\"mutate\": [\"src/**/*.ts\", \"!src/**/*.spec.ts\", \"!src/composition/main.ts\", \"!src/adapters/git/**\"]\n```\n\nOwnership of each folder is in `docs/ownership.md`. A new file stays in the folder of the file it\ncame from.\n\n## Target\n\n| File                                             | Score | Survived | No coverage | Killed |\n| ------------------------------------------------ | ----: | -------: | ----------: | -----: |\n| `src/adapters/sandcastle/private-clone-docker.ts` |   5.6 |        8 |         194 |     12 |\n| `src/adapters/run-store/git-remote-run-store.ts`  |   1.0 |        0 |          97 |      1 |\n| `src/adapters/local-store/credentials-file.ts`    |   9.4 |        3 |          45 |      5 |\n| `src/adapters/sandbox-image/docker-images.ts`     |  55.7 |        2 |          45 |     59 |\n\n## Decisions\n\n1. **A file is left out of `mutate` only when what remains in it needs the real process or\n   filesystem.** Decisions a unit spec can test move first into a sibling file that stays in\n   `mutate`.\n2. **`docker-images.ts` is split.** `classifyInspect`, `parseLabels`, `dockerBuildArguments` and\n   their helpers, plus the decision in `DockerImages.build` that turns an exit code and output into\n   `ok` or `ImageBuildFailed` with the last `FAILED_BUILD_OUTPUT_LINES` lines, move to a sibling\n   file that stays in `mutate`, with `docker-images.spec.ts` following them. What stays in\n   `docker-images.ts` only starts `docker` and hands the outcome over. It is left out of `mutate`.\n3. **The other three files.** The few mutants killed in them today (12, 1 and 5) come from unit\n   specs reaching pure code. Move that code into a sibling file the same way, then leave the\n   original file out of `mutate`.\n4. **Docs.** The sentence in `CONTRIBUTING.md` (\"mutation testing leaves out `src/adapters/git/`,\n   which only integration specs cover\") and the matching sentence in\n   `.claude/rules/testing-conventions.md` name every excluded path, in the present tense.\n\n## How to work\n\n```sh\nnpm test\nnpx stryker run --mutate \"src/adapters/sandbox-image/*.ts,!src/adapters/sandbox-image/*.spec.ts\"\nnpm run test:integration\n```\n\n`--mutate` replaces the config's `mutate` list, exclusions included, so the second command needs\nits own `!…spec.ts`.\n\n## Don't undo these\n\n- Don't run integration specs under mutation, and don't add a second mutation project. That choice\n  is made: integration-only code stays out.\n- Don't change behaviour. The existing integration specs for these four files must pass unchanged.\n- Only this issue changes `stryker.conf.json`'s `mutate`. Leave `reporters` and `thresholds` alone.\n\n## Done when\n\n- [ ] `stryker.conf.json`'s `mutate` leaves out exactly the process- or filesystem-only files\n- [ ] a Stryker run on the new sibling files reports 0 no-coverage mutants\n- [ ] `npm run test:integration` and `npm run validate` pass\n- [ ] `CONTRIBUTING.md` and `.claude/rules/testing-conventions.md` name every excluded path\n\n\nSource: https://github.com/ygrishajev/jig/issues/128\n",
   "merge": false,
@@ -133,7 +133,7 @@
       "title": "refactor(run-store): separate remote state workflow from git I/O",
       "description": "Implements plan steps 1, 4 and 7. Treat this slice as self-contained. This lands separately because remote branch reconciliation and publication leases are an independently testable persistence responsibility, unrelated to private-clone execution. Read applicable rules, ownership, architecture and current consumers/tests before editing. Create src/adapters/run-store/remote-run-state.ts for parsing, serialization, references, worktree interpretation and stateful load/peek/save decisions. Define narrow repository operations for the measured workflow and implement them with existing git facilities in git-remote-run-store.ts, preserving its public constructor and wiring. Use process-free fakes to cover missing state/branches, invalid state, local branch creation, equal/ahead/behind/diverged histories, checked-out worktree selection, ancestry failures, deferred publication, absent/existing leases, failed pushes and successful lease advancement. Assert results and resulting publication/branch state instead of raw git commands. Preserve errors and ordering, keep exports production-used and avoid cycles. Done when npm test and existing unchanged remote-store integration specs pass, and npx stryker run --mutate 'src/adapters/run-store/remote-run-state.ts,!src/**/*.spec.ts' reports zero no-coverage mutants, including additional measured workflow siblings if introduced. Report outcomes and blockers without suppression directives or new exclusions. Configuration and mutation-guidance changes land in the final slice.",
       "order": 2,
-      "status": "pending",
+      "status": "verifying",
       "reviewCycles": 0,
       "hookFailures": 1,
       "verificationFailures": 0,
@@ -148,7 +148,7 @@
         "feedback": "1. src/adapters/run-store/remote-run-state.ts:15: Remove the interface JSDoc that restates what the interface declares. clean-code-over-comments permits declaration JSDoc only for a non-obvious reason or constraint.\n2. src/adapters/run-store/remote-run-state.ts:18: Remove the listRemote JSDoc describing its return value, or express that meaning through naming and types.\n3. src/adapters/run-store/remote-run-state.ts:23: Replace the peekRemoteFiles JSDoc with the reason local refs must remain untouched, rather than a description of the operation.\n4. src/adapters/run-store/remote-run-state.ts:28: Express the updateRef argument semantics through naming/types instead of a JSDoc describing what the method does.\n5. src/adapters/run-store/remote-run-state.ts:34: Remove the listWorktrees JSDoc containing the git command; it describes implementation rather than a non-obvious constraint.\n6. src/adapters/run-store/remote-run-state.ts:37: Remove the commitFile JSDoc describing the operation, or retain only an explanation of a non-obvious constraint.\n7. src/adapters/run-store/remote-run-state.ts:44: Replace the pushLeased JSDoc with why atomic publication is required, rather than restating its behavior.\nThe extraction otherwise preserves behavior and provides a standalone persistence responsibility. Recorded validation passed. The required remote-run-state mutation outcome remains unverified: the available mutation report covers docker-image-policy.ts only. No verification or mutation tests were rerun.",
         "at": 4
       },
-      "commit": "20223f869429794dcddec0025db1bef0ab859312"
+      "commit": "69d49f73306dd1f57c20606c9b0a8ab2f1a2054e"
     },
     {
       "id": "extract-credentials-content",
@@ -436,8 +436,27 @@
           "output": 1953
         }
       }
+    },
+    {
+      "id": "6c09fe0e-d980-4c2e-9f66-2e078835f556",
+      "role": "implementer",
+      "agent": "claude",
+      "model": "opus",
+      "startedAt": "2026-12-14T19:22:20.466Z",
+      "durationMs": 90701,
+      "ending": "completed",
+      "usage": {
+        "costUsd": 0.40034400000000003,
+        "tokens": {
+          "input": 18,
+          "output": 5241,
+          "cacheRead": 294780,
+          "cacheWrite": 29562,
+          "reasoning": 1291
+        }
+      }
     }
   ],
   "phase": "slices",
-  "codeRevision": "20223f869429794dcddec0025db1bef0ab859312"
+  "codeRevision": "69d49f73306dd1f57c20606c9b0a8ab2f1a2054e"
 }
