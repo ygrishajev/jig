@@ -58,10 +58,11 @@ const noBroadFailureType = {
     'Choose a narrow failure type: name the failure classes this Result can hold, not unknown or Error.',
 };
 
-/** `.claude/rules/errors-as-values.md`: only the app's public entry, `src/app/api.ts`, re-exports. */
+/** `docs/ownership.md` and `.claude/rules/errors-as-values.md` */
 const noReExport = {
   selector: 'ExportNamedDeclaration[source], ExportAllDeclaration',
-  message: "Import a failure class from its owner; no module re-exports another's.",
+  message:
+    'Import from the owner, not through another module. Only src/app/api.ts, the public entry, re-exports.',
 };
 
 /** `.claude/rules/testing-conventions.md` */
@@ -134,7 +135,7 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   prettier,
   {
-    files: ['src/**/*.ts', 'scripts/**/*.ts', 'tests/**/*.ts'],
+    files: ['src/**/*.ts', 'scripts/**/*.ts', 'tests/**/*.ts', '**/*.spec.ts'],
     plugins: { jig },
     rules: { 'jig/no-line-comments': 'error' },
   },
