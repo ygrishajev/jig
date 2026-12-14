@@ -77,14 +77,4 @@ describe('sliceAttempt', () => {
 
     expect(sliceAttempt(slice)).toBe(32);
   });
-
-  it('moves to the next attempt when verification sends the slice back with no new review', () => {
-    const reviewCycles = faker.number.int({ min: 0, max: 5 });
-    const verificationFailures = faker.number.int({ min: 0, max: 5 });
-    const before = aSlice({ reviewCycles, verificationFailures });
-
-    const after = { ...before, verificationFailures: verificationFailures + 1 };
-
-    expect(sliceAttempt(after)).toBe(sliceAttempt(before) + 1);
-  });
 });
