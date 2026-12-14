@@ -159,7 +159,8 @@ with a `jig.slice <id>` span per slice inside implementing, and each step is a
 
 While telemetry is on, jig also exports its own log records, the console's and the run log's
 alike, when `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` is set. A record written during a run carries the trace id and span id of the step it
-belongs to, the step that just ended for the record of its outcome, or the run's span otherwise.
+belongs to, the step that just ended for the record of its outcome, or otherwise the innermost
+open span: the slice's, the stage's or the run's.
 Records written outside a run, such as configuration warnings and publication progress, carry no
 trace context.
 
