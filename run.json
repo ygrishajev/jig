@@ -1,8 +1,8 @@
 {
   "runId": "stop-a-run-cleanly-when-its-run-lock-is-69ceb3e4",
-  "revision": 10,
+  "revision": 11,
   "jigVersion": "1.11.2",
-  "savedAt": "2026-12-14T17:03:06.054Z",
+  "savedAt": "2026-12-14T17:04:38.982Z",
   "baseBranch": "main",
   "request": "# Stop a run cleanly when its run lock is lost\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nWhen jig loses the lock that makes it the only process working on a run, it stops that run with a clear message saying another jig process may have taken it over. It does not crash, and it saves nothing more for that run.\n\n## Why\n\nA lost lock crashes jig with an uncaught exception from a timer. The operator gets a stack trace instead of a reason, and the run stops at whatever point it reached. jig's rule is that an expected failure is a value and only a bug may panic. A lost lock is expected (a stalled machine, a sleeping laptop), so it must not crash.\n\n## Context: read this first\n\njig is a Node CLI in TypeScript, tested with Vitest. Owners and what each may import are in `docs/ownership.md` and `allowedOwners` in `.dependency-cruiser.mjs`. Run policy, including the lock, belongs to app (`src/app/`). Specs sit beside the code (`run-lock.ts` → `run-lock.spec.ts`). A spec that starts a process or runs git is `*.integration.spec.ts`; a spec on a temp directory alone stays a unit spec, as `run-lock.spec.ts` does. Read `.claude/rules/errors-as-values.md` and `.claude/rules/testing-conventions.md` before editing.\n\n- `src/adapters/local-store/run-lock.ts`: `lockRun(repoRoot, runId)` calls `proper-lockfile`'s `lock(directory, { lockfilePath, realpath: false, stale: STALE_LOCK_MS, retries: 0 })` with `STALE_LOCK_MS = 30_000`. It passes no `onCompromised`.\n- proper-lockfile refreshes the lock every `stale / 2`. If a refresh fails, or finds the lock taken over, it calls `onCompromised(err)` from a timer. The default handler throws `err`, which reaches no caller, so the process dies with an uncaught exception. After a compromise, the release function that `lock` returned rejects with code `ERELEASED`.\n- `src/app/run-jig.ts`: `RunCapabilities.lockRun(runId)` returns `Result<() => Promise<void>, RunInProgress | LocalStateUnwritable>`, a bare release function. `runLock` turns it into a `Lifetime` and awaits the release unguarded. `runLocked` opens the `RunStore`, then `startOrResume` (its first `save` creates a new run) and `advance` (the engine) use that store. `runCapabilitiesOver` in `src/composition/run-runtime.ts` wires `lockRun`.\n- Fakes of `lockRun` are in `src/app/run-jig.spec.ts`, `src/app/implement-issue.spec.ts` and `tests/support/repository-sources.ts`.\n- `src/flow/engine.ts`: `checkpoint` is the one place the engine saves a run. A refused save ends the engine loop with that failure.\n- `src/adapters/run-store/git-remote-run-store.ts`: every push of the state ref or the run branch happens inside `save`.\n- `src/ports/run-state-failures.ts` defines `RunInProgress` (\"Another jig process is already running this run\"). `src/flow/retry-policy.ts` retries only failures with a transient `kind`.\n- `src/app/implement-issue.ts` publishes to GitHub only after `runJig` returns `Ok`, under its own publication lease.\n\n## Required behavior\n\n1. **The lock reports its loss as a value.** `lockRun` returns a run-lock handle instead of a bare release function. The handle has:\n   - `release()`, which succeeds when the lock is already compromised (the `ERELEASED` rejection is not an error);\n   - a check that returns `Ok` while the lock is held and `Err(RunLockLost)` once proper-lockfile has called `onCompromised`.\n\n   The adapter passes an `onCompromised` handler that only records the loss on that handle. It does not throw, exit, log, or write. Update the `RunCapabilities` type, its composition wiring and the three fakes to the handle.\n2. **The app refuses saves after the loss.** In `runLocked`, the app wraps the opened `RunStore` so that `save` asks the handle first and returns `Err(RunLockLost)` without saving once the loss is reported. Every state write of the run goes through this wrapped store: the first save of a new run, every engine checkpoint, and so every push by `git-remote`. The engine and the store adapters do not change and know nothing about the lock.\n3. **A running step is not cancelled.** A step that is running when the loss is reported runs to its end. Its outcome is dropped when the next save is refused. The guarantee is: after the loss is reported, no save starts and nothing new is pushed through the store. A save that already started before the loss was reported may finish, including its push; the wrapper does not interrupt it. The step may finish its own local effects, such as a commit in the worktree or a merge into the base branch.\n4. **The loss is always reported.** `runLocked` also asks the handle once before it returns `Ok`. A loss reported after the last save still ends the run with `Err(RunLockLost)`, so GitHub publication is skipped and the operator sees the message.\n5. **The failure is typed and fatal.** Define `RunLockLost` in `src/ports/run-state-failures.ts`, beside `RunInProgress`, with a `message` only and no `kind`, so it is never retried. Add it to `RunStoreFailure`; it then reaches `EngineFailure` and `RunJigFailure` unchanged, and the CLI prints it through the normal error path with exit code 1. The message names the run id and says that another jig process may now own the run. No panic and no thrown exception on this path.\n\n## Don't undo these\n\n- `retries: 0`: a second process fails at once with `RunInProgress` instead of waiting. Keep it.\n- `realpath: false`, and the symlink refusal before locking, stay as they are.\n- No abort signal through steps, the sandbox or git. Cancelling a running step is not part of this change.\n- The lock check lives only in the run-lock handle and the app's store wrapper. Do not add a lock check to the engine or to any store adapter.\n\n## How to test\n\n- `run-lock.spec.ts`, on a real temp directory: while the lock is held, delete or replace the lock file and wait past one refresh. Check that nothing throws, that the handle's check returns `Err(RunLockLost)`, and that `release()` succeeds. The refresh comes every `stale / 2` (15 s at `STALE_LOCK_MS`), longer than the unit project's 5 s timeout, so the spec needs a shorter stale interval.\n- `run-jig.spec.ts`, with a fake `lockRun` whose handle reports the loss: the run returns `RunLockLost` and the store fake receives no `save` after the loss. A loss reported after the last save still returns `RunLockLost`.\n- Don't test proper-lockfile's own timing, and don't assert the message text beyond the run id.\n\n```sh\nnpm test -- src/adapters/local-store/run-lock src/app/run-jig\n```\n\n## Done when\n\n- [ ] a compromised lock produces `RunLockLost` through `Result.err`, and no uncaught exception\n- [ ] no save starts through the store after the loss is reported; a save already in progress may finish\n- [ ] the \"Lock the run\" row in `docs/architecture.html` also says that a lost lock stops the run with `RunLockLost`\n- [ ] `npm run validate` passes from the repo root (mutation testing is opt-in and not required)\n\n\n\nSource: https://github.com/ygrishajev/jig/issues/116\n",
   "merge": false,
@@ -46,22 +46,23 @@
       "order": 0,
       "status": "pending",
       "reviewCycles": 1,
-      "hookFailures": 0,
+      "hookFailures": 1,
       "verificationFailures": 0,
       "emptyAttempts": 0,
       "ruleFixCycles": 0,
       "feedbackHistory": [
-        "1. docs/specs/mutation-cleanup.md:1 — Remove this unrelated document from the range. Neither the lock-loss request nor its changed interface requires a mutation-testing epic. It also copies issue text, rationale and implementation history into repository documentation, contrary to docs-describe-current-behavior.md.\n2. src/app/run-jig.spec.ts:312 — Replace this case with a test that holds an actual step at a typed port using promise barriers, reports lock loss after that work starts, then allows it to finish. Assert that the step finishes its meaningful effect, no underlying checkpoint save starts, RunLockLost is returned, invocation recording is skipped and cleanup runs. The current case loses ownership on stepStarted, before the step is invoked, and asserts no step-completion outcome; an implementation that cancels or skips the step could pass it. This leaves the explicitly required in-flight-step behavior unverified."
+        "1. docs/specs/mutation-cleanup.md:1 — Remove this unrelated document from the range. Neither the lock-loss request nor its changed interface requires a mutation-testing epic. It also copies issue text, rationale and implementation history into repository documentation, contrary to docs-describe-current-behavior.md.\n2. src/app/run-jig.spec.ts:312 — Replace this case with a test that holds an actual step at a typed port using promise barriers, reports lock loss after that work starts, then allows it to finish. Assert that the step finishes its meaningful effect, no underlying checkpoint save starts, RunLockLost is returned, invocation recording is skipped and cleanup runs. The current case loses ownership on stepStarted, before the step is invoked, and asserts no step-completion outcome; an implementation that cancels or skips the step could pass it. This leaves the explicitly required in-flight-step behavior unverified.",
+        "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\ntest(app): hold a real step at the workspace port while the lock is lost\n\nThe in-flight step case dropped the lock on stepStarted, before the step\nran, and asserted nothing the step did, so an implementation that skipped\nor cancelled the step could pass it. It now starts a run in merging with\nautomatic merges, holds Workspace.mergeRunBranch behind promise barriers,\ndrops the lock once the merge has started and then lets it finish. It\nasserts the merge finished once, no checkpoint save started, the run\nreturns RunLockLost, the invocation is not recorded and the sandbox, scope\nand lock are released in order. The setup now accepts a Workspace, and the\nunused stepStarted loss moment is gone.\n\nThe request to remove docs/specs/mutation-cleanup.md is outside this\n\nrange: the file was added by 98644fd, which is main's tip and this\nbranch's merge base (git merge-base main HEAD), and git diff main...HEAD\n--stat does not list it. Deleting it here would make an unrelated change\nto main, so it is left as it is.\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n⚠   footer must have leading blank line [footer-leading-blank]\n\n✖   found 1 problems, 1 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)"
       ],
       "commit": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b",
-      "lastFeedback": "1. docs/specs/mutation-cleanup.md:1 — Remove this unrelated document from the range. Neither the lock-loss request nor its changed interface requires a mutation-testing epic. It also copies issue text, rationale and implementation history into repository documentation, contrary to docs-describe-current-behavior.md.\n2. src/app/run-jig.spec.ts:312 — Replace this case with a test that holds an actual step at a typed port using promise barriers, reports lock loss after that work starts, then allows it to finish. Assert that the step finishes its meaningful effect, no underlying checkpoint save starts, RunLockLost is returned, invocation recording is skipped and cleanup runs. The current case loses ownership on stepStarted, before the step is invoked, and asserts no step-completion outcome; an implementation that cancels or skips the step could pass it. This leaves the explicitly required in-flight-step behavior unverified.",
+      "lastFeedback": "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\ntest(app): hold a real step at the workspace port while the lock is lost\n\nThe in-flight step case dropped the lock on stepStarted, before the step\nran, and asserted nothing the step did, so an implementation that skipped\nor cancelled the step could pass it. It now starts a run in merging with\nautomatic merges, holds Workspace.mergeRunBranch behind promise barriers,\ndrops the lock once the merge has started and then lets it finish. It\nasserts the merge finished once, no checkpoint save started, the run\nreturns RunLockLost, the invocation is not recorded and the sandbox, scope\nand lock are released in order. The setup now accepts a Workspace, and the\nunused stepStarted loss moment is gone.\n\nThe request to remove docs/specs/mutation-cleanup.md is outside this\n\nrange: the file was added by 98644fd, which is main's tip and this\nbranch's merge base (git merge-base main HEAD), and git diff main...HEAD\n--stat does not list it. Deleting it here would make an unrelated change\nto main, so it is left as it is.\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n⚠   footer must have leading blank line [footer-leading-blank]\n\n✖   found 1 problems, 1 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)",
       "rejectedReview": {
         "feedback": "1. docs/specs/mutation-cleanup.md:1 — Remove this unrelated document from the range. Neither the lock-loss request nor its changed interface requires a mutation-testing epic. It also copies issue text, rationale and implementation history into repository documentation, contrary to docs-describe-current-behavior.md.\n2. src/app/run-jig.spec.ts:312 — Replace this case with a test that holds an actual step at a typed port using promise barriers, reports lock loss after that work starts, then allows it to finish. Assert that the step finishes its meaningful effect, no underlying checkpoint save starts, RunLockLost is returned, invocation recording is skipped and cleanup runs. The current case loses ownership on stepStarted, before the step is invoked, and asserts no step-completion outcome; an implementation that cancels or skips the step could pass it. This leaves the explicitly required in-flight-step behavior unverified.",
         "at": 1
       }
     }
   ],
-  "diagnosticSequence": 1,
+  "diagnosticSequence": 2,
   "agentCalls": [
     {
       "id": "5c8505cb-7159-4c1b-993a-a8b514ecb79f",
@@ -193,84 +194,27 @@
           "output": 1159
         }
       }
+    },
+    {
+      "id": "3d832ece-bdc3-417a-9862-78e3c03d0443",
+      "role": "implementer",
+      "agent": "claude",
+      "model": "opus",
+      "startedAt": "2026-12-14T17:03:09.236Z",
+      "durationMs": 89201,
+      "ending": "completed",
+      "usage": {
+        "costUsd": 0.6772678000000001,
+        "tokens": {
+          "input": 40,
+          "output": 6107,
+          "cacheRead": 907479,
+          "cacheWrite": 46684,
+          "reasoning": 1516
+        }
+      }
     }
   ],
   "phase": "slices",
-  "completionReuse": {
-    "verdict": {
-      "fulfilled": false,
-      "gaps": [
-        "The required test of ownership loss during already-running work, including evidence that the work finishes before its checkpoint is refused, is missing. The stepStarted case loses ownership before step invocation and does not assert completion."
-      ]
-    },
-    "verification": {
-      "command": "npm run validate",
-      "observed": {
-        "before": {
-          "host": {
-            "commit": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b",
-            "tree": "f084cb336cb81e9430f8a45ac3a684afd4635d56",
-            "clean": true
-          },
-          "sandbox": {
-            "commit": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b",
-            "tree": "f084cb336cb81e9430f8a45ac3a684afd4635d56",
-            "clean": true
-          }
-        },
-        "after": {
-          "host": {
-            "commit": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b",
-            "tree": "f084cb336cb81e9430f8a45ac3a684afd4635d56",
-            "clean": true
-          },
-          "sandbox": {
-            "commit": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b",
-            "tree": "f084cb336cb81e9430f8a45ac3a684afd4635d56",
-            "clean": true
-          }
-        }
-      }
-    },
-    "settingsIdentity": "441f48db6167547a1c3bcf2cc12b9a9ea2f5cefba0446213c7a10c7ada627a10",
-    "checked": {
-      "commit": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b",
-      "tree": "f084cb336cb81e9430f8a45ac3a684afd4635d56"
-    },
-    "observed": {
-      "before": {
-        "host": {
-          "commit": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b",
-          "tree": "f084cb336cb81e9430f8a45ac3a684afd4635d56",
-          "clean": true
-        },
-        "sandbox": {
-          "commit": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b",
-          "tree": "f084cb336cb81e9430f8a45ac3a684afd4635d56",
-          "clean": true
-        }
-      },
-      "after": {
-        "host": {
-          "commit": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b",
-          "tree": "f084cb336cb81e9430f8a45ac3a684afd4635d56",
-          "clean": true
-        },
-        "sandbox": {
-          "commit": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b",
-          "tree": "f084cb336cb81e9430f8a45ac3a684afd4635d56",
-          "clean": true
-        }
-      }
-    },
-    "scope": {
-      "request": "9cfebac95ec757b9cc95e51bc8c142916d7d37191e450c909806f92dd78d41f7",
-      "plan": "6497fee71d475d0962aad152bd9f69d3c2f20114232268b49db96d4a38ab0121",
-      "range": {
-        "start": "fb04f36b5b125ab680ba5e8717b72d8e46056e04",
-        "end": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b"
-      }
-    }
-  },
   "codeRevision": "bfe1a70443eff3e1d51e272e8bb79f77e0fd6a6b"
 }
