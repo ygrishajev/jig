@@ -1,6 +1,11 @@
 {
   "version": 2,
-  "receipts": {},
+  "receipts": {
+    "fail-validation-when-production-code-7b124435": {
+      "number": 138,
+      "url": "https://github.com/ygrishajev/jig/pull/138"
+    }
+  },
   "comments": {
     "stop-a-run-cleanly-when-its-run-lock-is-89ef94c5:blocked:fb04f36b5b125ab680ba5e8717b72d8e46056e04": "https://github.com/ygrishajev/jig/issues/116#issuecomment-7705757416"
   },
