@@ -20,6 +20,10 @@
     "add-a-manual-command-that-lists-d5246bd3": {
       "number": 142,
       "url": "https://github.com/ygrishajev/jig/pull/142"
+    },
+    "refactor-leave-integration-only-code-out-b3ec57e4": {
+      "number": 143,
+      "url": "https://github.com/ygrishajev/jig/pull/143"
     }
   },
   "comments": {
