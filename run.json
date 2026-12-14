@@ -1,8 +1,8 @@
 {
   "runId": "smoke-test-the-jig-command-line-in-a-29405879",
-  "revision": 19,
+  "revision": 20,
   "jigVersion": "1.11.2",
-  "savedAt": "2026-12-14T20:39:55.481Z",
+  "savedAt": "2026-12-14T20:41:08.349Z",
   "baseBranch": "main",
   "request": "# Smoke-test the jig command line in a child process, without Docker or paid agents\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nThe jig commands that run without Docker or GitHub (`init --no-agent`, `run`, `status`) are each\nrun at least once as a separate process started from the real entry point, the way an operator\nruns jig, in the regular test suite. A wiring mistake between the command line and the application\nshows up before release, not after. `jig build` needs Docker and `jig github implement` needs\nGitHub; they stay out.\n\n## Why\n\nMost command-line options are tested only below the command line, with the application called\ndirectly. A broken option wiring or a wrong exit code passes all of those tests.\n\n## Context: read this first\n\njig is a Node CLI in TypeScript. The entry point is `src/composition/main.ts`; commands and flags\nare documented in `docs/commands.md`. Tests:\n\n- `src/composition/main.integration.spec.ts`: `runExecutable` starts `main.ts` through `tsx` in a\n  child process with a clean environment, for `--help`, `--version` and symlink invocation.\n  `openRuntimesInSubprocess` in the same file writes a probe script and runs it in a child\n  process. Extend this file's style.\n- `src/cli/commands/presets.integration.spec.ts` already runs `jig presets` through the composed\n  CLI in a child process. Leave it out of this suite.\n- `tests/e2e/feature.spec.ts`: the one live Docker end-to-end run, and the one spec that runs\n  `dist/`. Leave it as is.\n- `tests/support/`: temp repos (`temp-repo.ts`), fakes (`fakes.ts`, including `FakeAgentSession`),\n  agent scripts (`agent-scripts.ts`), builders.\n- `src/app/run-jig.integration.spec.ts` `setup` shows how a fake agent is wired today: it builds\n  the runtime with `runRuntimeFactory(version, { openSession, images, runSettings, consoleLog })`\n  and returns a scripted `FakeAgentSession` from `openSession`.\n\nRead `.claude/rules/testing-conventions.md`: an integration spec is named `*.integration.spec.ts`;\nuse `setup` functions, not hooks.\n\n## How the specs start jig\n\nEvery case starts `src/composition/main.ts` through `tsx` in a child process, as `runExecutable`\ndoes. No build step and no CI workflow change: the integration workflows run\n`npm run test:integration` without building.\n\nCommands that need no agent (`status`, `init --no-agent`, the invalid-flag case) run the real entry\npoint unchanged.\n\n`jig run` cases need a fake agent, and the shipped executable gets no switch to select one. No\nenvironment variable or other operator-reachable path may swap the sandbox for a fake. Instead:\n\n- `src/composition/main.ts` exports a CLI builder that takes the same typed wiring\n  `runRuntimeFactory` already accepts (`openSession`, `images`, `consoleLog`, `runSettings`). The\n  module-level CLI calls it with no wiring, so the shipped behavior is unchanged.\n- Each `jig run` case writes a probe script and runs it in a child process, the\n  `openRuntimesInSubprocess` pattern. The probe scripts a `FakeAgentSession`, builds the CLI with\n  `openSession` and `images` faked, and parses the case's arguments, standard input and\n  environment. `images` must be faked too, or `jig run` builds the sandbox image in Docker.\n\nTwo facts the cases depend on:\n\n- A `jig run` case needs a dummy agent credential in the child environment (for example\n  `ANTHROPIC_API_KEY`) and all four agent roles (`planner`, `implementer`, `reviewer`, `describer`)\n  in the temp repository's `jig.config.json`. `checkCredentials` in\n  `src/composition/run-runtime.ts` checks both before `openSession` is called, so the fake does not\n  bypass that check.\n- `jig init --no-agent` opens no Docker when the config has no `verifyCommand`: the starter config\n  is `{}`, and `checkConfiguredCommands` in `src/app/init-sandbox.ts` returns before it builds a\n  sandbox.\n\n## Required behavior\n\nEach case runs against a temp repository, with no Docker and no network. Each case asserts only\ntwo things: the exit code `docs/commands.md` gives for that outcome, and one sign that the option\nreached the application. `jig run` exits 0 for every reported run outcome. A command error, such\nas invalid configuration, exits nonzero.\n\n- `jig status <id>` for an id with no saved run, and for a saved run.\n- `jig status <id> --config <path>` reads the named config file.\n- `jig init --no-agent` writes `jig.config.json` and `.sandcastle/Dockerfile`.\n- `jig run -` reads the request from standard input.\n- `jig run <file> --no-merge` under `mergeMode: \"auto\"` finishes `done` without merging and\n  leaves `jig/run/<id>`.\n- `jig run <file> --preset <name>` applies the named preset.\n- A run halted at the design checkpoint (`designGate: \"checkpoint\"`) resumes with\n  `jig run --id <id>`.\n- An invalid flag value exits nonzero with a message that names the flag. Do not assert the exact\n  text.\n\n## Don't undo these\n\n- Agents never run unattended on the host. A fake agent here must not invoke a real agent CLI.\n- The shipped executable has no test-only switch. The fake is reachable only through the exported\n  builder, from a probe script the spec writes.\n- `tests/e2e/feature.spec.ts` stays the one live run and the one run of `dist/`.\n\n## How to test\n\n```sh\nnpm run test:integration -- src/composition\n```\n\n## Done when\n\n- [ ] each bullet under \"Required behavior\" has a passing case in a child process\n- [ ] `npm run validate` passes (mutation testing is opt-in and not required)\n\n\nSource: https://github.com/ygrishajev/jig/issues/123\n",
   "merge": false,
@@ -178,9 +178,31 @@
           }
         }
       }
+    },
+    {
+      "id": "final-fixes",
+      "title": "Address the final check findings",
+      "description": "A final check of the whole run found problems after every slice was approved.\nRepair exactly what this description lists; change nothing else in the approved work.\nThe review of the whole run reported these unmet requirements:\n1. The invalid-flag case does not show that the error names the flag. `jig run <file> --log-format bogus` prints only `logFormat: Invalid enum value. Expected 'pretty' | 'json', received 'bogus'`, which is the internal input field name, not the `--log-format` flag. The spec in src/composition/main.integration.spec.ts was changed to assert `logFormat` instead of the planned `--log-format`, so the requirement 'an invalid flag value exits nonzero with a message that names the flag' is not met. Either the CLI must report the flag name or the case must assert a sign that actually names the flag.",
+      "order": 2,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
     }
   ],
-  "diagnosticSequence": 2,
+  "finalCheck": {
+    "verified": true,
+    "command": "npm run validate",
+    "fulfilled": false,
+    "gaps": [
+      "The invalid-flag case does not show that the error names the flag. `jig run <file> --log-format bogus` prints only `logFormat: Invalid enum value. Expected 'pretty' | 'json', received 'bogus'`, which is the internal input field name, not the `--log-format` flag. The spec in src/composition/main.integration.spec.ts was changed to assert `logFormat` instead of the planned `--log-format`, so the requirement 'an invalid flag value exits nonzero with a message that names the flag' is not met. Either the CLI must report the flag name or the case must assert a sign that actually names the flag."
+    ],
+    "round": 1
+  },
+  "diagnosticSequence": 3,
   "agentCalls": [
     {
       "id": "5c653a81-6ea9-4ed5-b421-69cdb05f9868",
@@ -428,8 +450,27 @@
           "reasoning": 1124
         }
       }
+    },
+    {
+      "id": "344004c8-351b-4845-9441-7831ba6d70d4",
+      "role": "reviewer",
+      "agent": "claude",
+      "model": "opus",
+      "startedAt": "2026-12-14T20:40:36.038Z",
+      "durationMs": 32272,
+      "ending": "completed",
+      "usage": {
+        "costUsd": 0.312117,
+        "tokens": {
+          "input": 12,
+          "output": 2745,
+          "cacheRead": 191285,
+          "cacheWrite": 27364,
+          "reasoning": 1015
+        }
+      }
     }
   ],
-  "phase": "finalCheck",
+  "phase": "slices",
   "codeRevision": "841e4b3e91018a038c0984ac4c7d5c21f4e2b77e"
 }
