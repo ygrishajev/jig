@@ -67,14 +67,6 @@ specs or `tests/support/` import it: cover such a helper through its caller inst
 [testing conventions](.claude/rules/testing-conventions.md#description) require. Knip's plugins
 find the ESLint, Vitest and dependency-cruiser configs.
 
-`npm run test:redundancy` only reports: it writes `reports/mutation/mutation.json` and changes no
-tracked file. It selects the sources that `stryker.conf.json` mutates and that changed since the
-branch left `main` — committed, uncommitted or untracked — with a changed unit spec standing for
-the source beside it. It runs Stryker on them with every covering test against every mutant, then
-lists the tests that reach those sources but kill no mutant, and the tests whose every kill another
-test also makes. With no such source it says so and runs nothing; a failing Git command, Stryker
-run or unreadable report exits 1.
-
 CI requires `npm run validate -- --skip test:integration` on every pull request. Integration specs
 run beside it in their own workflow, which reports a failure without blocking the merge, and again
 before a release, which waits for them.
