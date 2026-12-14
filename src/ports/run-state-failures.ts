@@ -17,3 +17,9 @@ export class RunInProgress extends TaggedError('RunInProgress')<{ message: strin
 
 /** A complete line of a run's metrics log is not a metric record: the file was edited or damaged. */
 export class MetricsLogCorrupt extends TaggedError('MetricsLogCorrupt')<{ message: string }> {}
+
+/**
+ * This process stopped owning the run's lock while it ran, so another process may already be
+ * writing the run: nothing more of it is saved from here.
+ */
+export class RunLockLost extends TaggedError('RunLockLost')<{ message: string }> {}

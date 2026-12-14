@@ -23,6 +23,7 @@ import type {
 import type { GitCommandFailed, RepositoryInvalid } from '../ports/git-failures.js';
 import type { LocalStateUnwritable } from '../ports/local-state.js';
 import type { Clock, WarningLog } from '../ports/observability.js';
+import type { RunLock } from '../ports/run-lock.js';
 import type { InvocationRecords } from '../ports/run-records.js';
 import type { SessionCloseFailure } from '../ports/run-session.js';
 import type { MetricsLogCorrupt, RunInProgress } from '../ports/run-state-failures.js';
@@ -84,8 +85,8 @@ export interface RunCapabilities {
   jigVersion: string;
   clock: Clock;
   log: RunLog;
-  /** Makes this process the run's only writer until the returned release is called. */
-  lockRun(runId: RunId): Promise<Result<() => Promise<void>, RunInProgress | LocalStateUnwritable>>;
+  /** Makes this process the run's only writer until the returned lock is released. */
+  lockRun(runId: RunId): Promise<Result<RunLock, RunInProgress | LocalStateUnwritable>>;
   runStores: RunStoreCatalog;
   /** The branch and exact commit a new run starts from. */
   startingPoint(): Promise<Result<StartingPoint, RepositoryInvalid | GitCommandFailed>>;
@@ -134,15 +135,16 @@ type RunTarget = {
 /**
  * Runs `input` to its next stop. The whole run holds the run's lock, so a second
  * process for the same id fails with `RunInProgress` instead of writing over it, and the lock is
- * released last. A run that already ended is reported as it is, without touching the sandbox.
+ * released last. A run that loses its lock saves nothing more and fails with `RunLockLost`. A run
+ * that already ended is reported as it is, without touching the sandbox.
  */
 export function runJig(
   capabilities: RunCapabilities,
   input: RunJigInput,
 ): Promise<Result<RunReport, RunJigFailure>> {
   const target = targetOf(input);
-  return withResource(runLock(capabilities, target.runId), capabilities.log, () =>
-    runLocked(capabilities, target),
+  return withResource(runLock(capabilities, target.runId), capabilities.log, (lock) =>
+    runLocked(capabilities, target, lock),
   );
 }
 
@@ -161,32 +163,50 @@ function targetOf(input: RunJigInput): RunTarget {
 function runLock(
   { lockRun }: RunCapabilities,
   runId: RunId,
-): Lifetime<() => Promise<void>, RunInProgress | LocalStateUnwritable, never> {
+): Lifetime<RunLock, RunInProgress | LocalStateUnwritable, LocalStateUnwritable> {
   return {
     acquire: () => lockRun(runId),
-    release: async (unlock) => {
-      await unlock();
-      return Result.ok();
-    },
+    release: (lock) => lock.release(),
   };
 }
 
+/** A run that already lost its lock leaves no invocation record and reports no success. */
 function runLocked(
   capabilities: RunCapabilities,
   target: RunTarget,
+  lock: RunLock,
 ): Promise<Result<RunReport, RunJigFailure>> {
   return Result.gen(async function* () {
     const { config, log, runStores } = capabilities;
-    const store = yield* Result.await(openRunStore(runStores, config, target.requiredStores));
+    const opened = yield* Result.await(openRunStore(runStores, config, target.requiredStores));
+    const store = savingWhileHeld(opened, lock);
     const state = yield* Result.await(startOrResume(capabilities, store, target));
     for (const warning of validationWarnings(config)) log.warn(warning);
     const finished = finalStatus(runFlow, state);
     const report = finished
       ? { state, status: finished }
       : yield* Result.await(advance(capabilities, store, state));
+    yield* lock.checkHeld();
     yield* Result.await(recordInvocation(capabilities.records, report));
+    yield* lock.checkHeld();
     return Result.ok(report);
   });
+}
+
+/**
+ * The store the run writes through: each save starts only while this process still holds the
+ * lock, and a save already started is left to finish.
+ */
+function savingWhileHeld(store: RunStore, lock: RunLock): RunStore {
+  return {
+    load: (runId) => store.load(runId),
+    peek: (runId) => store.peek(runId),
+    save: async (state) => {
+      const held = lock.checkHeld();
+      if (held.isErr()) return Result.err(held.error);
+      return store.save(state);
+    },
+  };
 }
 
 async function startOrResume(

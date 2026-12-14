@@ -100,7 +100,8 @@ from the recorded run state alone, which the narrative cannot replace:
 ## CI outcome handling
 
 `jig run` exits 0 for every reported run outcome, including `blocked` and `stuck`.
-Command errors exit nonzero. Automation must inspect `result.json` as well as the
+Command errors exit nonzero; a run that loses its lock is one, and its `result.json` may
+describe an earlier invocation. Automation must inspect `result.json` as well as the
 exit code; see [outcomes and recovery](commands.md#outcomes-and-recovery) for the
 meaning of each status. A run that finishes its work writes `status: "done"` and
 `complete: true`, whether jig merged its branch or left it for you; ask Git whether

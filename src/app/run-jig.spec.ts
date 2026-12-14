@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { aJigConfig, aMetricsSummary, aRunState, runId } from '../../tests/support/builders.js';
+import { FakeRunLock } from '../../tests/support/fakes.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import { type JigConfig, runSettingsFrom, validationWarnings } from '../config/load-config.js';
 import type { RunId } from '../domain/run-id.js';
-import type { RunPhase, RunState } from '../domain/run-state.js';
+import type { RunIdentity, RunPhase, RunState } from '../domain/run-state.js';
 import { rootCause } from '../failures/messages.js';
 import { RunEvents } from '../observers/run-events.js';
 import {
@@ -19,7 +20,7 @@ import {
 } from '../ports/agent-session.js';
 import { GitCommandFailed } from '../ports/git-failures.js';
 import type { InvocationRecords } from '../ports/run-records.js';
-import { MetricsLogCorrupt, RunInProgress } from '../ports/run-state-failures.js';
+import { MetricsLogCorrupt, RunInProgress, RunLockLost } from '../ports/run-state-failures.js';
 import {
   type RunStore,
   type RunStoreCatalog,
@@ -297,6 +298,88 @@ describe('runJig over supplied capabilities', () => {
     expect(log.warn).not.toHaveBeenCalled();
   });
 
+  it('refuses to save a new run once its lock is lost, starting no save and no sandbox', async () => {
+    const { start, saved, capabilities, releases } = setup({ unsaved: true, lockLost: 'before' });
+
+    const result = await start({ text: faker.lorem.paragraph() });
+
+    expect(result.isErr() && result.error).toBeInstanceOf(RunLockLost);
+    expect(saved()).toEqual([]);
+    expect(capabilities.sandbox.openScope).not.toHaveBeenCalled();
+    expect(releases()).toEqual(['unlock']);
+  });
+
+  it('starts no save after a step during which the lock is lost, and still cleans up', async () => {
+    const { run, saved, capabilities, releases } = setup({
+      phase: 'gate',
+      checkpoint: true,
+      lockLost: 'stepStarted',
+    });
+
+    const result = await run();
+
+    expect(result.isErr() && result.error).toBeInstanceOf(RunLockLost);
+    expect(saved()).toEqual([]);
+    expect(capabilities.records.recordInvocation).not.toHaveBeenCalled();
+    expect(releases()).toEqual(['closeSession', 'dispose', 'unlock']);
+  });
+
+  it('lets a save already started finish when the lock is lost, then reports the loss unrecorded', async () => {
+    const { run, lock, heldSave, saved, finishedSaves, capabilities, releases } = setup({
+      phase: 'gate',
+      checkpoint: true,
+      holdSave: true,
+    });
+
+    const result = run();
+    await heldSave.started;
+    lock.lose();
+    heldSave.finish();
+
+    const outcome = await result;
+    expect(outcome.isErr() && outcome.error).toBeInstanceOf(RunLockLost);
+    expect(saved()).toHaveLength(1);
+    expect(finishedSaves()).toEqual(saved());
+    expect(capabilities.records.recordInvocation).not.toHaveBeenCalled();
+    expect(releases()).toEqual(['closeSession', 'dispose', 'unlock']);
+  });
+
+  it('reports a lock lost while the sandbox closes after the last save, without recording', async () => {
+    const { run, finishedSaves, capabilities, releases } = setup({
+      phase: 'gate',
+      checkpoint: true,
+      lockLost: 'closingSession',
+    });
+
+    const result = await run();
+
+    expect(result.isErr() && result.error).toBeInstanceOf(RunLockLost);
+    expect(finishedSaves()).toHaveLength(1);
+    expect(capabilities.records.recordInvocation).not.toHaveBeenCalled();
+    expect(releases()).toEqual(['closeSession', 'dispose', 'unlock']);
+  });
+
+  it('reports a lock lost while the invocation is recorded instead of the run', async () => {
+    const { run, capabilities, releases } = setup({ phase: 'done', lockLost: 'recording' });
+
+    const result = await run();
+
+    expect(result.isErr() && result.error).toBeInstanceOf(RunLockLost);
+    expect(capabilities.records.recordInvocation).toHaveBeenCalledOnce();
+    expect(releases()).toEqual(['unlock']);
+  });
+
+  it('reports a finished run whose lock is already lost as lost, without recording it', async () => {
+    const { run, capabilities, releases } = setup({ phase: 'done', lockLost: 'before' });
+
+    const result = await run();
+
+    expect(result.isErr() && result.error).toBeInstanceOf(RunLockLost);
+    expect(capabilities.records.recordInvocation).not.toHaveBeenCalled();
+    expect(capabilities.sandbox.openScope).not.toHaveBeenCalled();
+    expect(releases()).toEqual(['unlock']);
+  });
+
   it('opens every configured and required store once, in that order', async () => {
     const configured = [faker.string.uuid(), 'local'];
     const required = ['git-remote', faker.string.uuid()];
@@ -331,6 +414,8 @@ describe('runJig over supplied capabilities', () => {
       closed?: SandboxUnavailable;
       saved?: Result<void, RunStoreOperationFailed>;
       saveThrows?: Error;
+      holdSave?: boolean;
+      lockLost?: 'before' | 'stepStarted' | 'closingSession' | 'recording';
       runStores?: string[];
     } = {},
   ) {
@@ -341,7 +426,15 @@ describe('runJig over supplied capabilities', () => {
     });
     const metrics = aMetricsSummary();
     const savedStates: RunState[] = [];
+    const finishedStates: RunState[] = [];
     const released: string[] = [];
+    const lock = new FakeRunLock(() => released.push('unlock'));
+    const loseLockAt = (moment: typeof input.lockLost) => {
+      if (input.lockLost === moment) lock.lose();
+    };
+    loseLockAt('before');
+    const saveStarted = aBarrier();
+    const saveFinishing = aBarrier();
     const store = mock<RunStore>({
       load: async () =>
         input.loadFailure
@@ -350,6 +443,11 @@ describe('runJig over supplied capabilities', () => {
       save: async (next) => {
         savedStates.push(next);
         if (input.saveThrows) throw input.saveThrows;
+        if (input.holdSave) {
+          saveStarted.open();
+          await saveFinishing.opened;
+        }
+        finishedStates.push(next);
         return input.saved ?? Result.ok();
       },
     });
@@ -359,23 +457,28 @@ describe('runJig over supplied capabilities', () => {
       ...(input.checkpoint ? { designGate: 'checkpoint' as const } : {}),
     };
     const startedAt = faker.date.recent().getTime();
-    const scope: RunScope = {
+    const events = new RunEvents();
+    events.on('event', (event) => {
+      if (event.type === 'stepStarted') loseLockAt('stepStarted');
+    });
+    const scopeOver = (supplied: RunStore): RunScope => ({
       engineDependencies: {
         ports: { agent: mock<AgentSession>(), workspace: mock<Workspace>() },
-        store,
+        store: supplied,
         calls: new InMemoryPendingAgentCalls(),
-        events: new RunEvents(),
+        events,
         clock: { now: () => Date.now() },
         settings,
       },
       closeSession: async () => {
         released.push('closeSession');
+        loseLockAt('closingSession');
         return input.closed ? Result.err(input.closed) : Result.ok();
       },
       dispose: async () => {
         released.push('dispose');
       },
-    };
+    });
     const log = mock<RunLog>();
     const capabilities = {
       config,
@@ -383,11 +486,7 @@ describe('runJig over supplied capabilities', () => {
       clock: { now: () => startedAt },
       log,
       lockRun: vi.fn<RunCapabilities['lockRun']>(async () =>
-        input.locked
-          ? Result.err(input.locked)
-          : Result.ok(async () => {
-              released.push('unlock');
-            }),
+        input.locked ? Result.err(input.locked) : Result.ok(lock),
       ),
       runStores: mock<RunStoreCatalog>({
         storeNamed: vi.fn(async () => Result.ok(store)),
@@ -398,14 +497,19 @@ describe('runJig over supplied capabilities', () => {
       ),
       records: mock<InvocationRecords>({
         metricsSummary: vi.fn<InvocationRecords['metricsSummary']>(() => Result.ok(metrics)),
-        recordInvocation: vi.fn(async () => Result.ok()),
+        recordInvocation: vi.fn(async () => {
+          loseLockAt('recording');
+          return Result.ok();
+        }),
       }),
       sandbox: mock<RunSandbox>({
         checkCredentials: vi.fn(() =>
           input.credentials ? Result.err(input.credentials) : Result.ok(),
         ),
         ensureImage: vi.fn<RunSandbox['ensureImage']>(async () => Result.ok()),
-        openScope: vi.fn(async () => (input.opened ? Result.err(input.opened) : Result.ok(scope))),
+        openScope: vi.fn(async (_run: RunIdentity, supplied: RunStore) =>
+          input.opened ? Result.err(input.opened) : Result.ok(scopeOver(supplied)),
+        ),
       }),
     } satisfies RunCapabilities;
     return {
@@ -414,8 +518,11 @@ describe('runJig over supplied capabilities', () => {
       log,
       capabilities,
       startedAt,
+      lock,
+      heldSave: { started: saveStarted.opened, finish: saveFinishing.open },
       releases: () => released,
       saved: () => savedStates,
+      finishedSaves: () => finishedStates,
       expectedWarnings: validationWarnings(config),
       start: (request: StartRequest, id?: RunId) =>
         runJig(capabilities, { start: request, runId: id }),
@@ -423,3 +530,12 @@ describe('runJig over supplied capabilities', () => {
     };
   }
 });
+
+/** A promise the test opens when it chooses, to hold a fake at a known point. */
+function aBarrier() {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open };
+}

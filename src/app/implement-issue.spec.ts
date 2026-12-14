@@ -20,6 +20,7 @@ import {
   InMemoryPublicationReceipts,
 } from '../../tests/support/fake-publication.js';
 import {
+  FakeRunLock,
   InMemoryConfigSource,
   InMemoryPresetSource,
   InMemoryRunStore,
@@ -885,7 +886,7 @@ describe('implementGithubIssue', () => {
         config: { ...aJigConfig(), ...request.config },
         ...aSaveStamping(),
         log,
-        lockRun: async () => Result.ok(async () => undefined),
+        lockRun: async () => Result.ok(new FakeRunLock()),
         runStores: {
           storeNamed: async (name: string) => {
             storesNamed.push(name);
