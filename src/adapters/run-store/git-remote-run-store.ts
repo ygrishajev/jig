@@ -8,7 +8,6 @@ import { RemoteRef } from '../git/remote-ref.js';
 import { isAncestor } from '../git/repository.js';
 import { type RemoteRunRepository, remoteRunStore } from './remote-run-state.js';
 
-/** A remote run store on this clone's git and its `remote`; see `remoteRunStore`. */
 export class GitRemoteRunStore implements RunStore {
   private readonly store: RunStore;
 
