@@ -42,5 +42,10 @@
     "findings:ygrishajev/jig#143:refactor-leave-integration-only-code-out-b3ec57e4:stuck:69d49f73306dd1f57c20606c9b0a8ab2f1a2054e": "https://github.com/ygrishajev/jig/pull/143#issuecomment-7711243495",
     "findings:ygrishajev/jig#144:test-prompts-stop-mutating-prompt-86245cf0:stuck:962e0ebe36a71bd769cb8d0cb682b5cf03f0e50f": "https://github.com/ygrishajev/jig/pull/144#issuecomment-7711432546"
   },
-  "owners": {}
+  "owners": {
+    "turn-house-rules-that-today-s-code-93db4dac": {
+      "token": "70ce6a89-05c3-4359-a7b7-0683ef64efde",
+      "expiresAt": 1797280233005
+    }
+  }
 }
