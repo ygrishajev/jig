@@ -6,6 +6,15 @@ import tseslint from 'typescript-eslint';
 
 import { declarationsInCallOrder } from './scripts/eslint-rules/declarations-in-call-order.ts';
 import { noIgnoredResult } from './scripts/eslint-rules/no-ignored-result.ts';
+import { noLineComments } from './scripts/eslint-rules/no-line-comments.ts';
+
+const jig = {
+  rules: {
+    'declarations-in-call-order': declarationsInCallOrder,
+    'no-ignored-result': noIgnoredResult,
+    'no-line-comments': noLineComments,
+  },
+};
 
 /** `.claude/rules/testing-conventions.md`: `mock<T>()`, not `as unknown as T`. */
 const noDoubleCast = {
@@ -91,9 +100,15 @@ export default tseslint.config(
       '.stryker-tmp/**',
     ],
   },
+  { linterOptions: { noInlineConfig: true } },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   prettier,
+  {
+    files: ['src/**/*.ts', 'scripts/**/*.ts', 'tests/**/*.ts'],
+    plugins: { jig },
+    rules: { 'jig/no-line-comments': 'error' },
+  },
   {
     plugins: { 'simple-import-sort': simpleImportSort },
     rules: {
@@ -183,12 +198,7 @@ export default tseslint.config(
     ignores: ['src/**/*.spec.ts'],
     plugins: {
       sonarjs,
-      jig: {
-        rules: {
-          'declarations-in-call-order': declarationsInCallOrder,
-          'no-ignored-result': noIgnoredResult,
-        },
-      },
+      jig,
     },
     languageOptions: { parserOptions: { projectService: true } },
     rules: {
