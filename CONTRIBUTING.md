@@ -57,9 +57,10 @@ npm run secretlint
 
 Lint checks production functions for cyclomatic complexity above 10 (errors) and
 cognitive complexity above 15 (errors), using ESLint and SonarJS respectively.
-It rejects any comment in `src/`, `scripts/` and `tests/` other than a JSDoc block, as
-[clean code over comments](.claude/rules/clean-code-over-comments.md) requires, and ignores inline
-`eslint-disable` and other configuration comments, so a failing check is fixed, not suppressed.
+It rejects any comment in `src/`, `scripts/`, `tests/` and any spec other than a JSDoc block or a
+`@ts-` directive, as [clean code over comments](.claude/rules/clean-code-over-comments.md)
+requires, and ignores inline `eslint-disable` and other configuration comments, so a failing check
+is fixed, not suppressed.
 Duplication checks fail when jscpd finds duplicated production code with its default clone
 size settings; specs are excluded. Reports go to `reports/duplication/`, and coverage reports
 go to `coverage/`. Stryker is the mutation-testing tool.
@@ -77,7 +78,7 @@ specs or `tests/support/` import it: cover such a helper through its caller inst
 [testing conventions](.claude/rules/testing-conventions.md#description) require. Knip's plugins
 find the ESLint, Vitest and dependency-cruiser configs.
 
-Document checks ([`scripts/lint-docs.ts`](scripts/lint-docs.ts)) run remark with [`remark-validate-links`](https://github.com/remarkjs/remark-validate-links)
+Document checks run `remark-cli` with [`remark-validate-links`](https://github.com/remarkjs/remark-validate-links)
 on every Markdown file Git tracks, hidden paths and fixtures included, and fail on any warning: a
 relative link to a missing file, or a fragment that matches no heading in the linked Markdown file.
 The plugin's options are the `remarkConfig` in [`package.json`](package.json). It does not check
