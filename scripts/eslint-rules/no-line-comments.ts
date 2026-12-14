@@ -21,7 +21,7 @@ export const noLineComments = ESLintUtils.RuleCreator.withoutDocs({
     messages: {
       comment:
         'Make the code say it: rename or extract a function. Only a /** */ JSDoc on a declaration may explain why.',
-      directive: 'Lint directives are ignored: fix the code instead of suppressing the rule.',
+      directive: 'Inline lint config is off in jig: fix the code instead of disabling the rule.',
     },
   },
   defaultOptions: [],
