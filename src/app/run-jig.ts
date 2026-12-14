@@ -254,7 +254,7 @@ async function startNewRun(
  * included, and defers from here on: what it already published stays, nothing more is pushed.
  */
 function adoptingCodePublication(state: RunState, codePublication?: CodePublication): RunState {
-  return codePublication && !state.codePublication ? { ...state, codePublication } : state;
+  return { ...state, codePublication: state.codePublication ?? codePublication };
 }
 
 /**

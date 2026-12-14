@@ -205,20 +205,28 @@ describe('runJig over supplied capabilities', () => {
     expect(releases()).toEqual(['unlock']);
   });
 
-  it('adopts deferred publication for a run saved before it could defer', async () => {
+  it('adopts deferred publication for a run saved before it could defer, and keeps it once recorded', async () => {
     const { start, state } = setup({ phase: 'done' });
 
-    const report = unwrap(
+    const adopted = unwrap(
       await start({ text: state.request, codePublication: 'deferred' }, state.runId),
-    );
+    ).state;
+    const recorded = setup({ phase: 'done', codePublication: 'deferred' });
+    const kept = unwrap(
+      await recorded.start({ text: recorded.state.request }, recorded.state.runId),
+    ).state;
 
-    expect(report.state).toEqual({ ...state, codePublication: 'deferred' });
+    expect(adopted).toEqual({ ...state, codePublication: 'deferred' });
+    expect(kept).toEqual(recorded.state);
   });
 
-  it('keeps the publication a run recorded when none is asked for', async () => {
-    const { run, state } = setup({ phase: 'done', codePublication: 'deferred' });
+  it("hands the sandbox a store that peeks at the run's own store", async () => {
+    const { run, capabilities, state } = setup({ phase: 'gate', checkpoint: true });
 
-    expect(unwrap(await run()).state).toEqual(state);
+    unwrap(await run());
+
+    const handed = capabilities.sandbox.openScope.mock.calls[0]?.[1];
+    expect(unwrap(await handed?.peek(state.runId))).toBe(state);
   });
 
   it('returns metrics it cannot read without recording the invocation', async () => {
@@ -455,6 +463,7 @@ describe('runJig over supplied capabilities', () => {
     const saveStarted = aBarrier();
     const saveFinishing = aBarrier();
     const store = mock<RunStore>({
+      peek: async () => Result.ok(state),
       load: async () =>
         input.loadFailure
           ? Result.err(input.loadFailure)

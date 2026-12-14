@@ -78,20 +78,19 @@ describe('status command', () => {
       expect(shown).toContain(lastFeedback);
     });
 
-    it('says why a blocked run stopped and where its documents are', async () => {
+    it('adds why a blocked run stopped as one line, and says where its documents are', async () => {
       const { printedFor } = setup();
       const blockedReason = faker.lorem.sentence();
       const path = faker.system.filePath();
+      const unblocked = aStatus({ state: aRunState(), documents: [{ name: 'design.md', path }] });
+      const blocked = { ...unblocked, state: { ...unblocked.state, blockedReason } };
 
-      const shown = await printedFor(
-        aStatus({
-          state: aRunState({ blockedReason }),
-          documents: [{ name: 'design.md', path }],
-        }),
-      );
+      const unblockedLines = (await printedFor(unblocked)).split('\n');
+      const blockedLines = (await printedFor(blocked)).split('\n');
 
-      expect(shown).toContain(blockedReason);
-      expect(shown).toContain(path);
+      expect(blockedLines.filter((line) => line.includes(blockedReason))).toHaveLength(1);
+      expect(blockedLines.filter((line) => !line.includes(blockedReason))).toEqual(unblockedLines);
+      expect(unblockedLines.some((line) => line.endsWith(path))).toBe(true);
     });
 
     it('names every design finding that blocks the run, and where its review report is', async () => {
@@ -138,9 +137,11 @@ describe('status command', () => {
         wholeRun: someAgentCallTotals({ calls: 0 }),
       });
 
-      const shown = await printedFor(aStatus({ state: aRunState(), metrics, metricsLine }));
+      const state = aRunState({ slices: [] });
 
-      expect(shown).not.toContain(metricsLine);
+      const shown = await printedFor(aStatus({ state, metrics, metricsLine }));
+
+      expect(shown.split('\n').at(-1)?.endsWith(runBranchFor(state.runId))).toBe(true);
     });
 
     it('shows no slice list for a run that has none yet', async () => {
