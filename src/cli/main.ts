@@ -18,7 +18,7 @@ export function buildCli(
   program.name('jig').description('Agentic SDLC pipeline orchestrator').version(version);
   registerSandboxCommands(program, operations, io, failureOutput);
   registerRunCommand(program, operations.run, io, failureOutput);
-  registerStatusCommand(program, operations.status, failureOutput);
-  registerPresetsCommand(program, operations.listPresets, failureOutput);
+  registerStatusCommand(program, operations.status, io, failureOutput);
+  registerPresetsCommand(program, operations.listPresets, io, failureOutput);
   return program;
 }

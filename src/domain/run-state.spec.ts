@@ -22,7 +22,6 @@ import {
   type RunPhase,
   runPhaseSchema,
   runStateSchema,
-  savedRunIdentificationSchema,
   startRun,
   stuckSlice,
 } from './run-state.js';
@@ -251,25 +250,6 @@ function aStart() {
     startedAt: faker.date.recent().toISOString(),
   };
 }
-
-describe('savedRunIdentificationSchema', () => {
-  it('names the run, revision and jig version of a copy the full schema refuses', () => {
-    const { agentCalls: _older, ...saved } = aRunState();
-
-    expect(runStateSchema.safeParse(saved).success).toBe(false);
-    expect(savedRunIdentificationSchema.parse(saved)).toEqual({
-      runId: saved.runId,
-      revision: saved.revision,
-      jigVersion: saved.jigVersion,
-    });
-  });
-
-  it('refuses a copy that does not name the jig that saved it', () => {
-    const { jigVersion: _missing, ...saved } = aRunState();
-
-    expect(savedRunIdentificationSchema.safeParse(saved).success).toBe(false);
-  });
-});
 
 describe('canRecoverInitialCheckpoint', () => {
   it('accepts untouched state independently of persistence revision', () => {

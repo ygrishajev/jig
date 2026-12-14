@@ -4,6 +4,7 @@ import type { JigOperations, RunStatus } from '../../app/api.js';
 import { runIdSchema } from '../../domain/run-id.js';
 import { runBranchFor } from '../../domain/run-state.js';
 import { slicesInOrder } from '../../domain/slice.js';
+import type { CommandIo } from '../command-io.js';
 import { configInputSchema, configOption } from '../config-option.js';
 import { type FailureOutput, withErrorHandling } from '../with-error-handling.js';
 import { withInput } from '../with-input.js';
@@ -11,6 +12,7 @@ import { withInput } from '../with-input.js';
 export function registerStatusCommand(
   program: Command,
   status: JigOperations['status'],
+  { print }: Pick<CommandIo, 'print'>,
   failureOutput?: FailureOutput,
 ): void {
   program
@@ -23,7 +25,7 @@ export function registerStatusCommand(
         withInput(statusInputSchema, async ({ id, config }) => {
           const found = await status({ runId: id, configPath: config });
           return found.map((run) => {
-            console.log(describeRun(run));
+            print(describeRun(run));
           });
         }),
         failureOutput,
@@ -33,7 +35,7 @@ export function registerStatusCommand(
 
 const statusInputSchema = configInputSchema.extend({ id: runIdSchema });
 
-export function describeRun({ state, documents, metrics, metricsLine }: RunStatus): string {
+function describeRun({ state, documents, metrics, metricsLine }: RunStatus): string {
   const slices = slicesInOrder(state.slices).map((slice) => {
     const line = `  [${slice.status}] ${slice.id} — ${slice.title}`;
     return slice.lastFeedback ? `${line}\n      feedback: ${slice.lastFeedback}` : line;

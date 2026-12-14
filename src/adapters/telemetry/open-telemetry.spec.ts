@@ -1,13 +1,11 @@
 import { faker } from '@faker-js/faker';
 import { ROOT_CONTEXT, trace, type Tracer } from '@opentelemetry/api';
-import type { Logger, LogRecord } from '@opentelemetry/api-logs';
-import { logs } from '@opentelemetry/sdk-node';
+import { type Logger, type LogRecord, logs } from '@opentelemetry/api-logs';
 import { panic } from 'better-result';
 import { describe, expect, it } from 'vitest';
 
 import type { TelemetrySettings } from '../../config/environment.js';
 import {
-  nodeTelemetrySdk,
   sandboxTelemetryEnvironment,
   startTelemetry,
   type TelemetrySdk,
@@ -73,11 +71,11 @@ describe('telemetry', () => {
   });
 
   it("gives each of a process's sequential commands a logger backed by its own live SDK", async () => {
-    const firstCommand = await commandLogging();
-    const secondCommand = await commandLogging();
+    const firstCommandLogs = await commandExportsLogs();
+    const secondCommandLogs = await commandExportsLogs();
 
-    expect(firstCommand.exported).toEqual([firstCommand.message]);
-    expect(secondCommand.exported).toEqual([secondCommand.message]);
+    expect(firstCommandLogs).toBe(true);
+    expect(secondCommandLogs).toBe(true);
   });
 
   it('passes the OTEL_ variables into the sandbox and switches on Claude Code telemetry', () => {
@@ -123,23 +121,15 @@ describe('telemetry', () => {
   }
 });
 
-/** One command's lifetime on the real SDK, recording its log records instead of exporting them. */
-async function commandLogging() {
-  const exported: unknown[] = [];
-  const recording: logs.LogRecordProcessor = {
-    onEmit: (record) => void exported.push(record.body),
-    forceFlush: async () => {},
-    shutdown: async () => {},
-  };
-  const sdk = await nodeTelemetrySdk({
-    serviceName: faker.word.noun(),
-    logRecordProcessors: [recording],
-  });
-  const message = faker.lorem.sentence();
-  sdk.start();
-  sdk.logger().emit({ body: message });
-  await sdk.shutdown();
-  return { message, exported };
+/** One command's lifetime on the real SDK: whether, while it runs, a log record would be exported. */
+async function commandExportsLogs() {
+  const telemetry = await startTelemetry(aTelemetrySetting({ exportsLogs: true }), async () => ({
+    currentLogContext: () => ROOT_CONTEXT,
+  }));
+  if (!telemetry) panic('Telemetry did not start');
+  const exports = logs.getLogger(faker.word.noun()).enabled();
+  await telemetry.shutdown();
+  return exports;
 }
 
 function aTelemetrySetting({

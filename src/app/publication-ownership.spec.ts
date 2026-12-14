@@ -7,7 +7,7 @@ import { mock } from 'vitest-mock-extended';
 import { runId } from '../../tests/support/builders.js';
 import { InMemoryPublicationReceipts } from '../../tests/support/fake-publication.js';
 import { unwrap } from '../../tests/support/unwrap.js';
-import { claimPublication, OWNERSHIP_LEASE_MS } from '../domain/orchestration.js';
+import { claimPublication, publicationLease } from '../domain/orchestration.js';
 import { GitCommandFailed } from '../ports/git-failures.js';
 import { OrchestrationStateInvalid } from '../ports/publication-receipts.js';
 import { withPublicationOwnership } from './publication-ownership.js';
@@ -67,7 +67,7 @@ describe('withPublicationOwnership', () => {
     const effects: string[] = [];
 
     const stopped = await withPublicationOwnership(slow, id, logger, async (whileOwned) => {
-      clock.now += OWNERSHIP_LEASE_MS;
+      clock.now += LEASE_PERIOD;
       const takeover = await withPublicationOwnership(other, id, logger, (otherOwned) =>
         otherOwned(async () => Result.ok(effects.push('other'))),
       );
@@ -87,9 +87,9 @@ describe('withPublicationOwnership', () => {
     const value = faker.lorem.word();
 
     const finished = await withPublicationOwnership(slow, id, logger, async (whileOwned) => {
-      clock.now += OWNERSHIP_LEASE_MS - 1;
+      clock.now += LEASE_PERIOD - 1;
       unwrap(await whileOwned(async () => Result.ok()));
-      clock.now += OWNERSHIP_LEASE_MS - 1;
+      clock.now += LEASE_PERIOD - 1;
       const refused = await withPublicationOwnership(other, id, logger, async () => Result.ok());
       expect(refused.isErr() && refused.error._tag).toBe('PublicationInProgress');
       return whileOwned(async () => Result.ok(value));
@@ -190,3 +190,6 @@ function aWorkFailure() {
     output: faker.lorem.sentence(),
   });
 }
+
+/** How long a lease holds unrenewed, read off one granted at time zero. */
+const LEASE_PERIOD = publicationLease(faker.string.uuid(), 0).expiresAt;

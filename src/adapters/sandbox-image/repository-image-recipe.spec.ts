@@ -8,7 +8,7 @@ import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import { SandboxPreparationInvalid } from '../../ports/agent-session.js';
 import { DOCKERFILE, recipeHash, SANDBOX_DIRECTORY } from './image-recipe.js';
-import { baseImageName, RepositoryImageRecipe } from './repository-image-recipe.js';
+import { RepositoryImageRecipe } from './repository-image-recipe.js';
 
 describe('RepositoryImageRecipe', () => {
   it("builds the repository's Dockerfile for the host user", async () => {
@@ -38,14 +38,23 @@ describe('RepositoryImageRecipe', () => {
     const { recipe } = await setup({ sandboxImage });
 
     expect(recipe.image).toBe(sandboxImage);
-    expect(recipe.agentLayer([]).split('\n')[0]).toBe(`FROM ${baseImageName(sandboxImage)}`);
+    expect(recipe.agentLayer([]).split('\n')[0]).toBe(`FROM ${sandboxImage}-base`);
   });
 
   it("runs the repository's own image when the config names none", async () => {
     const { recipe, repoRoot } = await setup({});
 
     expect(recipe.image).toBe(defaultImageName(repoRoot));
-    expect(recipe.baseImage).toBe(baseImageName(recipe.image));
+  });
+
+  it.each([
+    { image: 'sandcastle:repo', base: 'sandcastle:repo-base' },
+    { image: 'localhost:5000/repo', base: 'localhost:5000/repo:base' },
+    { image: 'repo', base: 'repo:base' },
+  ])('builds the agent layer of $image on $base', async ({ image, base }) => {
+    const { recipe } = await setup({ sandboxImage: image });
+
+    expect(recipe.baseImage).toBe(base);
   });
 
   async function setup(input: { withoutDockerfile?: boolean; sandboxImage?: string }) {
@@ -58,14 +67,4 @@ describe('RepositoryImageRecipe', () => {
     const recipe = new RepositoryImageRecipe(repoRoot, { sandboxImage: input.sandboxImage });
     return { recipe, repoRoot, dockerfile };
   }
-});
-
-describe('baseImageName', () => {
-  it('derives the agent-free image from the sandbox image name', () => {
-    const repo = faker.word.noun();
-
-    expect(baseImageName(`sandcastle:${repo}`)).toBe(`sandcastle:${repo}-base`);
-    expect(baseImageName(`localhost:5000/${repo}`)).toBe(`localhost:5000/${repo}:base`);
-    expect(baseImageName(repo)).toBe(`${repo}:base`);
-  });
 });

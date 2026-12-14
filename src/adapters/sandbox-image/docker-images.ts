@@ -12,9 +12,16 @@ import {
 export interface DockerImagesOptions {
   cache?: BuildCache;
   onOutput?: (line: string) => void;
+  docker?: DockerCommand;
 }
 
 type BuildCache = 'gha';
+
+/** Runs one docker command to its end; a unit spec passes a stand-in, since it starts no process. */
+export type DockerCommand = (
+  args: string[],
+  options?: { input?: string; onOutput?: (chunk: string) => void },
+) => Promise<DockerOutcome>;
 
 /** What `docker` left behind; `exitCode` is undefined when the process never started, e.g. docker is not installed. */
 export interface DockerOutcome {
@@ -26,15 +33,17 @@ export interface DockerOutcome {
 }
 
 export class DockerImages implements SandboxImages {
-  constructor(private readonly options: DockerImagesOptions = {}) {}
+  private readonly docker: DockerCommand;
+
+  constructor(private readonly options: DockerImagesOptions = {}) {
+    this.docker = options.docker ?? realDocker;
+  }
 
   async labels(
     image: string,
   ): Promise<Result<Record<string, string> | undefined, ImageBuildFailed>> {
     const inspected = await runDocker(
-      execa('docker', ['image', 'inspect', image, '--format', '{{json .Config.Labels}}'], {
-        reject: false,
-      }),
+      this.docker(['image', 'inspect', image, '--format', '{{json .Config.Labels}}']),
       `Could not ask docker about ${image}`,
     );
     if (inspected.isErr()) return Result.err(inspected.error);
@@ -42,12 +51,10 @@ export class DockerImages implements SandboxImages {
   }
 
   async build(spec: ImageBuildSpec): Promise<Result<void, ImageBuildFailed>> {
-    const build = execa('docker', dockerBuildArguments(spec, this.options.cache), {
+    const build = this.docker(dockerBuildArguments(spec, this.options.cache), {
       input: spec.dockerfile,
-      all: true,
-      reject: false,
+      onOutput: this.options.onOutput,
     });
-    build.all?.on('data', (chunk: Buffer) => this.options.onOutput?.(chunk.toString()));
     const built = await runDocker(build, `Building ${spec.tag} failed`);
     if (built.isErr()) return Result.err(built.error);
     if (built.value.exitCode === 0) return Result.ok();
@@ -59,6 +66,12 @@ export class DockerImages implements SandboxImages {
     );
   }
 }
+
+const realDocker: DockerCommand = async (args, { input, onOutput } = {}) => {
+  const subprocess = execa('docker', args, { input, all: true, reject: false });
+  subprocess.all?.on('data', (chunk: Buffer) => onOutput?.(chunk.toString()));
+  return subprocess;
+};
 
 /** Awaiting the process should not reject with `reject: false`; if it does, the cause still reaches the operator. */
 function runDocker<T>(
@@ -73,7 +86,7 @@ function runDocker<T>(
 }
 
 /** An image's labels, `undefined` when docker says the image is not there, or why docker could not say. */
-export function classifyInspect(
+function classifyInspect(
   image: string,
   outcome: DockerOutcome,
 ): Result<Record<string, string> | undefined, ImageBuildFailed> {
@@ -118,7 +131,7 @@ function dockerFailure(outcome: DockerOutcome): string {
   return (didNotStart(outcome) ? outcome.shortMessage : outcome.stderr)?.trim() ?? '';
 }
 
-export function dockerBuildArguments(spec: ImageBuildSpec, cache?: BuildCache): string[] {
+function dockerBuildArguments(spec: ImageBuildSpec, cache?: BuildCache): string[] {
   return [
     ...builderArguments(spec.tag, cache),
     '-t',

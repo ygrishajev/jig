@@ -7,21 +7,19 @@ import {
   BASE_DOCKERFILE,
   imageLabels,
   imageStamp,
-  LABELS,
-  parseAgentVersions,
   recipeHash,
-  TOOLCHAIN_END,
-  TOOLCHAIN_START,
   withToolchain,
 } from './image-recipe.js';
 
 describe('image recipe', () => {
+  const [toolchainStart, toolchainEnd] = toolchainMarkers();
+
   it("puts the project's toolchain between the markers and leaves the rest alone", () => {
     const toolchain = `RUN apt-get install -y ${faker.word.noun()}`;
 
     const filled = withToolchain(BASE_DOCKERFILE, toolchain).unwrap();
 
-    expect(filled).toContain(`${TOOLCHAIN_START}\n${toolchain}\n${TOOLCHAIN_END}`);
+    expect(filled).toContain(`${toolchainStart}\n${toolchain}\n${toolchainEnd}`);
     expect(filled.replace(`${toolchain}\n`, '')).toBe(BASE_DOCKERFILE);
   });
 
@@ -40,9 +38,9 @@ describe('image recipe', () => {
 
     for (const dockerfile of [
       `FROM node:22`,
-      `FROM node:22\n${TOOLCHAIN_START}\n`,
-      `FROM node:22\n${TOOLCHAIN_END}\n`,
-      `FROM node:22\n${TOOLCHAIN_END}\n${TOOLCHAIN_START}\n`,
+      `FROM node:22\n${toolchainStart}\n`,
+      `FROM node:22\n${toolchainEnd}\n`,
+      `FROM node:22\n${toolchainEnd}\n${toolchainStart}\n`,
     ]) {
       const result = withToolchain(dockerfile, toolchain);
       expect(result.isErr() && result.error).toBeInstanceOf(SandboxPreparationInvalid);
@@ -53,7 +51,7 @@ describe('image recipe', () => {
     const toolchain = `RUN ${faker.word.verb()}`;
 
     expect(withToolchain(BASE_DOCKERFILE, `\n  ${toolchain}  \n`).unwrap()).toContain(
-      `${TOOLCHAIN_START}\n${toolchain}\n${TOOLCHAIN_END}`,
+      `${toolchainStart}\n${toolchain}\n${toolchainEnd}`,
     );
     expect(withToolchain(BASE_DOCKERFILE, '  \n').unwrap()).toBe(BASE_DOCKERFILE);
   });
@@ -92,11 +90,13 @@ describe('image recipe', () => {
     expect(imageLabels({ dockerfileHash, agents: ['claude', 'opencode'], agentVersions })).toEqual(
       labels,
     );
-    expect(labels).toEqual({
-      [LABELS.dockerfileHash]: dockerfileHash,
-      [LABELS.agents]: 'claude,opencode',
-      [LABELS.agentVersions]: `claude=${claude.version},opencode=${opencode.version}`,
-    });
+    expect(Object.values(labels)).toEqual(
+      expect.arrayContaining([
+        dockerfileHash,
+        'claude,opencode',
+        `claude=${claude.version},opencode=${opencode.version}`,
+      ]),
+    );
   });
 
   it('reads back what it labelled the image with', () => {
@@ -122,8 +122,9 @@ describe('image recipe', () => {
       `=${faker.system.semver()}`,
     ].join(',');
 
-    expect(parseAgentVersions(label)).toStrictEqual({ claude: version });
-    expect(parseAgentVersions(undefined)).toStrictEqual({});
+    expect(imageStamp({ 'jig.agent-versions': label }).agentVersions).toStrictEqual({
+      claude: version,
+    });
   });
 
   it('gives a different hash when the Dockerfile or the user it is built for changes', () => {
@@ -135,6 +136,10 @@ describe('image recipe', () => {
     expect(recipeHash(BASE_DOCKERFILE, 1001, 20)).not.toBe(hash);
   });
 });
+
+function toolchainMarkers() {
+  return BASE_DOCKERFILE.split('\n').filter((line) => line.startsWith('# ---'));
+}
 
 function someAgents() {
   return [

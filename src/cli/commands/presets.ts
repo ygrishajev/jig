@@ -1,11 +1,13 @@
 import type { Command } from 'commander';
 
 import type { JigOperations, Preset } from '../../app/api.js';
+import type { CommandIo } from '../command-io.js';
 import { type FailureOutput, withErrorHandling } from '../with-error-handling.js';
 
 export function registerPresetsCommand(
   program: Command,
   listPresets: JigOperations['listPresets'],
+  { print }: Pick<CommandIo, 'print'>,
   failureOutput?: FailureOutput,
 ): void {
   program
@@ -15,13 +17,13 @@ export function registerPresetsCommand(
       withErrorHandling(async () => {
         const presets = await listPresets();
         return presets.map((listed) => {
-          console.log(describePresets(listed));
+          print(describePresets(listed));
         });
       }, failureOutput),
     );
 }
 
-export function describePresets(presets: Preset[]): string {
+function describePresets(presets: Preset[]): string {
   if (presets.length === 0) return 'No presets found.';
   return presets
     .map(({ name, label, description }) => {

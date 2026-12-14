@@ -11,7 +11,6 @@ import {
   findingsCommentReceipt,
   type FindingsIdentity,
   findingsMarker,
-  OWNERSHIP_LEASE_MS,
   ownsPublication,
   publicationLease,
   pullRequestReceipt,
@@ -194,16 +193,12 @@ describe('orchestration state', () => {
   it('holds a fresh lease against other claims until it has gone unrenewed for the lease period', () => {
     const { state, id } = setup();
     const now = faker.number.int({ min: 1000, max: 100000 });
-    const other = { token: faker.string.uuid(), expiresAt: now + 2 * OWNERSHIP_LEASE_MS };
+    const other = { token: faker.string.uuid(), expiresAt: now + 2 * LEASE_PERIOD };
     const owned = claimPublication(state, id, publicationLease(faker.string.uuid(), now), now);
 
-    expect(claimPublication(owned, id, other, now + OWNERSHIP_LEASE_MS - 1)).toBe(owned);
+    expect(claimPublication(owned, id, other, now + LEASE_PERIOD - 1)).toBe(owned);
     expect(
-      ownsPublication(
-        claimPublication(owned, id, other, now + OWNERSHIP_LEASE_MS),
-        id,
-        other.token,
-      ),
+      ownsPublication(claimPublication(owned, id, other, now + LEASE_PERIOD), id, other.token),
     ).toBe(true);
   });
 
@@ -211,3 +206,6 @@ describe('orchestration state', () => {
     return { state: emptyOrchestration(), id: runId() };
   }
 });
+
+/** How long a lease holds unrenewed, read off one granted at time zero. */
+const LEASE_PERIOD = publicationLease(faker.string.uuid(), 0).expiresAt;

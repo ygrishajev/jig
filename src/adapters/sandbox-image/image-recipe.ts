@@ -8,10 +8,10 @@ export const SANDBOX_DIRECTORY = '.sandcastle';
 
 export const DOCKERFILE = 'Dockerfile';
 
-export const TOOLCHAIN_START =
+const TOOLCHAIN_START =
   '# --- project toolchain (yours: what setupCommand and verifyCommand need) ---';
 
-export const TOOLCHAIN_END = '# --- end project toolchain ---';
+const TOOLCHAIN_END = '# --- end project toolchain ---';
 
 /**
  * The repository's sandbox image without agents: base tools, then the project's toolchain, then
@@ -88,7 +88,7 @@ export function imageLabels(stamp: ImageStamp): Record<string, string> {
   };
 }
 
-export const LABELS = {
+const LABELS = {
   dockerfileHash: 'jig.dockerfile-hash',
   agents: 'jig.agents',
   agentVersions: 'jig.agent-versions',
@@ -112,7 +112,7 @@ export function imageStamp(labels: Record<string, string>): ImageStamp {
 }
 
 /** Reads the label `formatAgentVersions` wrote; an entry without a version counts as not installed. */
-export function parseAgentVersions(label: string | undefined): Record<string, string> {
+function parseAgentVersions(label: string | undefined): Record<string, string> {
   if (!label) return {};
   return Object.fromEntries(label.split(',').flatMap(agentVersionEntry));
 }

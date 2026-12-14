@@ -12,6 +12,7 @@ const defaultChecks = [
   'lint',
   'lint:duplication',
   'lint:dependencies',
+  'lint:exports',
   'format:check',
   'test:coverage',
   'test:integration',

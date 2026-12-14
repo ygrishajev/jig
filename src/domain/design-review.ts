@@ -27,7 +27,7 @@ export function designRevisionSchemaFor(
 }
 
 /** How the planner answered one finding: changed the design, or disputed it with evidence. */
-export const findingDispositionSchema = z.discriminatedUnion('status', [
+const findingDispositionSchema = z.discriminatedUnion('status', [
   z.object({
     findingId: z.string().trim().min(1),
     status: z.literal('addressed'),
@@ -70,13 +70,13 @@ function repeatedIds(ids: readonly string[]): string[] {
 }
 
 /** Who can settle a finding: the planner, with a technical correction, or only the operator. */
-export const findingResolutionSchema = z.enum(['correction', 'operatorDecision']);
+const findingResolutionSchema = z.enum(['correction', 'operatorDecision']);
 
 /**
  * One consequential problem the reviewer found in the design or plan. `uncertainty` states what
  * the reviewer could not confirm, so a guess is never passed off as evidence; empty when nothing.
  */
-export const designFindingSchema = z.object({
+const designFindingSchema = z.object({
   id: z.string().trim().min(1),
   concern: z.string().min(1),
   failureScenario: z.string().min(1),

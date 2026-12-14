@@ -44,13 +44,7 @@ import { unwrap } from '../../tests/support/unwrap.js';
 import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
 import type { AgentRole } from '../domain/agent-role.js';
 import { enterPhase, type RunPhase, type RunState, startRun } from '../domain/run-state.js';
-import {
-  EMPTY_ATTEMPT_CAP,
-  HOOK_FAILURE_CAP,
-  RULE_FIX_CAP,
-  type RunSettings,
-  VERIFICATION_FAILURE_CAP,
-} from '../domain/settings.js';
+import type { RunSettings } from '../domain/settings.js';
 import type { Slice } from '../domain/slice.js';
 import { runEngine } from '../flow/engine.js';
 import { AgentRunFailed, type ExecResult } from '../ports/agent-session.js';
@@ -288,10 +282,10 @@ describe('runFlow', () => {
     });
 
     describe.each([
-      ['hookFailures', HOOK_FAILURE_CAP],
-      ['verificationFailures', VERIFICATION_FAILURE_CAP],
-      ['emptyAttempts', EMPTY_ATTEMPT_CAP],
-      ['ruleFixCycles', RULE_FIX_CAP],
+      ['hookFailures', 3],
+      ['verificationFailures', 3],
+      ['emptyAttempts', 2],
+      ['ruleFixCycles', 2],
       ['reviewCycles', 3],
     ] as const)('with an attempt that spends %s', (counter, cap) => {
       it('sends it back with the feedback while the allowance lasts', async () => {

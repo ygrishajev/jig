@@ -6,7 +6,7 @@ import { InMemoryConfigSource, InMemoryPresetSource } from '../../tests/support/
 import { unwrap } from '../../tests/support/unwrap.js';
 import { ConfigInvalid } from './errors.js';
 import { loadConfig, runSettingsFrom } from './load-config.js';
-import { configWithPreset, discoverPresets, loadPreset, presetNameSchema } from './presets.js';
+import { configWithPreset, discoverPresets, presetNameSchema } from './presets.js';
 
 const PLACE_COUNT = 4;
 
@@ -162,29 +162,25 @@ describe('presets', () => {
     });
   });
 
-  describe('loadPreset', () => {
+  describe('configWithPreset with a named preset', () => {
     it.each(precedencePairs())(
       'takes the preset of the place ranked %i over the one ranked %i',
       (higher, lower) => {
-        const { source } = setup();
+        const { source, projectConfig } = setup();
         const name = presetName();
         const model = faker.word.noun();
         source.put(lower, name, { planner: { provider: 'codex' } });
-        const winner = source.put(higher, name, { reviewer: { provider: 'claude', model } });
+        source.put(higher, name, { reviewer: { provider: 'claude', model } });
+        const config = projectConfig({});
 
-        const preset = unwrap(loadPreset(source, name));
+        const applied = unwrap(configWithPreset(config, source, name));
 
-        expect(preset).toEqual({
-          name,
-          label: winner,
-          description: undefined,
-          steps: { reviewer: { provider: 'claude', model } },
-        });
+        expect(applied).toEqual({ ...config, reviewer: { provider: 'claude', model } });
       },
     );
 
     it('reads only the winner, looks in no place after it and lists nothing', () => {
-      const { source } = setup();
+      const { source, projectConfig } = setup();
       const name = presetName();
       source.putUnreadable(0, presetName());
       source.putUnreadable(1, 'Not Safe');
@@ -192,7 +188,7 @@ describe('presets', () => {
       source.putUnreadable(3, name);
       source.makeUnlistable(3);
 
-      unwrap(loadPreset(source, name));
+      unwrap(configWithPreset(projectConfig({}), source, name));
 
       expect(source.readLocations).toEqual([winner.location]);
       expect(source.lookedIn).toEqual(source.places.slice(0, 3));
@@ -200,12 +196,12 @@ describe('presets', () => {
     });
 
     it('refuses rather than falls back when the winner is present but cannot be read', () => {
-      const { source } = setup();
+      const { source, projectConfig } = setup();
       const name = presetName();
       const winner = source.putUnreadable(0, name);
       source.put(1, name, {});
 
-      const preset = loadPreset(source, name);
+      const preset = configWithPreset(projectConfig({}), source, name);
 
       expect(preset.isErr() && preset.error).toBeInstanceOf(ConfigInvalid);
       expect(preset.isErr() && preset.error.message).toContain(winner.location);
@@ -213,12 +209,12 @@ describe('presets', () => {
     });
 
     it('refuses rather than falls back when a higher-precedence place cannot be looked at', () => {
-      const { source } = setup();
+      const { source, projectConfig } = setup();
       const name = presetName();
       source.makeUnfindable(1);
       source.put(2, name, {});
 
-      const preset = loadPreset(source, name);
+      const preset = configWithPreset(projectConfig({}), source, name);
 
       expect(preset.isErr() && preset.error).toBeInstanceOf(ConfigInvalid);
       expect(preset.isErr() && preset.error.message).toContain(source.placeAt(1));
@@ -234,11 +230,11 @@ describe('presets', () => {
       ['a retry delay', { retryDelayMs: 1000 }, 'retryDelayMs'],
       ['an unknown agent', { planner: { provider: 'nobody' } }, 'planner.provider'],
     ])('refuses a preset with %s', (_, contents, offendingKey) => {
-      const { source } = setup();
+      const { source, projectConfig } = setup();
       const name = presetName();
       const label = source.put(0, name, contents);
 
-      const preset = loadPreset(source, name);
+      const preset = configWithPreset(projectConfig({}), source, name);
 
       expect(preset.isErr() && preset.error).toBeInstanceOf(ConfigInvalid);
       expect(preset.isErr() && preset.error.message).toContain(offendingKey);
@@ -246,7 +242,7 @@ describe('presets', () => {
     });
 
     it('names every place it looked in and the winning presets there when no preset has the name', () => {
-      const { source } = setup();
+      const { source, projectConfig } = setup();
       const [first, second] = faker.helpers.uniqueArray(() => presetName(), 2).sort();
       source.put(0, first, {});
       source.put(2, second, {});
@@ -254,7 +250,7 @@ describe('presets', () => {
       source.putUnreadable(1, 'Not Safe');
       const missing = presetName();
 
-      const preset = loadPreset(source, missing);
+      const preset = configWithPreset(projectConfig({}), source, missing);
 
       expect(preset.isErr() && preset.error).toBeInstanceOf(ConfigInvalid);
       const message = preset.isErr() ? preset.error.message : '';
@@ -265,11 +261,11 @@ describe('presets', () => {
     });
 
     it('says there are no presets when no place holds one anyone could ask for', () => {
-      const { source } = setup();
+      const { source, projectConfig } = setup();
       source.putUnreadable(faker.number.int({ min: 0, max: PLACE_COUNT - 1 }), 'Not Safe');
       const missing = presetName();
 
-      const preset = loadPreset(source, missing);
+      const preset = configWithPreset(projectConfig({}), source, missing);
 
       expect(preset.isErr() && preset.error).toBeInstanceOf(ConfigInvalid);
       expect(preset.isErr() && preset.error.message).toBe(
@@ -279,13 +275,13 @@ describe('presets', () => {
     });
 
     it('refuses a winner that is not JSON, naming where it is and why it does not parse', () => {
-      const { source } = setup();
+      const { source, projectConfig } = setup();
       const name = presetName();
       const detail = faker.lorem.sentence();
       const winner = source.putNotJson(0, name, detail);
       source.put(1, name, {});
 
-      const preset = loadPreset(source, name);
+      const preset = configWithPreset(projectConfig({}), source, name);
 
       expect(preset.isErr() && preset.error).toBeInstanceOf(ConfigInvalid);
       expect(preset.isErr() && preset.error.message).toBe(
@@ -294,11 +290,11 @@ describe('presets', () => {
     });
 
     it('refuses with the listing failure when it cannot say which presets exist', () => {
-      const { source } = setup();
+      const { source, projectConfig } = setup();
       const rank = faker.number.int({ min: 0, max: PLACE_COUNT - 1 });
       source.makeUnlistable(rank);
 
-      const preset = loadPreset(source, presetName());
+      const preset = configWithPreset(projectConfig({}), source, presetName());
 
       expect(preset.isErr() && preset.error).toBeInstanceOf(ConfigInvalid);
       expect(preset.isErr() && preset.error.message).toContain(source.placeAt(rank));

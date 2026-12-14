@@ -1,43 +1,58 @@
 import { faker } from '@faker-js/faker';
+import { Result } from 'better-result';
 import { describe, expect, it, vi } from 'vitest';
 
-import { aJigConfig, everyStepOn, presetName } from '../../tests/support/builders.js';
-import { InMemoryPresetSource } from '../../tests/support/fakes.js';
+import { everyStepOn, presetName } from '../../tests/support/builders.js';
+import { InMemoryConfigSource, InMemoryPresetSource } from '../../tests/support/fakes.js';
+import { operationContextIn } from '../../tests/support/repository-sources.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { ConfigInvalid } from '../config/errors.js';
-import type { PresetPick } from '../config/presets.js';
-import { configWithSelectedPreset, type PresetChooser } from './preset-selection.js';
+import { loadConfig } from '../config/load-config.js';
+import type { PresetPick, PresetSelection } from '../config/presets.js';
+import {
+  prepareWithPreset,
+  type PresetChooser,
+  type PresetPreparation,
+} from './preset-selection.js';
 
-describe('configWithSelectedPreset', () => {
+describe('prepareWithPreset', () => {
   it('keeps the config and asks for nothing when no preset is wanted', async () => {
     const { select, config, askForPreset } = setup();
 
-    expect(unwrap(await select(undefined))).toEqual({ config, presetName: undefined });
+    const { repository, presetName: applied } = unwrap(await select(undefined));
+
+    expect(repository.config).toEqual(config);
+    expect(applied).toBeUndefined();
     expect(askForPreset).not.toHaveBeenCalled();
   });
 
   it('applies the named preset without asking', async () => {
     const { select, name, reviewer, askForPreset } = setup();
 
-    const selected = unwrap(await select({ kind: 'named', name }));
+    const { repository, presetName: applied } = unwrap(await select({ kind: 'named', name }));
 
-    expect(selected).toMatchObject({ config: { reviewer }, presetName: name });
+    expect(repository.config.reviewer).toEqual(reviewer);
+    expect(applied).toBe(name);
     expect(askForPreset).not.toHaveBeenCalled();
   });
 
   it('applies the preset the operator picks from those found', async () => {
     const { select, name, reviewer, askForPreset } = setup({ pick: 'preset' });
 
-    const selected = unwrap(await select({ kind: 'ask' }));
+    const { repository, presetName: applied } = unwrap(await select({ kind: 'ask' }));
 
-    expect(selected).toMatchObject({ config: { reviewer }, presetName: name });
+    expect(repository.config.reviewer).toEqual(reviewer);
+    expect(applied).toBe(name);
     expect(askForPreset.mock.calls[0]?.[0].map((preset) => preset.name)).toEqual([name]);
   });
 
   it('keeps the config when the operator picks to use none', async () => {
     const { select, config } = setup({ pick: 'none' });
 
-    expect(unwrap(await select({ kind: 'ask' }))).toEqual({ config, presetName: undefined });
+    const { repository, presetName: applied } = unwrap(await select({ kind: 'ask' }));
+
+    expect(repository.config).toEqual(config);
+    expect(applied).toBeUndefined();
   });
 
   it('refuses when nobody picks', async () => {
@@ -63,17 +78,24 @@ describe('configWithSelectedPreset', () => {
     const reviewer = { provider: 'codex', model: faker.word.noun() } as const;
     const presetSource = new InMemoryPresetSource();
     if (!input.empty) presetSource.put(0, name, { reviewer });
-    const config = aJigConfig(everyStepOn());
+    const configSource = new InMemoryConfigSource({ json: everyStepOn() });
     const pick: PresetPick | undefined =
       input.pick === 'preset' ? { kind: 'preset', name } : input.pick && { kind: 'none' };
     const askForPreset = vi.fn<PresetChooser['askForPreset']>(async () => pick);
+    const preparation: PresetPreparation = {
+      context: () => operationContextIn(faker.system.directoryPath()),
+      ensureRepositoryRoot: async () => Result.ok(),
+      readSavedCredentials: () => Result.ok({}),
+      configSourceFor: () => configSource,
+      presetSourceFor: () => presetSource,
+      askForPreset,
+    };
     return {
       name,
       reviewer,
-      config,
+      config: unwrap(loadConfig(configSource)),
       askForPreset,
-      select: (selection: Parameters<typeof configWithSelectedPreset>[1]) =>
-        configWithSelectedPreset({ config, presetSource }, selection, { askForPreset }),
+      select: (preset: PresetSelection | undefined) => prepareWithPreset(preparation, { preset }),
     };
   }
 });

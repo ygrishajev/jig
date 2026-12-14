@@ -5,57 +5,72 @@ import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { presetName, runId } from '../../../tests/support/builders.js';
-import type { JigOperations } from '../../app/api.js';
+import type { IssueOutcome, JigOperations } from '../../app/api.js';
 import { GithubRefused } from '../../ports/github.js';
+import type { CommandIo } from '../command-io.js';
 import type { FailureOutput } from '../with-error-handling.js';
-import { describeIssueOutcome, registerGithubCommands } from './github.js';
+import { registerGithubCommands } from './github.js';
 
 describe('github implement command', () => {
-  it('describes a newly opened PR with its URL', () => {
+  it('describes a newly opened PR with its URL', async () => {
+    const { printedFor } = setup();
     const outcome = { kind: 'pullRequest', url: faker.internet.url(), reused: false } as const;
-    expect(describeIssueOutcome(outcome)).toContain(outcome.url);
+
+    expect(await printedFor(outcome)).toContain(outcome.url);
   });
 
-  it('distinguishes a reused PR from a newly opened PR with the same URL', () => {
+  it('distinguishes a reused PR from a newly opened PR with the same URL', async () => {
+    const { printedFor } = setup();
     const outcome = { kind: 'pullRequest', url: faker.internet.url(), reused: true } as const;
-    const description = describeIssueOutcome(outcome);
+
+    const description = await printedFor(outcome);
+
     expect(description).toContain(outcome.url);
-    expect(description).not.toBe(describeIssueOutcome({ ...outcome, reused: false }));
+    expect(description).not.toBe(await printedFor({ ...outcome, reused: false }));
   });
 
-  it('describes a draft PR with its URL and its findings comment URL', () => {
+  it('describes a draft PR with its URL and its findings comment URL', async () => {
+    const { printedFor } = setup();
     const outcome = {
       kind: 'draftPullRequest',
       url: faker.internet.url(),
       reused: faker.datatype.boolean(),
       findingsUrl: faker.internet.url(),
     } as const;
-    const description = describeIssueOutcome(outcome);
+
+    const description = await printedFor(outcome);
+
     expect(description).toContain(outcome.url);
     expect(description).toContain(outcome.findingsUrl);
-    expect(description).not.toBe(describeIssueOutcome({ ...outcome, reused: !outcome.reused }));
+    expect(description).not.toBe(await printedFor({ ...outcome, reused: !outcome.reused }));
     expect(description).not.toBe(
-      describeIssueOutcome({ kind: 'pullRequest', url: outcome.url, reused: outcome.reused }),
+      await printedFor({ kind: 'pullRequest', url: outcome.url, reused: outcome.reused }),
     );
   });
 
   it.each(['done', 'stuck', 'blocked', 'halted'] as const)(
     'describes a %s comment with its status and URL',
-    (status) => {
+    async (status) => {
+      const { printedFor } = setup();
       const outcome = { kind: 'commented', outcome: status, url: faker.internet.url() } as const;
-      const description = describeIssueOutcome(outcome);
+
+      const description = await printedFor(outcome);
+
       expect(description).toContain(outcome.outcome);
       expect(description).toContain(outcome.url);
     },
   );
 
-  it('describes a refusal with every refused path and its comment URL', () => {
+  it('describes a refusal with every refused path and its comment URL', async () => {
+    const { printedFor } = setup();
     const paths = faker.helpers.uniqueArray(
       () => `.github/workflows/${faker.string.alpha(8)}.yml`,
       2,
     );
     const outcome = { kind: 'refused', paths, url: faker.internet.url() } as const;
-    const description = describeIssueOutcome(outcome);
+
+    const description = await printedFor(outcome);
+
     for (const path of paths) expect(description).toContain(path);
     expect(description).toContain(outcome.url);
   });
@@ -127,14 +142,21 @@ describe('github implement command', () => {
     published = Result.ok({ kind: 'pullRequest', url: faker.internet.url(), reused: false }),
   }: { published?: Awaited<ReturnType<JigOperations['implementIssue']>> } = {}) {
     const implementIssue = vi.fn<JigOperations['implementIssue']>(async () => published);
+    const io = mock<CommandIo>({ defaultLogFormat: 'json' });
     const output = mock<FailureOutput>();
     const program = new Command();
-    registerGithubCommands(program, implementIssue, { defaultLogFormat: 'json' }, output);
+    registerGithubCommands(program, implementIssue, io, output);
+    const run = (args: string[]) =>
+      program.parseAsync(['github', 'implement', ...args], { from: 'user' });
     return {
       implementIssue,
       output,
-      run: (args: string[]) =>
-        program.parseAsync(['github', 'implement', ...args], { from: 'user' }),
+      run,
+      printedFor: async (outcome: IssueOutcome) => {
+        implementIssue.mockResolvedValueOnce(Result.ok(outcome));
+        await run(['--issue', '1']);
+        return io.print.mock.calls.at(-1)?.[0] ?? '';
+      },
     };
   }
 });

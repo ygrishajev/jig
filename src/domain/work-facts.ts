@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Where a repository stood when it was observed: its head, the content that head holds, and whether anything was left uncommitted. */
-export const gitFactsSchema = z.object({
+const gitFactsSchema = z.object({
   commit: z.string().min(1),
   tree: z.string().min(1),
   clean: z.boolean(),
@@ -10,7 +10,7 @@ export const gitFactsSchema = z.object({
 export type GitFacts = z.infer<typeof gitFactsSchema>;
 
 /** Where the run's work stood when it was observed: the host's run branch and the sandbox clone beside it. */
-export const workFactsSchema = z.object({
+const workFactsSchema = z.object({
   host: gitFactsSchema,
   sandbox: gitFactsSchema,
 });

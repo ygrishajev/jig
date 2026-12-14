@@ -135,7 +135,7 @@ export function configWithPreset(
  * Takes the first candidate for `name` and looks no further, so a broken unrelated preset does not
  * get in the way and a broken winner never yields to a lower-precedence preset.
  */
-export function loadPreset(source: PresetSource, name: PresetName): Result<Preset, ConfigInvalid> {
+function loadPreset(source: PresetSource, name: PresetName): Result<Preset, ConfigInvalid> {
   const [winner] = source.candidatesNamed(name);
   if (winner === undefined) return missingPreset(source, name);
   return winner.mapError(sourceFailure).andThen((candidate) => readPreset({ name, candidate }));

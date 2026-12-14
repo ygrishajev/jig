@@ -72,7 +72,7 @@ export async function ensureSandboxImage(
  * changed or there is no image, only the agent layer when the agents or their versions changed,
  * nothing otherwise.
  */
-export function planImageBuild(input: {
+function planImageBuild(input: {
   installed: ImageStamp | undefined;
   dockerfileHash: string;
   agentsNeeded: AgentNeeded[];
@@ -96,7 +96,7 @@ export function planImageBuild(input: {
  * A pin always wins. Without one, `auto` takes the latest release, `warn` and `off` keep the
  * installed one; either falls back to the other, and to npm's `latest` when neither is known.
  */
-export function agentVersion(
+function agentVersion(
   agent: AgentNeeded,
   installed: string | undefined,
   policy: AgentUpdatePolicy,

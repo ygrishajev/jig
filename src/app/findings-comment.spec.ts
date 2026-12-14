@@ -10,7 +10,7 @@ import {
   capturedOutput,
   failureOutput,
 } from '../../tests/support/builders.js';
-import { OUTPUT_UNAVAILABLE } from '../domain/diagnostics.js';
+import { captureOutput } from '../domain/diagnostics.js';
 import type { FailedVerification } from '../domain/slice.js';
 import { findingsCommentBody, stuckReason } from './findings-comment.js';
 
@@ -50,7 +50,7 @@ describe('findingsCommentBody', () => {
   });
 
   it('admits output a run never kept rather than showing an empty block', () => {
-    const { body } = setup({ failed: { output: OUTPUT_UNAVAILABLE } });
+    const { body } = setup({ failed: { output: captureOutput(undefined) } });
 
     expect(body).not.toContain('```');
   });

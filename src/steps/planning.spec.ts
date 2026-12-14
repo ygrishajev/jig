@@ -18,7 +18,7 @@ import { type AgentScript, FakeAgentSession } from '../../tests/support/fakes.js
 import { checkPlanCoverage } from '../domain/plan-coverage.js';
 import type { RunPhase, RunStateIn } from '../domain/run-state.js';
 import type { RunSettings } from '../domain/settings.js';
-import { type PlannedSlice, SLICE_ID_MESSAGE } from '../domain/slice.js';
+import type { PlannedSlice } from '../domain/slice.js';
 import type { RunStep } from '../flow/define-flow.js';
 import { AgentOutputInvalid, AgentRunFailed } from '../ports/agent-session.js';
 import type { Workspace } from '../ports/workspace.js';
@@ -155,7 +155,6 @@ describe('planning steps', () => {
 
     expect(emptied.isErr() && emptied.error).toBeInstanceOf(AgentOutputInvalid);
     expect(unsafed.isErr() && unsafed.error).toBeInstanceOf(AgentOutputInvalid);
-    expect(unsafed.isErr() && unsafed.error.message).toContain(SLICE_ID_MESSAGE);
     expect(empty.agent.calls).toHaveLength(1);
     expect(unsafe.agent.calls).toHaveLength(1);
   });

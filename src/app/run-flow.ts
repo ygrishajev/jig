@@ -61,7 +61,7 @@ const backToImplementUnlessRuleFixesCapped = [
 ] as const;
 
 /** One slice: implement it, verify it, have it reviewed — and loop back on any requested change. */
-export const sliceFlow = defineSliceFlow({
+const sliceFlow = defineSliceFlow({
   pending: {
     step: implementSlice,
     on: {

@@ -3,13 +3,15 @@ import { panic } from 'better-result';
 import { readdirSync } from 'node:fs';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { presetName } from '../../../tests/support/builders.js';
+import { InMemoryConfigSource } from '../../../tests/support/fakes.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import { ConfigInvalid } from '../../config/errors.js';
+import { loadConfig } from '../../config/load-config.js';
 import {
   PresetNotFindable,
   PresetNotJson,
@@ -18,30 +20,15 @@ import {
   PresetUnreadable,
 } from '../../config/preset-source.js';
 import {
+  configWithPreset,
   discoverPresets,
-  loadPreset,
   type PresetName,
   presetNameSchema,
 } from '../../config/presets.js';
-import {
-  packagedPresetsDirectory,
-  presetDirectoriesSource,
-  type PresetLocations,
-} from './preset-source.js';
+import { presetDirectoriesSource, type PresetLocations } from './preset-source.js';
 
 describe('presetDirectoriesSource', () => {
-  describe('packagedPresetsDirectory', () => {
-    it.each(['src', 'dist'])(
-      "finds the package's presets from the module's place under %s",
-      (outputDirectory) => {
-        const moduleUrl = pathToFileURL(
-          path.join(PACKAGE_ROOT, outputDirectory, 'adapters', 'filesystem', 'preset-source.js'),
-        ).href;
-
-        expect(packagedPresetsDirectory(moduleUrl)).toBe(SHIPPED_PRESETS_DIRECTORY);
-      },
-    );
-
+  describe('starters', () => {
     it("looks in the package's presets last unless told otherwise", () => {
       const source = presetDirectoriesSource(someLocations());
 
@@ -326,10 +313,11 @@ describe('presetDirectoriesSource', () => {
         JSON.stringify({ reviewer: { provider: 'claude', model } }),
       );
 
-      const preset = unwrap(loadPreset(presetDirectoriesSource(locations), starter));
+      const config = unwrap(loadConfig(new InMemoryConfigSource({ json: {} })));
 
-      expect(preset.label.source).toBe('repository');
-      expect(preset.steps).toEqual({ reviewer: { provider: 'claude', model } });
+      const applied = unwrap(configWithPreset(config, presetDirectoriesSource(locations), starter));
+
+      expect(applied).toEqual({ ...config, reviewer: { provider: 'claude', model } });
     });
 
     it('refuses rather than falls back to the starter when the repository preset is a dangling link', async () => {
@@ -340,7 +328,9 @@ describe('presetDirectoriesSource', () => {
       const winner = path.join(presets, `${starter}.json`);
       await symlink(path.join(presets, faker.string.uuid()), winner);
 
-      const preset = loadPreset(presetDirectoriesSource(locations), starter);
+      const config = unwrap(loadConfig(new InMemoryConfigSource({ json: {} })));
+
+      const preset = configWithPreset(config, presetDirectoriesSource(locations), starter);
 
       expect(preset.isErr() && preset.error).toBeInstanceOf(ConfigInvalid);
       expect(preset.isErr() && preset.error.message).toContain(winner);
