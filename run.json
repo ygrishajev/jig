@@ -1,8 +1,8 @@
 {
   "runId": "add-a-manual-command-that-lists-d5246bd3",
-  "revision": 2,
+  "revision": 3,
   "jigVersion": "1.11.2",
-  "savedAt": "2026-12-14T18:32:53.869Z",
+  "savedAt": "2026-12-14T18:33:12.278Z",
   "baseBranch": "main",
   "request": "# Add a manual command that lists redundant unit tests from mutation results\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nA developer command that lists the unit tests on a branch that catch nothing, and those that only catch what other tests already catch. It only reports: nothing fails because of it, and the developer decides what to cut. It is run by hand; it is not part of `npm run validate` or CI.\n\n## Why\n\nPull requests tend to add tests that repeat each other, or tests that would pass even if the code were broken. Finding them by reading is slow. Mutation testing already records, per breakage, which tests caught it, so both kinds can be listed mechanically. Git and Stryker already select files and run the mutants; nothing on npm reads the report this way, so the script is only that reading step with thin calls to git and Stryker around it.\n\n## Context: read this first\n\njig is a Node CLI written in TypeScript and tested with Vitest. Unit specs sit beside the code they cover. Developer tooling lives in `scripts/` and runs through tsx (`node --import tsx scripts/<name>.ts`). House rules are in `.claude/rules/`; read the ones covering the files you change. Use execa for processes and zod for parsing.\n\nMutation testing is StrykerJS, configured in `stryker.conf.json` and run as `npm run test:mutation`. Stryker makes small changes to the source (mutants), runs the tests that cover each one, and records the mutant as `Killed` with the ids of the tests that failed (`killedBy`). The config sets `\"coverageAnalysis\": \"perTest\"`.\n\n## Target\n\n1. `scripts/redundant-tests.ts`, exposed as `npm run test:redundancy`, small and flat: no port or boundary interfaces, no fakes, no error class per failure. Expect well under 100 lines.\n2. One line for it in the command list in `CONTRIBUTING.md`, next to `npm run test:mutation`.\n\n### What the command does\n\n1. **Lists the changed sources** with git through execa: files changed since the merge base with `main` (committed and uncommitted) plus untracked files, deletions excluded. A changed unit spec `x.spec.ts` (not `x.integration.spec.ts`) stands for the source `x.ts` beside it when that file exists, so a branch that only adds tests still checks the code they cover. Keep the paths that the `mutate` list in `stryker.conf.json` selects, its `!` exclusions included: read that list and match with `picomatch` (already a dependency). Do not copy the list into the script; other work changes it. If none are left, print that and exit 0 without running Stryker.\n2. **Runs Stryker on those files** through execa, output shown to the developer:\n   ```sh\n   npx stryker run --mutate <file>,<file> --disableBail --reporters json,progress\n   ```\n3. **Reads `reports/mutation/mutation.json`** and parses only the fields it uses with zod: `files[path].mutants[]` (`status`, `killedBy`, `coveredBy`; the last two may be absent) and `testFiles[path].tests[]` (`id`, `name`).\n4. **Prints two groups**, each line with the spec file and the test's full name. Only tests that cover at least one mutant in the report count.\n   - **kills nothing**: tests that appear in some mutant's `coveredBy` but in no `killedBy`;\n   - **kills nothing alone**: tests that killed mutants, every one of which another test also killed.\n5. **Exits 0 whenever the report was read**, whatever it lists. Non-zero only when git or Stryker fails or the report is missing or unreadable; print the tool's own error.\n\n### Don't undo these\n\n- **`--disableBail` is required.** Without it Stryker stops at the first test that kills a mutant, so `killedBy` names one test and shared kills look unique. The group would be wrong.\n- **`--mutate` on the command line replaces the config's `mutate` array, its exclusions included.** That is why step 1 applies the config's `mutate` list, exclusions included, itself. Never pass a spec to `--mutate`.\n- **`--reporters` on the command line replaces the config's reporters.** Leave `stryker.conf.json` unchanged.\n- **Not part of validate or CI.** Do not add it to `scripts/validate.ts` or to any workflow.\n- **Report only.** The script never edits or deletes specs.\n\n## How to test\n\nPut the rule that turns a parsed report into the two groups in its own exported function and spec only that, with small hand-built reports (faker-built ids and names, per `.claude/rules/testing-conventions.md`). Behaviour to pin:\n\n- a test whose kills are all shared with other tests is listed; a test with one kill no other test made is not;\n- only `Killed` mutants count as kills;\n- a test that covers a mutant but kills none is listed as killing nothing;\n- a test that covers no mutant in the report is not listed.\n\nAdd one spec for the file filter: a path the `mutate` list excludes is dropped, and a changed spec selects the source beside it. Do not spec the git call, Stryker, or the printed wording.\n\n## Done when\n\n- [ ] `npm run test:redundancy` on a branch that changes one `src/` file runs Stryker on that file only and prints both groups (an empty group printed as empty)\n- [ ] `npm run test:redundancy` on a branch that changes only `src/x.spec.ts` runs Stryker on `src/x.ts`\n- [ ] `npm run test:redundancy` on a branch with no changed `src/` source exits 0 without starting Stryker\n- [ ] `stryker.conf.json`, `scripts/validate.ts` and `.github/workflows/` are unchanged\n- [ ] `CONTRIBUTING.md` lists `npm run test:redundancy` with one line on what it reports\n- [ ] `npm run validate` passes\n\n\nSource: https://github.com/ygrishajev/jig/issues/112\n",
   "merge": false,
@@ -11,6 +11,16 @@
   "context": {
     "classification": "feature",
     "repoSummary": "jig is an ESM TypeScript Node CLI. Developer tools live in scripts/ and run through node --import tsx; package.json has test:mutation but no test:redundancy. execa, zod, picomatch and its types, better-result, and faker are already installed. scripts/dependency-diff.ts demonstrates a small tool using execa and zod with error reporting.\n\nstryker.conf.json uses StrykerJS 10 with the Vitest runner, perTest coverage, and mutate patterns selecting src/**/*.ts while excluding src/**/*.spec.ts, src/composition/main.ts, and src/adapters/git/**. Its reporters are html, clear-text, and progress. The new script must read these patterns dynamically, map changed unit specs to existing sibling sources, and apply exclusions before passing explicit files to Stryker. Preserve --disableBail for complete shared-kill attribution and override reporters only on the command line. The report classifier should consider covered tests only and count kills only from Killed mutants.\n\nvitest.workspace.ts already includes scripts/**/*.spec.ts in the unit project and excludes integration specs; tsconfig.json includes scripts. scripts/import-diagram.spec.ts illustrates colocated pure-function tests with faker data and setup helpers. Keep command execution behind a direct-execution guard so importing exported classification/filter functions starts no processes; src/composition/main.ts has an existing guard pattern. Unit specs must not launch processes or mock modules.\n\nApplicable .claude/rules require clear names, minimal comments, edge parsing with zod, handled failures, setup rather than beforeEach, and faker-generated incidental test data. Production script functions require explicit return types; lint also checks complexity and declaration ordering. The request explicitly keeps this tool flat, without ports, fakes, or per-failure error classes.\n\nCONTRIBUTING.md has a Validation command list containing test:mutation, where the single new command description belongs. scripts/validate.ts explicitly enumerates checks; mutation testing is opt-in. Leave that file, stryker.conf.json, and workflows unchanged. Expected changes are the new script and colocated spec, the package.json command, and the contributor command entry. No implementation changes were made."
+  },
+  "plan": {
+    "summary": "Add an opt-in npm run test:redundancy developer command that uses mutation results to report covered unit tests that kill nothing or whose kills are all shared. Add focused unit specs and one CONTRIBUTING.md command entry; leave mutation configuration, validation, and CI unchanged.",
+    "approach": "Keep scripts/redundant-tests.ts small and flat, using existing execa, zod, and picomatch dependencies. Before implementation, review applicable house rules and confirm scripts ownership against docs/ownership.md and docs/architecture.html. Use git to collect committed and uncommitted changes since the merge base with main plus untracked files, excluding deletions. Map changed unit specs, excluding integration specs, to existing sibling sources; deduplicate and filter candidates against the dynamically parsed Stryker mutate patterns, including exclusions. Exit successfully with a message if no sources remain. Otherwise run npx stryker run with the selected files, --disableBail, and --reporters json,progress, inheriting tool output. Parse only the required report fields with zod. Export a classifier that considers only tests appearing in coveredBy, counts kills only from Killed mutants, and separates tests with no kills from tests whose every kill is shared. Print both groups, explicitly showing empty groups, with spec paths and full test names. Successful report processing exits zero; tool, file, and parsing failures print their original errors and exit nonzero. Guard command execution so imports start no processes. Test classification with small hand-built reports and faker-generated incidental values, plus a filter spec covering exclusions and sibling-source selection; do not test processes or output wording. Run npm run validate and verify the protected files remain unchanged. This design matches the existing scripts boundary, tsx execution model, and colocated unit-test ownership; no architectural mismatch is evident from the supplied context. Keep helpers local to this developer tool rather than introducing application ports or adapters.",
+    "affectedAreas": [
+      "scripts/redundant-tests.ts — new guarded command, report parsing, exported classification and file-filter helpers",
+      "scripts/redundant-tests.spec.ts — focused classification and source-selection unit specs",
+      "package.json — add test:redundancy using node --import tsx",
+      "CONTRIBUTING.md — add one Validation command entry beside test:mutation"
+    ]
   },
   "slices": [],
   "diagnosticSequence": 0,
@@ -26,12 +36,28 @@
       "usage": {
         "tokens": {
           "input": 21007,
-          "cacheRead": 86751,
-          "output": 861
+          "output": 861,
+          "cacheRead": 86751
+        }
+      }
+    },
+    {
+      "id": "25bdad4f-2033-4ac7-a737-de816a1a6448",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-14T18:32:57.036Z",
+      "durationMs": 15198,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 7543,
+          "cacheRead": 10240,
+          "output": 521
         }
       }
     }
   ],
-  "phase": "planning",
+  "phase": "designing",
   "codeRevision": "501d2b67ba49c44dee012eac66667ab14c89a1b3"
 }
