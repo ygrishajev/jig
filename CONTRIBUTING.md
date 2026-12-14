@@ -57,19 +57,11 @@ npm run secretlint
 
 Lint checks production functions for cyclomatic complexity above 10 (errors) and
 cognitive complexity above 15 (errors), using ESLint and SonarJS respectively.
-It rejects any comment in `src/`, `scripts/`, `tests/` and any spec other than a JSDoc block or a
-`@ts-` directive, as [clean code over comments](.claude/rules/clean-code-over-comments.md)
-requires, and ignores inline `eslint-disable` and other configuration comments, so a failing check
-is fixed, not suppressed.
 Duplication checks fail when jscpd finds duplicated production code with its default clone
 size settings; specs are excluded. Reports go to `reports/duplication/`, and coverage reports
 go to `coverage/`. Stryker is the mutation-testing tool.
 
-Coverage checks fail when a unit-spec run falls below a floor in the `coverage.thresholds` of
-[`vitest.config.ts`](vitest.config.ts): global floors for statements, branches, functions and
-lines across `src/`, and 100% line coverage in `src/app/`, `src/config/`,
-`src/flow/`, `src/ports/`, `src/prompts/` and `src/steps/`. A change that drops coverage adds the
-specs that restore it; a floor is not lowered to make a change pass.
+Coverage floors are the `coverage.thresholds` in [`vitest.config.ts`](vitest.config.ts).
 
 Export checks run Knip in production mode on [`knip.json`](knip.json). Its production entries are
 the CLI, the tooling scripts in `scripts/` and the custom ESLint rules in `scripts/eslint-rules/`,
@@ -77,12 +69,6 @@ specs excluded, and a value export they reach fails the check when only unit spe
 specs or `tests/support/` import it: cover such a helper through its caller instead, as the
 [testing conventions](.claude/rules/testing-conventions.md#description) require. Knip's plugins
 find the ESLint, Vitest and dependency-cruiser configs.
-
-Document checks run `remark-cli` with [`remark-validate-links`](https://github.com/remarkjs/remark-validate-links)
-on every Markdown file Git tracks, hidden paths and fixtures included, and fail on any warning: a
-relative link to a missing file, or a fragment that matches no heading in the linked Markdown file.
-The plugin's options are the `remarkConfig` in [`package.json`](package.json). It does not check
-links in HTML files, fragments into HTML files, or whether a link target is tracked.
 
 CI requires `npm run validate -- --skip test:integration` on every pull request. Integration specs
 run beside it in their own workflow, which reports a failure without blocking the merge, and again
