@@ -12,7 +12,7 @@ paths:
 - **History and rationale go in the issue.** A document links the issue that records why or how something changed instead of restating it. A PR description or a commit body says what changed; neither is where a reader looks for the reasoning.
 - **Replace obsolete text in place.** When behaviour changes, rewrite the sentence that describes it and its examples. Do not append a note beside the old one.
 - **Link the authoritative source instead of copying it.** An import allowlist, a rule list, a test list or a code map copied into prose drifts from the file that enforces it. Link that file — `.dependency-cruiser.mjs` for owner imports — and say what it means for the reader.
-- **Every relative link and fragment resolves.** A link names a tracked file; a fragment matches a heading in it.
+- **Every relative link and fragment resolves.** `npm run lint:docs` checks the links in tracked Markdown; see [Validation](../../CONTRIBUTING.md#validation). Keep true by hand what it does not check: a link names a tracked file rather than an ignored or generated one, and links in HTML documents and fragments into them resolve.
 
 ## Examples
 

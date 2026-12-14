@@ -26,8 +26,8 @@ Use the development Node version pinned in `package.json` through Volta.
 
 Run routine validations concurrently, and integration specs alone after them, with each check's
 stdout and stderr printed together when it finishes. Failed checks do not cancel the others; any failure makes the command fail.
-The default includes build, typecheck, lint, duplication, dependencies, exports, formatting, unit
-specs with coverage, integration specs, and secret scanning. Mutation testing is omitted and reported as such;
+The default includes build, typecheck, lint, duplication, dependencies, exports, document links,
+formatting, unit specs with coverage, integration specs, and secret scanning. Mutation testing is omitted and reported as such;
 name it to run it. `--skip test:mutation` is accepted and changes nothing, since the default
 already omits mutation testing.
 
@@ -46,6 +46,7 @@ npm run lint
 npm run lint:duplication # jscpd, production source only
 npm run lint:dependencies # dependency-cruiser, owner imports in production source and specs
 npm run lint:exports     # Knip, production value exports that only tests use
+npm run lint:docs        # remark-validate-links, relative links in tracked Markdown
 npm run test:coverage    # unit specs, Vitest V8, text + HTML + LCOV
 npm run format:check
 npm run test:mutation    # StrykerJS on unit specs, slow
@@ -69,6 +70,12 @@ specs excluded, and a value export they reach fails the check when only unit spe
 specs or `tests/support/` import it: cover such a helper through its caller instead, as the
 [testing conventions](.claude/rules/testing-conventions.md#description) require. Knip's plugins
 find the ESLint, Vitest and dependency-cruiser configs.
+
+Document checks run remark with [`remark-validate-links`](https://github.com/remarkjs/remark-validate-links)
+on every Markdown file Git tracks, hidden paths and fixtures included, and fail on any warning: a
+relative link to a missing file, or a fragment that matches no heading in the linked Markdown file.
+The plugin's options are the `remarkConfig` in [`package.json`](package.json). It does not check
+links in HTML files, fragments into HTML files, or whether a link target is tracked.
 
 CI requires `npm run validate -- --skip test:integration` on every pull request. Integration specs
 run beside it in their own workflow, which reports a failure without blocking the merge, and again
