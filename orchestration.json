@@ -1,7 +1,9 @@
 {
   "version": 2,
   "receipts": {},
-  "comments": {},
+  "comments": {
+    "stop-a-run-cleanly-when-its-run-lock-is-89ef94c5:blocked:fb04f36b5b125ab680ba5e8717b72d8e46056e04": "https://github.com/ygrishajev/jig/issues/116#issuecomment-7705757416"
+  },
   "refusals": {},
   "refusalComments": {},
   "findingsComments": {},
