@@ -1,8 +1,8 @@
 {
   "runId": "turn-house-rules-that-today-s-code-93db4dac",
-  "revision": 28,
+  "revision": 29,
   "jigVersion": "1.11.2",
-  "savedAt": "2026-12-14T20:05:08.703Z",
+  "savedAt": "2026-12-14T20:05:12.047Z",
   "baseBranch": "main",
   "request": "# Turn house rules that today's code already follows into checks\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nSeveral of jig's house rules are followed by all of today's code but enforced by nobody. `npm run validate` starts failing when new code breaks them, with a message that says what to do instead. The docs get a broken-link check, and test coverage gets a floor.\n\n## Why\n\nAgents copy what the code does and read rule files unevenly. A rule that only lives in prose is broken the first time an agent misses it, and a reviewer has to catch it. A check catches it every time, for free.\n\n## Context: read this first\n\njig is a Node CLI in TypeScript. `npm run validate` runs `scripts/validate.ts`, which runs the npm scripts in `defaultChecks` in parallel; CI runs it on every PR. Lint config is `eslint.config.js`; custom rules live in `scripts/eslint-rules/` with specs beside them (see `no-ignored-result.ts`). Every existing restriction cites its rule file in a comment and gives a message saying what to do instead; follow that. House rules: `.claude/rules/`.\n\nAll checks below were tried against the current code with a scratch config: each has 0 violations today unless noted.\n\n## Required behavior\n\n1. **No line comments** (`clean-code-over-comments.md`: \"No inline comments… The only allowed comment is a `/** ... */` JSDoc block\"). Add a custom rule `jig/no-line-comments` in `scripts/eslint-rules/`. It reports every comment that is not a `/**` block, with two exemptions: `@ts-` directives (`@typescript-eslint/ban-ts-comment`, on through `tseslint.configs.recommended`, governs them) and the `TODO(review-N)` markers the `review-inline` skill writes. The shebang line in `src/composition/main.ts` is not a comment and passes. Messages:\n   - any other comment: \"Make the code say it: rename or extract a function. Only a /** */ JSDoc on a declaration may explain why.\"\n   - an `eslint-` directive (`// eslint-disable…`, `/* eslint … */`): \"Inline lint config is off in jig: fix the code instead of disabling the rule.\" ESLint itself only warns that such a directive has no effect, so this rule is what makes it fail lint.\n\n   The `jig` plugin object is registered today only in the production `src` block of `eslint.config.js`. Register it, with the new rule on, for every file it covers: production `src`, `scripts`, `tests` and all specs. Built-in `no-inline-comments` is not enough: it only catches comments on the same line as code.\n2. **No inline lint config** (`clean-code-over-comments.md`). Set `linterOptions: { noInlineConfig: true }` in `eslint.config.js`. Do not set `reportUnusedDisableDirectives`: with inline config off no directive is ever used, and rule 1 already fails on every directive. The protected-paths request sets `noInlineConfig` too; whichever lands first sets it. If `linterOptions` is already there, keep `noInlineConfig` and remove `reportUnusedDisableDirectives`.\n3. **Four selectors** in the existing `no-restricted-syntax` groups. In flat config the last matching block replaces the whole selector list: the `src/cli/**` block repeats the production `src` list, so a production selector goes into both, and the `api.ts` exception needs its own block that keeps the other selectors.\n   - production `src`: no `Result<_, unknown>` or `Result<_, Error>` (`errors-as-values.md`: a failure is a named class). Selector: `TSTypeReference[typeName.name='Result'] > TSTypeParameterInstantiation > :matches(TSUnknownKeyword, TSTypeReference[typeName.name='Error']):nth-child(2)`\n   - production `src` except `src/app/api.ts`: no re-exports (`ExportNamedDeclaration[source], ExportAllDeclaration`). All 15 today are in `api.ts`. Cite `errors-as-values.md` and `docs/ownership.md` in the selector's JSDoc. Message: \"Import from the owner, not through another module. Only src/app/api.ts, the public entry, re-exports.\" `errors-as-values.md` today bans re-exports of failure classes only; widen its \"Import a failure class from its owner\" passage to say that no production module re-exports another's, except the public entry `src/app/api.ts`.\n   - specs: no `toEqual`/`toStrictEqual` against `Result.err(...)` (`testing-conventions.md`). Selector: `CallExpression[callee.property.name=/^to(Strict)?Equal$/] > CallExpression.arguments[callee.object.name='Result'][callee.property.name='err']`\n   - specs: no declared return type on `setup`, per `testing-conventions.md`. The selector catches both `function setup(): X {…}` and `const setup = (): X => …` (or `= function (): X {…}`), for example `:matches(FunctionDeclaration[id.name='setup'], VariableDeclarator[id.name='setup'] > :matches(ArrowFunctionExpression, FunctionExpression))[returnType]`.\n4. **Doc links.** Add `remark-cli` and `remark-validate-links` as dev dependencies and a `lint:docs` script that runs them over tracked `.md` files, failing on any warning. It fails on a relative link whose target file does not exist (`.html` targets included) and on a `#fragment` into a Markdown file that names no heading. The few relative links inside `docs/architecture.html` stay unchecked: `remark-validate-links` reads Markdown only, and a tool that also reads HTML, such as the `lychee` binary, would add a non-npm prerequisite to CI and to every contributor. Today: 30 tracked `.md` files, 0 broken links. Add `lint:docs` to `defaultChecks`, to both check lists in `scripts/validate.integration.spec.ts` (the expected defaults and the fixture's scripts), and to the list of default checks in the Validation section of `CONTRIBUTING.md`.\n5. **Coverage floor.** Add `coverage.thresholds` to `vitest.config.ts`, set just under the current unit-suite totals from a fresh `npm run test:coverage` (last measured: statements and lines 85.05%, functions 83.63%, branches 97.07%; app, config, flow, ports, prompts and steps at 100% lines). Per-owner globs for the 100% owners hold their lines at 100 (their branches are not all at 100: `app` is at 97.8%). `CONTRIBUTING.md` says that `test:coverage` fails below the floor.\n6. In each rule file, shrink only the part of a passage that a check above now enforces: keep its reason, and replace the instructions the check makes redundant with \"lint enforces this\" (or \"validate enforces this\"). Leave the rest of the passage, including the parts no check covers, as it is.\n\n## Don't undo these\n\n- `scripts/eslint-rules/` rules are tested with ESLint's `RuleTester`, like the existing two.\n- No `eslint-disable` to make a check pass. If a violation appears, fix the code. With `noInlineConfig` on, a directive cannot work anyway; keep it on.\n- Use `remark-validate-links`, not a hand-written link checker or a non-npm binary: CI and contributors install everything through `npm ci`.\n\n## How to test\n\nThe custom rule gets a `RuleTester` spec: a line comment fails, an `eslint-disable` comment fails with its own message, a JSDoc passes, a `TODO(review-1)` passes. Selectors and config get no spec; check each once by hand by adding a violation and seeing lint fail.\n\n```sh\nnpm run lint && npm run lint:docs && npm run test:coverage\n```\n\n## Done when\n\n- [ ] each check above fails on a deliberate violation (checked by hand, not committed) and passes on the branch\n- [ ] `npm run validate` passes (mutation testing is opt-in and not required)\n\n\nSource: https://github.com/ygrishajev/jig/issues/118\n",
   "merge": false,
@@ -347,8 +347,8 @@
       "usage": {
         "tokens": {
           "input": 31955,
-          "cacheRead": 195496,
-          "output": 1377
+          "output": 1377,
+          "cacheRead": 195496
         }
       }
     },
@@ -382,8 +382,8 @@
       "usage": {
         "tokens": {
           "input": 29283,
-          "cacheRead": 148793,
-          "output": 1164
+          "output": 1164,
+          "cacheRead": 148793
         }
       }
     },
@@ -417,8 +417,8 @@
       "usage": {
         "tokens": {
           "input": 21096,
-          "cacheRead": 106447,
-          "output": 959
+          "output": 959,
+          "cacheRead": 106447
         }
       }
     },
@@ -452,8 +452,8 @@
       "usage": {
         "tokens": {
           "input": 46578,
-          "cacheRead": 199632,
-          "output": 1616
+          "output": 1616,
+          "cacheRead": 199632
         }
       }
     },
@@ -487,8 +487,8 @@
       "usage": {
         "tokens": {
           "input": 43016,
-          "cacheRead": 202970,
-          "output": 1945
+          "output": 1945,
+          "cacheRead": 202970
         }
       }
     },
@@ -522,8 +522,8 @@
       "usage": {
         "tokens": {
           "input": 43562,
-          "cacheRead": 146513,
-          "output": 1095
+          "output": 1095,
+          "cacheRead": 146513
         }
       }
     },
@@ -557,12 +557,12 @@
       "usage": {
         "tokens": {
           "input": 23762,
-          "cacheRead": 132200,
-          "output": 1047
+          "output": 1047,
+          "cacheRead": 132200
         }
       }
     }
   ],
-  "phase": "slices",
+  "phase": "checkingReuse",
   "codeRevision": "ac16e4af631cba44b5de101f3e33578f552c183f"
 }
