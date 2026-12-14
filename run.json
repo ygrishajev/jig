@@ -1,8 +1,8 @@
 {
   "runId": "refactor-leave-the-integration-only-2c289749",
-  "revision": 9,
+  "revision": 10,
   "jigVersion": "1.11.2",
-  "savedAt": "2026-12-14T20:23:54.363Z",
+  "savedAt": "2026-12-14T20:24:35.610Z",
   "baseBranch": "main",
   "request": "# refactor: leave the integration-only adapters out of unit mutation\n\nOne slice of a mutation-testing cleanup. **Treat this request as self-contained**: everything\nneeded is below. Don't assume access to any other issue.\n\n## What\n\nCode that only works against real git, Docker or the real filesystem is left out of mutation\ntesting, the way `src/adapters/git/` already is. Before that, the credentials file keeps its\ndecisions in a separate file that stays measured.\n\n## Why\n\nMutation testing runs the unit specs only, and unit specs aren't allowed to start processes or use\nthe real filesystem. Files that only do that can never be covered there. Their not-covered mutants\nhide the not-covered mutants that are real test gaps.\n\n## Context: read this first\n\njig is a Node CLI in TypeScript, tested with Vitest, with `unit` and `integration` projects in\n`vitest.workspace.ts`. Mutation testing (StrykerJS, `stryker.conf.json`) runs only the `unit`\nproject. `.claude/rules/testing-conventions.md` says: \"A unit spec starts no process\", and \"Test a\ndecision in a unit spec, with fakes for the ports; keep an integration spec for what only the real\nthing can show\". A new file stays in the folder of the file it came from (`docs/ownership.md`).\n\nThree adapters were already split this way. Each original keeps only its process calls, and a\nsibling holds the decisions, with unit specs:\n\n| Original (process calls only)                     | Sibling (decisions, stays measured)                 |\n| ------------------------------------------------- | --------------------------------------------------- |\n| `src/adapters/sandbox-image/docker-images.ts`     | `src/adapters/sandbox-image/docker-image-policy.ts` |\n| `src/adapters/sandcastle/private-clone-docker.ts` | `src/adapters/sandcastle/private-clone-policy.ts`   |\n| `src/adapters/run-store/git-remote-run-store.ts`  | `src/adapters/run-store/remote-run-state.ts`        |\n\n`stryker.conf.json` today:\n\n```json\n\"mutate\": [\"src/**/*.ts\", \"!src/**/*.spec.ts\", \"!src/composition/main.ts\", \"!src/adapters/git/**\"]\n```\n\n## Target\n\n1. **Split `src/adapters/local-store/credentials-file.ts`** (score 9.4, 45 not covered, only an\n   integration spec today). Move its decisions to a sibling, `credentials-content.ts`, with a unit\n   spec: parsing the file text into credentials (`parseCredentials` and `credentialsSchema`, with\n   the error that names only the file), and building the new file text in `saveCredential` (drop\n   empty lines and the line for `name`, append `name=\"value\"`). `credentials-file.ts` keeps the\n   symlink checks, the git ignore check, and the reads and writes, and calls the sibling.\n2. **Leave the four originals out of `mutate`** in `stryker.conf.json`:\n   `src/adapters/sandbox-image/docker-images.ts`, `src/adapters/sandcastle/private-clone-docker.ts`,\n   `src/adapters/run-store/git-remote-run-store.ts` and `src/adapters/local-store/credentials-file.ts`.\n   The siblings stay in.\n3. **Docs.** `CONTRIBUTING.md` says \"mutation testing leaves out `src/adapters/git/`, which only\n   integration specs cover\". Make it, and the matching rule in\n   `.claude/rules/testing-conventions.md` if it names excluded paths, name every excluded path in\n   the present tense.\n\n## How to work\n\n```sh\nnpm test\nnpx stryker run --mutate \"src/adapters/local-store/credentials-content.ts\"\nnpm run test:integration\n```\n\n`--mutate` on the command line replaces the config's `mutate` list, exclusions included. Pass only\nsource files, never a spec.\n\n## Don't undo these\n\n- A file is left out of `mutate` only when what remains in it needs the real process or filesystem.\n- Don't change behaviour. The existing integration specs pass unchanged.\n- Don't run integration specs under mutation, and don't add a second mutation project.\n- Only this issue changes `stryker.conf.json`'s `mutate`. Leave `reporters` and `thresholds` alone.\n\n## Done when\n\n- [ ] `credentials-content.ts` exists with a unit spec that touches no real file, and the Stryker\n      run above reports 0 not-covered mutants\n- [ ] `stryker.conf.json`'s `mutate` leaves out exactly the four originals above, plus what it left\n      out before\n- [ ] `CONTRIBUTING.md` names every excluded path\n- [ ] `npm run test:integration` and `npm run validate` pass\n\n\nSource: https://github.com/ygrishajev/jig/issues/145\n",
   "merge": false,
@@ -43,7 +43,7 @@
       "title": "refactor(local-store): separate credentials decisions from file I/O",
       "description": "Implements plan steps 1-3, 5, 6 and 7. Create `src/adapters/local-store/credentials-content.ts`. It holds `CREDENTIALS_FILE`, the unexported `credentialsSchema`, `parseCredentials(text, parse = parseEnv)` and `withCredential(current, name, value)`, exactly as the plan specifies, and imports no fs, simple-git, write-file-atomic or `./credentials-file.js`. Reduce `credentials-file.ts` to its I/O: re-export `CREDENTIALS_FILE`, keep `readCredentialsFile` unchanged, and make `saveCredential`'s final callback read the current text and write `withCredential(...)` atomically with mode 0o600. Drop the unused `node:util` and `zod` imports. `agents.ts`, `ask-for-credential.ts`, `agent-credentials.ts`, `main.ts` and `credentials-file.integration.spec.ts` must compile without edits. Add `credentials-content.spec.ts` with no filesystem or process and every `parseCredentials` and `withCredential` case the plan lists. In `stryker.conf.json`, append after `\"!src/adapters/git/**\"`: `\"!src/adapters/sandcastle/private-clone-docker.ts\"`, `\"!src/adapters/run-store/git-remote-run-store.ts\"` and `\"!src/adapters/local-store/credentials-file.ts\"`. Touch no other key. First confirm by reading that the first two hold only process, host-fs or `RemoteRef` calls. Update `CONTRIBUTING.md:81` and `.claude/rules/testing-conventions.md:18` so they name, in the present tense, every path mutation testing leaves out: `src/composition/main.ts`, `src/adapters/git/` and these three files, which only integration specs can cover. Re-grep `docs/`, `README.md` and `CONTRIBUTING.md` for stale references, and leave `docs/specs/mutation-cleanup.md`, `docs/ownership.md` and `docs/architecture.html` unchanged. Verify with `npm test`, `npx stryker run --mutate \"src/adapters/local-store/credentials-content.ts\"` (0 not covered; kill decision survivors and leave message-text ones), `npm run test:integration` and `npm run validate`.",
       "order": 0,
-      "status": "verifying",
+      "status": "in_review",
       "reviewCycles": 0,
       "hookFailures": 1,
       "verificationFailures": 0,
@@ -52,7 +52,35 @@
       "feedbackHistory": [
         "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nrefactor(local-store): separate credentials decisions from file I/O\n\nMove CREDENTIALS_FILE, credential parsing and the rewrite of the credentials text into credentials-content.ts, which touches no fs, git or process, and cover it with a unit spec. credentials-file.ts keeps only the file reads, writes and git ignore check, so mutation testing leaves it out together with private-clone-docker.ts and git-remote-run-store.ts, which only integration specs can cover. CONTRIBUTING.md and the testing conventions rule name every path mutation testing leaves out.\n✖   body's lines must not be longer than 100 characters [body-max-line-length]\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 2 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)"
       ],
-      "lastFeedback": "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nrefactor(local-store): separate credentials decisions from file I/O\n\nMove CREDENTIALS_FILE, credential parsing and the rewrite of the credentials text into credentials-content.ts, which touches no fs, git or process, and cover it with a unit spec. credentials-file.ts keeps only the file reads, writes and git ignore check, so mutation testing leaves it out together with private-clone-docker.ts and git-remote-run-store.ts, which only integration specs can cover. CONTRIBUTING.md and the testing conventions rule name every path mutation testing leaves out.\n✖   body's lines must not be longer than 100 characters [body-max-line-length]\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 2 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)",
+      "verification": {
+        "command": "npm run validate",
+        "observed": {
+          "before": {
+            "host": {
+              "commit": "0465d970adf43f80b223d0ea141c30ca4112ca57",
+              "tree": "f365b02bfaaee658f41d51eabc7809665f083a4c",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "0465d970adf43f80b223d0ea141c30ca4112ca57",
+              "tree": "f365b02bfaaee658f41d51eabc7809665f083a4c",
+              "clean": true
+            }
+          },
+          "after": {
+            "host": {
+              "commit": "0465d970adf43f80b223d0ea141c30ca4112ca57",
+              "tree": "f365b02bfaaee658f41d51eabc7809665f083a4c",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "0465d970adf43f80b223d0ea141c30ca4112ca57",
+              "tree": "f365b02bfaaee658f41d51eabc7809665f083a4c",
+              "clean": true
+            }
+          }
+        }
+      },
       "commit": "0465d970adf43f80b223d0ea141c30ca4112ca57"
     },
     {
