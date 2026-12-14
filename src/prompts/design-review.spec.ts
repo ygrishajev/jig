@@ -39,15 +39,30 @@ describe('design review prompts', () => {
       for (const finding of findings) expectFinding(prompt, finding);
     });
 
-    it('leaves out the uncertainty line of a finding that has none', () => {
+    it('adds no line of its own for a finding without uncertainty', () => {
       const { inputs } = setup();
       const certain = aDesignFinding({ uncertainty: '' });
-      const unsure = aDesignFinding({ uncertainty: faker.lorem.sentence() });
+      const unsure = { ...certain, uncertainty: faker.lorem.sentence() };
 
-      const prompt = designRevisionPrompt({ ...inputs, findings: [certain, unsure] });
+      const withCertain = designRevisionPrompt({ ...inputs, findings: [certain] });
+      const withUnsure = designRevisionPrompt({ ...inputs, findings: [unsure] });
 
-      expect(prompt.match(/Uncertainty:/g)).toHaveLength(1);
-      expect(prompt).toContain(unsure.uncertainty);
+      expect(linesOnlyIn(withCertain, withUnsure)).toEqual([]);
+      expect(withUnsure).toContain(unsure.uncertainty);
+    });
+
+    it('marks a finding that needs an operator decision apart from a technical correction', () => {
+      const { inputs } = setup();
+      const correction = aDesignFinding({ resolution: 'correction' });
+      const operatorDecision = { ...correction, resolution: 'operatorDecision' as const };
+
+      const changed = linesOnlyIn(
+        designRevisionPrompt({ ...inputs, findings: [correction] }),
+        designRevisionPrompt({ ...inputs, findings: [operatorDecision] }),
+      );
+
+      expect(changed).toHaveLength(1);
+      expect(changed[0]).toContain(correction.id);
     });
   });
 
@@ -84,6 +99,11 @@ describe('design review prompts', () => {
       for (const evidence of disputed.evidence) expect(prompt).toContain(evidence);
     });
   });
+
+  function linesOnlyIn(text: string, other: string) {
+    const otherLines = new Set(other.split('\n'));
+    return text.split('\n').filter((line) => !otherLines.has(line));
+  }
 
   function expectOriginalInputs(prompt: string, inputs: DesignInputs) {
     expect(prompt).toContain(inputs.request);

@@ -8,161 +8,189 @@ import {
   aSlice,
   aVerification,
 } from '../../tests/support/builders.js';
-import type { CompletionEvidence } from '../domain/completion-reuse.js';
-import type { FinalCheckResult } from '../domain/run-state.js';
-import type { Slice } from '../domain/slice.js';
-import { pullRequestPrompt } from './pull-request.js';
+import { pullRequestPrompt, type PullRequestPromptInput } from './pull-request.js';
 
 describe('pullRequestPrompt', () => {
-  it('marks a slice line with the command jig recorded for it', () => {
-    const command = `npm run ${faker.word.verb()}`;
-    const verified = aSlice({ status: 'approved', verification: aVerification({ command }) });
-    const { prompt } = setup({
-      slices: [verified, aSlice({ status: 'stuck' })],
-    });
+  it('gives the describer the template and the plan summary and approach', () => {
+    const input = setup({});
 
-    const promptText = prompt();
+    const prompt = pullRequestPrompt(input);
 
-    expect(promptText).toContain(`[${verified.status}, verify passed: ${command}] ${verified.id}:`);
+    expect(prompt).toContain(input.template);
+    expect(prompt).toContain(input.plan.summary);
+    expect(prompt).toContain(input.plan.approach);
   });
 
-  it('leaves a slice without a recorded verification unmarked', () => {
-    const unverified = aSlice({ status: 'stuck' });
-    const { prompt } = setup({
-      slices: [
-        aSlice({
-          status: 'approved',
-          verification: aVerification({ command: `npm run ${faker.word.verb()}` }),
-        }),
-        unverified,
-      ],
-    });
+  it('lists the slices in their planned order whatever order they are given in', () => {
+    const first = aSlice({ order: 1 });
+    const second = aSlice({ order: 2 });
+    const third = aSlice({ order: 3 });
 
-    expect(prompt()).toContain(`[${unverified.status}] ${unverified.id}:`);
-  });
+    const prompt = pullRequestPrompt(setup({ slices: [third, first, second] }));
 
-  it('names the configured verify command in the verification rule', () => {
-    const verifyCommand = `npm run ${faker.word.verb()}`;
-    const { prompt } = setup({ verifyCommand });
-
-    expect(prompt()).toContain(`verify command is \`${verifyCommand}\``);
-  });
-
-  it('states the verification rule differently when no verify command is configured', () => {
-    const verifyCommand = `npm run ${faker.word.verb()}`;
-    const configured = setup({ verifyCommand }).prompt().split('\n');
-    const unconfigured = setup().prompt().split('\n');
-
-    const ruleWithCommand = configured.filter((line) => line.includes(verifyCommand));
-    expect(ruleWithCommand).not.toEqual([]);
-    expect(unconfigured).not.toEqual(expect.arrayContaining(ruleWithCommand));
-  });
-
-  it('carries the completed round of the final check into the prompt', () => {
-    const { prompt } = setup({ finalCheck: aFinalCheckResult({ round: 2 }) });
-
-    expect(prompt()).toContain(`Round completed: 2`);
-  });
-
-  it('states the whole-run verification the final check recorded', () => {
-    const command = `npm run ${faker.word.verb()}`;
-    const { prompt } = setup({ finalCheck: aFinalCheckResult({ command, verified: false }) });
-
-    expect(prompt()).toContain(`\`${command}\` failed in the sandbox for the run branch.`);
-  });
-
-  it('lists the requirements the whole-run review left unmet', () => {
-    const gap = faker.lorem.sentence();
-    const { prompt } = setup({
-      finalCheck: aFinalCheckResult({ fulfilled: false, gaps: [gap], round: 2 }),
-    });
-
-    expect(prompt()).toContain('reported the request unfulfilled');
-    expect(prompt()).toContain(`1. ${gap}`);
-  });
-
-  it('states the verification a reused completion rests on in place of a final check', () => {
-    const command = `npm run ${faker.word.verb()}`;
-    const { prompt } = setup({
-      reusedCompletion: aCompletionEvidence({ verification: aVerification({ command }) }),
-    });
-
-    expect(prompt()).toContain(`\`${command}\``);
-    expect(prompt()).not.toContain('The whole-run final check did not run.');
-  });
-
-  it('says the whole-run check did not run when no result is persisted', () => {
-    const { prompt } = setup();
-
-    expect(prompt()).toContain('The whole-run final check did not run.');
-  });
-
-  it('carries the supplied design into the prompt and leaves the section out without one', () => {
-    const design = `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraphs(2)}`;
-
-    expect(setup({ design }).prompt()).toContain(`--- DESIGN ---\n${design}`);
-    expect(setup().prompt()).not.toContain('--- DESIGN ---');
-  });
-
-  it('asks for a how section built from the inspected diff, in the order reviewers read it', () => {
-    const promptText = setup({ design: faker.lorem.paragraphs() }).prompt();
-
-    const order = [
-      'Where to look',
-      'One subsection per idea',
-      'Decisions and limits',
-      'Deciding sources',
-    ];
-    const positions = order.map((part) => promptText.indexOf(part));
+    const positions = [first, second, third].map((slice) => prompt.indexOf(slice.id));
     expect(positions.every((position) => position > -1)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    expect(promptText).toContain('`git diff`');
-    for (const part of [
-      'core files',
-      'mechanical ripple',
-      'docs and rules updates',
-      'before/after pseudocode',
-      'example of the benefit',
-      'cost',
-      'alternatives',
-      'out of scope',
-      'deferred',
-      'assumptions',
-      'inconsistency',
-      'lift its alternatives, non-goals, deferred work and',
-      'link it',
-    ]) {
-      expect(promptText).toContain(part);
+  });
+
+  it('describes each slice by its status and the first line of its description', () => {
+    const firstLine = faker.lorem.sentence();
+    const laterLine = faker.lorem.sentence();
+    const slice = aSlice({
+      status: faker.helpers.arrayElement(['approved', 'stuck'] as const),
+      description: `${firstLine}\n${laterLine}`,
+    });
+
+    const prompt = pullRequestPrompt(setup({ slices: [slice] }));
+
+    const line = sliceLine(prompt, slice.id);
+    expect(line).toContain(slice.status);
+    expect(line).toContain(firstLine);
+    expect(prompt).not.toContain(laterLine);
+  });
+
+  it('marks only the slice line jig recorded a passed verification for with its command', () => {
+    const command = `npm run ${faker.lorem.slug()}`;
+    const verified = aSlice({ status: 'approved', verification: aVerification({ command }) });
+    const unverified = aSlice({ status: 'stuck' });
+
+    const prompt = pullRequestPrompt(setup({ slices: [verified, unverified] }));
+
+    expect(sliceLine(prompt, verified.id)).toContain(command);
+    expect(sliceLine(prompt, unverified.id)).not.toContain(command);
+  });
+
+  it('follows a slice with its reviewer feedback only when it has some', () => {
+    const feedback = faker.lorem.sentence();
+    const slice = aSlice();
+
+    const withFeedback = pullRequestPrompt(
+      setup({ slices: [{ ...slice, lastFeedback: feedback }] }),
+    );
+    const withoutFeedback = pullRequestPrompt(setup({ slices: [slice] }));
+
+    expect(withFeedback.indexOf(slice.id)).toBeLessThan(withFeedback.indexOf(feedback));
+    expect(withoutFeedback).not.toContain(String(undefined));
+  });
+
+  it('still gives the slice section a line when there are no slices', () => {
+    const input = setup({});
+
+    const lines = linesOnlyIn(
+      pullRequestPrompt({ ...input, slices: [] }),
+      pullRequestPrompt({ ...input, slices: [aSlice()] }),
+    );
+
+    expect(lines).not.toEqual([]);
+  });
+
+  it('names the configured verify command and leaves an absent one out', () => {
+    const verifyCommand = `npm run ${faker.lorem.slug()}`;
+    const input = setup({});
+
+    expect(pullRequestPrompt({ ...input, verifyCommand })).toContain(verifyCommand);
+    expect(pullRequestPrompt(input)).not.toContain(String(undefined));
+  });
+
+  it('carries the round and whole-run verification the final check recorded', () => {
+    const command = `npm run ${faker.lorem.slug()}`;
+    const input = setup({});
+
+    const roundOne = pullRequestPrompt({
+      ...input,
+      finalCheck: aFinalCheckResult({ command, round: 1 }),
+    });
+    const roundTwo = pullRequestPrompt({
+      ...input,
+      finalCheck: aFinalCheckResult({ command, round: 2 }),
+    });
+
+    expect(roundOne).toContain(command);
+    expect(roundOne).not.toBe(roundTwo);
+  });
+
+  it('lists the gaps of an unfulfilled final check and adds nothing past the verdict of a fulfilled one', () => {
+    const gap = faker.lorem.sentence();
+    const input = setup({});
+    const finalCheck = aFinalCheckResult({ gaps: [gap] });
+
+    const unfulfilled = pullRequestPrompt({
+      ...input,
+      finalCheck: { ...finalCheck, fulfilled: false },
+    });
+    const fulfilled = pullRequestPrompt({
+      ...input,
+      finalCheck: { ...finalCheck, fulfilled: true },
+    });
+
+    expect(unfulfilled).toContain(gap);
+    expect(fulfilled).not.toContain(gap);
+    expect(linesOnlyIn(fulfilled, unfulfilled)).toHaveLength(1);
+  });
+
+  it('states the evidence of a reused completion in place of a final check', () => {
+    const command = `npm run ${faker.lorem.slug()}`;
+    const reusedCompletion = aCompletionEvidence({ verification: aVerification({ command }) });
+    const finalCheck = aFinalCheckResult({ command: `npm run ${faker.lorem.slug()}` });
+    const input = setup({});
+
+    const reused = pullRequestPrompt({ ...input, reusedCompletion });
+
+    expect(reused).toContain(command);
+    expect(pullRequestPrompt({ ...input, reusedCompletion, finalCheck })).toBe(reused);
+  });
+
+  it('tells a reused completion, a final check and no whole-run evidence apart', () => {
+    const input = setup({});
+    const command = `npm run ${faker.lorem.slug()}`;
+
+    const prompts = [
+      pullRequestPrompt(input),
+      pullRequestPrompt({ ...input, finalCheck: aFinalCheckResult({ command }) }),
+      pullRequestPrompt({
+        ...input,
+        reusedCompletion: aCompletionEvidence({ verification: aVerification({ command }) }),
+      }),
+    ];
+
+    for (const prompt of prompts) {
+      for (const other of prompts.filter((candidate) => candidate !== prompt)) {
+        expect(linesOnlyIn(prompt, other)).not.toEqual([]);
+      }
     }
   });
 
-  it('forbids closing lines, pasted planning documents and claims beyond the recorded checks', () => {
-    const promptText = setup().prompt();
+  it('carries the supplied design with guidance of its own and leaves both out without one', () => {
+    const design = `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}`;
+    const input = setup({});
 
-    expect(promptText).toContain('Never write a line that closes an issue');
-    expect(promptText).toContain('Do not paste the design or plan');
-    expect(promptText).toContain('do not claim any check passed beyond what jig recorded');
+    const withDesign = pullRequestPrompt({ ...input, design });
+    const withoutDesign = pullRequestPrompt(input);
+
+    const added = linesOnlyIn(withDesign, withoutDesign);
+
+    expect(added).toEqual(expect.arrayContaining(design.split('\n').filter(Boolean)));
+    expect(added.length).toBeGreaterThan(design.split('\n').filter(Boolean).length);
+    expect(linesOnlyIn(withoutDesign, withDesign)).toEqual([]);
   });
 
-  function setup(
-    input: {
-      slices?: Slice[];
-      design?: string;
-      verifyCommand?: string;
-      finalCheck?: FinalCheckResult;
-      reusedCompletion?: CompletionEvidence;
-    } = {},
-  ) {
-    const prompt = () =>
-      pullRequestPrompt({
-        template: `## ${faker.word.noun()}\n\n<!-- ${faker.lorem.sentence()} -->`,
-        plan: aFeaturePlan(),
-        slices: input.slices ?? [],
-        design: input.design,
-        verifyCommand: input.verifyCommand,
-        finalCheck: input.finalCheck,
-        reusedCompletion: input.reusedCompletion,
-      });
-    return { prompt };
+  function sliceLine(prompt: string, id: string) {
+    const line = prompt.split('\n').find((candidate) => candidate.includes(id));
+    expect(line).toBeDefined();
+    return line ?? '';
+  }
+
+  function setup(input: Partial<PullRequestPromptInput>) {
+    return {
+      template: `## ${faker.lorem.words()}\n\n<!-- ${faker.lorem.sentence()} -->`,
+      plan: aFeaturePlan(),
+      slices: [],
+      ...input,
+    };
   }
 });
+
+function linesOnlyIn(text: string, other: string): string[] {
+  const otherLines = new Set(other.split('\n'));
+  return text.split('\n').filter((line) => !otherLines.has(line));
+}

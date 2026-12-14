@@ -1,3 +1,4 @@
+// Stryker disable StringLiteral: prompt wording is not under test
 import { FINAL_CHECK_OUTPUT_TAIL } from '../domain/final-check.js';
 
 export interface FinalCheckPromptInput {

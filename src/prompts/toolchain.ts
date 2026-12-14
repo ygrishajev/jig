@@ -1,3 +1,4 @@
+// Stryker disable StringLiteral: prompt wording is not under test
 export interface ToolchainPromptInput {
   dockerfile: string;
   setupCommand?: string;

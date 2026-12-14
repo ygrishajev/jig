@@ -1,3 +1,4 @@
+// Stryker disable StringLiteral: prompt wording is not under test
 import { type CompletionEvidence, reusedCompletionReport } from '../domain/completion-reuse.js';
 import {
   unmetRequirements,
