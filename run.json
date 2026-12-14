@@ -1,8 +1,8 @@
 {
   "runId": "test-prompts-stop-mutating-prompt-86245cf0",
-  "revision": 2,
+  "revision": 3,
   "jigVersion": "1.11.2",
-  "savedAt": "2026-12-14T18:58:38.548Z",
+  "savedAt": "2026-12-14T18:59:08.665Z",
   "baseBranch": "main",
   "request": "# test(prompts): stop mutating prompt wording and pin the prompt logic\n\nOne slice of a mutation-testing cleanup. **Treat this request as self-contained**: everything\nneeded is below. Don't assume access to any other issue.\n\n## What\n\nMutation testing stops reporting changed prompt sentences, and the decisions the prompt builders\nmake, such as which sections appear and how long output is cut, get tests that catch a broken\nversion.\n\n## Why\n\nPrompt wording is deliberately untested, so its 455 survivors are noise that hides the real gaps.\nThe 36 survivors in prompt logic are real: a prompt could drop the reviewer's feedback and no test\nwould notice.\n\n## Context: read this first\n\njig is a Node CLI in TypeScript, tested with Vitest. Specs sit beside the code (`slice.ts` →\n`slice.spec.ts`). `src/prompts/` builds the text jig sends to its agents. `toolchain.ts` and\n`planning.ts` have no spec yet. Read `.claude/rules/testing-conventions.md` first. It says: \"Do not\nassert that a hardcoded prompt sentence, label or log message is present\", and \"Test what the code\n_decides_\". Mutation testing is StrykerJS 8.7 (`stryker.conf.json`).\n\n## Target\n\n| File                           | Score | Survived | No coverage | Of them, wording |\n| ------------------------------ | ----: | -------: | ----------: | ---------------: |\n| `src/prompts/slice.ts`         |  28.3 |      162 |           0 |              145 |\n| `src/prompts/design-review.ts` |  27.7 |      112 |           0 |              104 |\n| `src/prompts/planning.ts`      |   9.9 |       91 |           0 |               87 |\n| `src/prompts/pull-request.ts`  |  41.2 |       60 |           0 |               56 |\n| `src/prompts/final-check.ts`   |  39.7 |       34 |           1 |               33 |\n| `src/prompts/toolchain.ts`     |   8.6 |       32 |           0 |               31 |\n\n## Decisions\n\n1. **Wording.** Each of the six files opens with one Stryker directive that turns off the\n   `StringLiteral` mutator for the whole file, with its reason:\n   `// Stryker disable StringLiteral: prompt wording is not under test`. Other mutators stay on.\n   Don't exclude `src/prompts/` from `mutate`: 134 logic mutants there are killed today and must\n   keep counting. The directive also turns off mutants of string literals inside logic, such as\n   `'operatorDecision'` in `design-review.ts:143`. That is accepted: the branch stays measured by\n   its `ConditionalExpression` mutants.\n2. **Logic.** These survivors get a spec that kills them, or the code is simplified so the\n   mutant no longer exists:\n   - the output tail cut, `text.length > limit ? `…${text.slice(-limit)}` : text`\n     (`final-check.ts:77`, `slice.ts:76`): at the limit, below it and above it\n   - optional sections that appear only when their input exists: `slice.ts` lines 43, 59, 119,\n     137, 234; `design-review.ts` line 148; `pull-request.ts` lines 41, 96, 117;\n     `planning.ts` line 112; `toolchain.ts` line 39\n   - `design-review.ts:143`, the branch on `finding.resolution === 'operatorDecision'`\n   - `slice.ts:157`, `output.trim()`\n   - the `ArrayDeclaration` survivors that empty a whole list of lines (`design-review.ts` lines\n     58, 84, 93, 100; `planning.ts` line 40; `slice.ts` lines 88, 100, 198, 204, 249, 258, 304):\n     a spec shows that the input the list carries reaches the prompt\n3. **How to assert.** Build the input with faker and assert that its values appear in the prompt,\n   or don't, or are cut. Never assert a fixed sentence. A survivor that only changes fixed wording\n   (a ternary between two labels, say) is left alone.\n\n## How to work\n\n```sh\nnpx stryker run --mutate \"src/prompts/slice.ts,src/prompts/design-review.ts,src/prompts/planning.ts,src/prompts/pull-request.ts,src/prompts/final-check.ts,src/prompts/toolchain.ts\"\n```\n\n`--mutate` replaces the config's `mutate` list, exclusions included. Never pass a spec file.\n\nA survivor can mean code nothing depends on. Deleting it is a valid answer and better than a test\nthat pins it.\n\n## Don't undo these\n\n- Don't change `stryker.conf.json`; other work edits it in parallel.\n- Don't assert prompt sentences, labels or headings.\n- Don't touch `tests/support/`. If a spec needs a builder that doesn't exist, build it in the spec.\n\n## Done when\n\n- [ ] the Stryker run above reports 0 `StringLiteral` mutants in the six files\n- [ ] every remaining survivor in the six files is a choice between fixed wording, nothing else\n- [ ] `npm run validate` passes\n\n\nSource: https://github.com/ygrishajev/jig/issues/127\n",
   "merge": false,
@@ -11,6 +11,19 @@
   "context": {
     "classification": "test improvement",
     "repoSummary": "src/prompts/ owns pure string builders consumed by pipeline steps and sandbox initialization. All six target files currently lack the requested Stryker directive. Adjacent specs exist for slice, design-review, pull-request and final-check; planning and toolchain need new specs. Existing specs cover some input propagation and truncation, but also contain fixed-wording assertions that conflict with .claude/rules/testing-conventions.md. Extend existing cases using faker-generated inputs, bottom-of-describe setup helpers and existing tests/support/builders.ts factories; keep any new builders local and test private helpers through public prompt functions. slice.ts handles latest/earlier feedback, optional verification and protected files, combined review inputs, and trimmed verification output; both its tail limits are 3000 characters. final-check.ts uses the domain FINAL_CHECK_OUTPUT_TAIL constant, also 3000, and includes output only for failed verification with a configured command. design-review.ts carries original/revised documents, findings, optional uncertainty and addressed/disputed dispositions; its resolution ternary currently chooses only fixed labels. planning.ts exports contextPrompt, featurePlanPrompt, designPrompt and slicePlanPrompt, with optional correction feedback. toolchainPrompt includes Dockerfile, optional setup/verify commands and previous failure. pullRequestPrompt includes optional design, ordered slices with first-line descriptions and feedback, verification commands, and final-check or reused-completion evidence. Several cited array helpers contain only fixed wording, so distinguish those from arrays carrying inputs. Current package.json declares Stryker ^10.1.1, unlike the request’s 8.7 reference. stryker.conf.json uses the Vitest mutation configuration and per-test coverage; preserve it and run the explicit six-file mutation command without specs. npm run validate runs build, typecheck, lint variants, formatting, unit coverage, integration tests and secretlint; mutation testing is separate. This is internal test/mutation work with no public interface change."
+  },
+  "plan": {
+    "summary": "Suppress prompt-wording mutations in the six prompt modules and strengthen adjacent unit specs to catch lost inputs, incorrect optional sections, truncation errors and missing whitespace trimming.",
+    "approach": "Keep this as one cohesive prompt-testing change within src/prompts/, which already owns agent text construction. Add the exact file-wide directive '// Stryker disable StringLiteral: prompt wording is not under test' to each target module, preserving all other mutators. Extend existing specs and add planning.spec.ts and toolchain.spec.ts. Replace fixed-wording assertions with faker-generated input assertions, reuse existing factories without changing tests/support/, and keep new builders and bottom-of-describe setup helpers local. Exercise private helpers through public prompt functions. Cover below-limit, exact-limit and above-limit tails for earlier feedback, trimmed slice verification output and failed final-check output; distinguish retained tails from discarded prefixes and verify trimming. Cover optional feedback, verification, protected changes, design, uncertainty, correction and toolchain inputs, plus propagation through input-bearing arrays, combined reviews, finding dispositions and pull-request evidence. Preserve domain ownership of feedback selection, slice ordering and completion reporting: prompt specs verify their integration without duplicating domain rule matrices. Resolve two request mismatches during design: the operatorDecision ternary selects only fixed labels, so it falls under the wording-only exception; several cited arrays contain only fixed instructions, so their removal cannot be tested through generated input propagation. Classify these explicitly rather than adding sentence assertions or deleting useful instructions merely to improve the score. The repository declares Stryker ^10.1.1 rather than the request's 8.7; use the installed version without changing dependencies or configuration. Run the exact six-file mutation command from the request, never including specs, and inspect remaining survivors. Strengthen behavioral tests or simplify genuinely redundant logic until only wording-only survivors remain, explicitly accounting for fixed-only array removals, and verify zero StringLiteral mutants. Finish with npm run validate. No module-boundary changes, new exports, public documentation changes or edits to stryker.conf.json are needed.",
+    "affectedAreas": [
+      "src/prompts/slice.ts and src/prompts/slice.spec.ts",
+      "src/prompts/design-review.ts and src/prompts/design-review.spec.ts",
+      "src/prompts/planning.ts and new src/prompts/planning.spec.ts",
+      "src/prompts/pull-request.ts and src/prompts/pull-request.spec.ts",
+      "src/prompts/final-check.ts and src/prompts/final-check.spec.ts",
+      "src/prompts/toolchain.ts and new src/prompts/toolchain.spec.ts",
+      "Targeted Stryker verification and repository-wide npm run validate; mutation configuration and tests/support/ remain unchanged"
+    ]
   },
   "slices": [],
   "diagnosticSequence": 0,
@@ -26,12 +39,28 @@
       "usage": {
         "tokens": {
           "input": 26033,
-          "cacheRead": 105629,
-          "output": 854
+          "output": 854,
+          "cacheRead": 105629
+        }
+      }
+    },
+    {
+      "id": "3eceae42-3594-4939-b33d-736925d4af8f",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-14T18:58:41.805Z",
+      "durationMs": 26821,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 23079,
+          "cacheRead": 50945,
+          "output": 738
         }
       }
     }
   ],
-  "phase": "planning",
+  "phase": "designing",
   "codeRevision": "18f205da7ad143da4b45f027a0046a31a4add1c3"
 }
