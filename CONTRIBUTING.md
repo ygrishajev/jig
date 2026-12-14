@@ -71,7 +71,7 @@ specs or `tests/support/` import it: cover such a helper through its caller inst
 [testing conventions](.claude/rules/testing-conventions.md#description) require. Knip's plugins
 find the ESLint, Vitest and dependency-cruiser configs.
 
-Document checks run remark with [`remark-validate-links`](https://github.com/remarkjs/remark-validate-links)
+Document checks ([`scripts/lint-docs.ts`](scripts/lint-docs.ts)) run remark with [`remark-validate-links`](https://github.com/remarkjs/remark-validate-links)
 on every Markdown file Git tracks, hidden paths and fixtures included, and fail on any warning: a
 relative link to a missing file, or a fragment that matches no heading in the linked Markdown file.
 The plugin's options are the `remarkConfig` in [`package.json`](package.json). It does not check
