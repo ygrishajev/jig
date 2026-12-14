@@ -10,7 +10,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { createTempRepo } from '../../../tests/support/temp-repo.js';
 import { GitCommandFailed } from '../../ports/git-failures.js';
-import { type DockerCli, privateCloneDocker, shellQuote } from './private-clone-docker.js';
+import { privateCloneDocker } from './private-clone-docker.js';
+import { type DockerCli, shellQuote } from './private-clone-policy.js';
 
 describe('privateCloneDocker', () => {
   it('starts the container with nothing from the repository mounted', async () => {
