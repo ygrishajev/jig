@@ -1,8 +1,11 @@
 import { faker } from '@faker-js/faker';
 import { ROOT_CONTEXT, trace, type Tracer } from '@opentelemetry/api';
-import { type Logger, type LogRecord, logs } from '@opentelemetry/api-logs';
+import type { Logger, LogRecord } from '@opentelemetry/api-logs';
 import { panic } from 'better-result';
-import { describe, expect, it } from 'vitest';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { TelemetrySettings } from '../../config/environment.js';
 import {
@@ -70,12 +73,16 @@ describe('telemetry', () => {
     expect(shutDown).toBe(true);
   });
 
-  it("gives each of a process's sequential commands a logger backed by its own live SDK", async () => {
-    const firstCommandLogs = await commandExportsLogs();
-    const secondCommandLogs = await commandExportsLogs();
+  it("delivers each of a process's sequential commands' log records through its own live SDK", async () => {
+    const collector = await otlpLogCollector();
 
-    expect(firstCommandLogs).toBe(true);
-    expect(secondCommandLogs).toBe(true);
+    const firstMessage = await commandLogging();
+    const afterFirst = [...collector.received];
+    const secondMessage = await commandLogging();
+    await collector.close();
+
+    expect(afterFirst).toEqual([firstMessage]);
+    expect(collector.received).toEqual([firstMessage, secondMessage]);
   });
 
   it('passes the OTEL_ variables into the sandbox and switches on Claude Code telemetry', () => {
@@ -121,15 +128,51 @@ describe('telemetry', () => {
   }
 });
 
-/** One command's lifetime on the real SDK: whether, while it runs, a log record would be exported. */
-async function commandExportsLogs() {
+/** One command's lifetime on the real SDK: it writes one log line and shuts down. */
+async function commandLogging() {
   const telemetry = await startTelemetry(aTelemetrySetting({ exportsLogs: true }), async () => ({
     currentLogContext: () => ROOT_CONTEXT,
   }));
-  if (!telemetry) panic('Telemetry did not start');
-  const exports = logs.getLogger(faker.word.noun()).enabled();
+  if (!telemetry?.logDestination) return panic('Telemetry did not start with log export');
+  const message = faker.lorem.sentence();
+  telemetry.logDestination.write(JSON.stringify({ time: Date.now(), level: 30, msg: message }));
   await telemetry.shutdown();
-  return exports;
+  return message;
+}
+
+/**
+ * A local OTLP/HTTP endpoint that records the body of every log record the SDK exports to it;
+ * the SDK finds it through the `OTEL_*` variables it reads when logs are exported.
+ */
+async function otlpLogCollector() {
+  const received: string[] = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk: Buffer) => (body += chunk.toString()));
+    request.on('end', () => {
+      received.push(...exportedLogBodies(body));
+      response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  vi.stubEnv('OTEL_LOGS_EXPORTER', 'otlp');
+  vi.stubEnv('OTEL_EXPORTER_OTLP_LOGS_PROTOCOL', 'http/json');
+  vi.stubEnv('OTEL_EXPORTER_OTLP_LOGS_ENDPOINT', `http://127.0.0.1:${port}/v1/logs`);
+  const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  return { received, close };
+}
+
+interface OtlpLogsRequest {
+  resourceLogs: { scopeLogs: { logRecords: { body: { stringValue: string } }[] }[] }[];
+}
+
+function exportedLogBodies(body: string): string[] {
+  const request = JSON.parse(body) as OtlpLogsRequest;
+  return request.resourceLogs.flatMap(({ scopeLogs }) =>
+    scopeLogs.flatMap(({ logRecords }) => logRecords.map((record) => record.body.stringValue)),
+  );
 }
 
 function aTelemetrySetting({
