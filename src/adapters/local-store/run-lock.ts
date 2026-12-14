@@ -86,12 +86,21 @@ async function releaseLock(
   runId: RunId,
   lockfilePath: string,
 ): Promise<Result<void, LocalStateUnwritable>> {
-  const unlocked = await Result.tryPromise({ try: () => unlock(), catch: (cause) => cause });
-  if (unlocked.isOk() || hasCode(unlocked.error, 'ERELEASED')) return Result.ok();
-  return Result.err(
-    new LocalStateUnwritable({
-      message: `Cannot release run "${runId}" at ${lockfilePath}: ${messageOf(unlocked.error)}`,
-      path: lockfilePath,
-    }),
+  const unlocked = await Result.tryPromise({
+    try: () => unlock(),
+    catch: (cause): ReleaseFailure =>
+      hasCode(cause, 'ERELEASED')
+        ? ALREADY_RELEASED
+        : new LocalStateUnwritable({
+            message: `Cannot release run "${runId}" at ${lockfilePath}: ${messageOf(cause)}`,
+            path: lockfilePath,
+          }),
+  });
+  return unlocked.tryRecover((failure) =>
+    failure === ALREADY_RELEASED ? Result.ok() : Result.err(failure),
   );
 }
+
+const ALREADY_RELEASED = 'already-released';
+
+type ReleaseFailure = typeof ALREADY_RELEASED | LocalStateUnwritable;
