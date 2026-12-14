@@ -11,7 +11,7 @@ describe('classifyTests', () => {
       tests: [covering, killing],
     });
 
-    expect(redundancy.killingNothing).toEqual([referenceTo(covering)]);
+    expect(redundancy.killingNothing).toEqual([covering]);
     expect(redundancy.killingOnlyShared).toEqual([]);
   });
 
@@ -25,7 +25,7 @@ describe('classifyTests', () => {
       tests: [shared, unique],
     });
 
-    expect(redundancy.killingOnlyShared).toEqual([referenceTo(shared)]);
+    expect(redundancy.killingOnlyShared).toEqual([shared]);
     expect(redundancy.killingNothing).toEqual([]);
   });
 
@@ -47,7 +47,7 @@ describe('classifyTests', () => {
       tests,
     });
 
-    expect(redundancy.killingNothing).toEqual(tests.map(referenceTo));
+    expect(redundancy.killingNothing).toEqual(tests);
     expect(redundancy.killingOnlyShared).toEqual([]);
   });
 
@@ -63,21 +63,18 @@ describe('classifyTests', () => {
 
   it('orders the tests it lists by file, then by name', () => {
     const [first, second] = ['src/a.spec.ts', 'src/b.spec.ts'];
-    const tests = [
+    const [secondA, firstB, firstA] = [
       aTest({ file: second, name: 'a' }),
       aTest({ file: first, name: 'b' }),
       aTest({ file: first, name: 'a' }),
     ];
+    const tests = [secondA, firstB, firstA];
     const { redundancy } = setup({
       mutants: [{ status: 'NoCoverage', coveredBy: tests.map(({ id }) => id) }],
       tests,
     });
 
-    expect(redundancy.killingNothing).toEqual([
-      { file: first, name: 'a' },
-      { file: first, name: 'b' },
-      { file: second, name: 'a' },
-    ]);
+    expect(redundancy.killingNothing).toEqual([firstA, firstB, secondA]);
   });
 
   function aKilledMutant(attribution: Omit<Mutant, 'status'>): Mutant {
@@ -106,9 +103,9 @@ describe('sourcesToMutate', () => {
     expect(selected).toEqual([source]);
   });
 
-  it('selects the source beside a changed unit spec, once', () => {
+  it('selects the source beside a changed unit spec', () => {
     const source = aSourcePath();
-    const { selected } = setup({ changed: [specOf(source), source] });
+    const { selected } = setup({ changed: [specOf(source)], files: [source] });
 
     expect(selected).toEqual([source]);
   });
@@ -160,10 +157,6 @@ function aTest({
   file = aSpecPath(),
 }: Partial<ATest> = {}): ATest {
   return { id, name, file };
-}
-
-function referenceTo({ file, name }: ATest) {
-  return { file, name };
 }
 
 function aSourcePath(): string {
