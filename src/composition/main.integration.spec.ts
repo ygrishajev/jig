@@ -1,13 +1,18 @@
 import { faker } from '@faker-js/faker';
 import { execa } from 'execa';
-import { access, mkdir, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { simpleGit } from 'simple-git';
 import { describe, expect, it } from 'vitest';
 
-import { runId } from '../../tests/support/builders.js';
+import {
+  aPlannedSlice,
+  implementingPlanSteps,
+  presetName,
+  runId,
+} from '../../tests/support/builders.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { createTempRepo } from '../../tests/support/temp-repo.js';
 import { jigPackageVersion } from '../adapters/filesystem/package-version.js';
@@ -16,6 +21,18 @@ import { jigPackageVersion } from '../adapters/filesystem/package-version.js';
 const UNREACHABLE_COLLECTOR = 'http://192.0.2.1:4318';
 
 const tsxLoader = createRequire(import.meta.url).resolve('tsx');
+
+/** The probe loads better-result from here, so its `Result` is the very module jig's code checks against. */
+const betterResultUrl = pathToFileURL(createRequire(import.meta.url).resolve('better-result')).href;
+
+const moduleUrl = (relativePath: string) => new URL(relativePath, import.meta.url).href;
+const mainUrl = moduleUrl('./main.ts');
+const fakesUrl = moduleUrl('../../tests/support/fakes.ts');
+const agentScriptsUrl = moduleUrl('../../tests/support/agent-scripts.ts');
+const openRunWorktreeUrl = moduleUrl('../../tests/support/open-run-worktree.ts');
+const loadConfigUrl = moduleUrl('../config/load-config.ts');
+
+type FakeAgentScenario = 'whole-run' | 'until-design-checkpoint' | 'after-design-checkpoint';
 
 const AGENT_ROLES = ['planner', 'implementer', 'reviewer', 'describer'];
 
@@ -65,6 +82,128 @@ describe('jig executable', () => {
     expect(result.stderr).toContain('logFormat');
   }, 30_000);
 
+  it('runs a request read from standard input to done', async () => {
+    const { runWithFakeAgent, aRepository, onlyResult, aRequestText } = setup();
+    const repo = await aRepository();
+
+    const result = await runWithFakeAgent({
+      repo,
+      args: ['run', '-'],
+      input: aRequestText(),
+      scenario: 'whole-run',
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(await onlyResult(repo)).toMatchObject({ status: 'done' });
+  }, 60_000);
+
+  it('leaves the run branch unmerged when asked not to merge', async () => {
+    const { runWithFakeAgent, aRepository, aRequestFile, resultOf } = setup();
+    const repo = await aRepository({ config: { mergeMode: 'auto' } });
+    const request = await aRequestFile(repo);
+    const id = runId();
+
+    const result = await runWithFakeAgent({
+      repo,
+      args: ['run', request, '--no-merge', '--id', id],
+      scenario: 'whole-run',
+    });
+
+    const runBranch = `jig/run/${id}`;
+    const git = simpleGit({ baseDir: repo.dir });
+    expect(result.exitCode).toBe(0);
+    expect(await resultOf(repo, id)).toMatchObject({ status: 'done' });
+    expect((await git.branchLocal()).all).toContain(runBranch);
+    const ancestry = await execa('git', ['merge-base', '--is-ancestor', runBranch, 'main'], {
+      cwd: repo.dir,
+      reject: false,
+    });
+    expect(ancestry.exitCode).toBe(1);
+  }, 60_000);
+
+  it('runs with the reviewer a preset names when the configured reviewer has no credential', async () => {
+    const { runWithFakeAgent, aRepository, aRequestFile, onlyResult } = setup();
+    const preset = presetName();
+    const repo = await aRepository({
+      config: { reviewer: { provider: 'opencode', model: 'unconfigured/model' } },
+      presets: { [preset]: { reviewer: { provider: 'claude' } } },
+    });
+    const request = await aRequestFile(repo);
+
+    const result = await runWithFakeAgent({
+      repo,
+      args: ['run', request, '--preset', preset],
+      scenario: 'whole-run',
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(await onlyResult(repo)).toMatchObject({ status: 'done' });
+  }, 60_000);
+
+  it('halts at the design checkpoint and finishes the run when resumed by id', async () => {
+    const { runWithFakeAgent, aRepository, aRequestFile, resultOf } = setup();
+    const repo = await aRepository({ config: { designGate: 'checkpoint' } });
+    const request = await aRequestFile(repo);
+    const id = runId();
+
+    const halted = await runWithFakeAgent({
+      repo,
+      args: ['run', request, '--id', id],
+      scenario: 'until-design-checkpoint',
+    });
+    const haltedStatus = (await resultOf(repo, id)).status;
+    const resumed = await runWithFakeAgent({
+      repo,
+      args: ['run', '--id', id],
+      scenario: 'after-design-checkpoint',
+    });
+
+    expect(halted.exitCode).toBe(0);
+    expect(haltedStatus).toBe('halted');
+    expect(resumed.exitCode).toBe(0);
+    expect(await resultOf(repo, id)).toMatchObject({ status: 'done' });
+  }, 60_000);
+
+  it('reports the status of a saved run through the executable', async () => {
+    const { runExecutable, runWithFakeAgent, aRepository, aRequestFile } = setup();
+    const repo = await aRepository();
+    const request = await aRequestFile(repo);
+    const id = runId();
+    await runWithFakeAgent({
+      repo,
+      args: ['run', request, '--id', id],
+      scenario: 'whole-run',
+    });
+
+    const result = await runExecutable({ args: ['status', id], cwd: repo.dir });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain(id);
+  }, 60_000);
+
+  it('reports the status of a saved run from the config it is given while the default config is invalid', async () => {
+    const { runExecutable, runWithFakeAgent, aRepository, aRequestFile } = setup();
+    const repo = await aRepository();
+    const request = await aRequestFile(repo);
+    const id = runId();
+    await runWithFakeAgent({
+      repo,
+      args: ['run', request, '--id', id],
+      scenario: 'whole-run',
+    });
+    const defaultConfig = path.join(repo.dir, 'jig.config.json');
+    const otherConfig = `${faker.word.noun()}.json`;
+    await writeFile(path.join(repo.dir, otherConfig), await readFile(defaultConfig));
+    await writeFile(defaultConfig, '{ not json');
+
+    const result = await runExecutable({
+      args: ['status', id, '--config', otherConfig],
+      cwd: repo.dir,
+    });
+
+    expect(result.exitCode).toBe(0);
+  }, 60_000);
+
   it('builds the composed CLI on import without parsing the process arguments', async () => {
     const { importAndBuildInSubprocess } = setup();
 
@@ -104,6 +243,8 @@ describe('jig executable', () => {
   );
 
   function setup() {
+    const aRequestText = () => `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}\n`;
+    const slice = aPlannedSlice({ description: implementingPlanSteps(1) });
     return {
       runExecutable: async ({
         args,
@@ -150,10 +291,87 @@ describe('jig executable', () => {
         await git.commit(faker.git.commitMessage());
         return repo;
       },
+      aRequestText,
       aRequestFile: async (repo: { dir: string }) => {
         const request = path.join(repo.dir, 'request.md');
-        await writeFile(request, `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}\n`);
+        await writeFile(request, aRequestText());
         return request;
+      },
+      resultOf: async (repo: { dir: string }, id: string) =>
+        JSON.parse(
+          await readFile(path.join(repo.dir, '.jig', id, 'state', 'result.json'), 'utf-8'),
+        ),
+      onlyResult: async (repo: { dir: string }) => {
+        const runs = (await readdir(path.join(repo.dir, '.jig'), { withFileTypes: true })).filter(
+          (entry) => entry.isDirectory() && entry.name !== 'presets',
+        );
+        expect(runs).toHaveLength(1);
+        return JSON.parse(
+          await readFile(
+            path.join(repo.dir, '.jig', runs[0]?.name ?? '', 'state', 'result.json'),
+            'utf-8',
+          ),
+        );
+      },
+      runWithFakeAgent: async ({
+        repo,
+        args,
+        input,
+        env = {},
+        scenario,
+      }: {
+        repo: { dir: string };
+        args: string[];
+        input?: string;
+        env?: Record<string, string>;
+        scenario: FakeAgentScenario;
+      }) => {
+        const probe = path.join(await tempDirectory(), 'run-with-fake-agent.mjs');
+        await writeFile(
+          probe,
+          [
+            `import { buildJigCli, runJigExecutable } from ${JSON.stringify(mainUrl)};`,
+            `import { FakeAgentSession } from ${JSON.stringify(fakesUrl)};`,
+            `import { scriptDelivery, scriptPlanning, scriptWholeRun } from ${JSON.stringify(agentScriptsUrl)};`,
+            `import { openRunWorktree } from ${JSON.stringify(openRunWorktreeUrl)};`,
+            `import { runSettingsFrom } from ${JSON.stringify(loadConfigUrl)};`,
+            `import { Result } from ${JSON.stringify(betterResultUrl)};`,
+            `const slice = ${JSON.stringify(slice)};`,
+            'const scenarios = {',
+            '  "whole-run": (agent) => scriptWholeRun(agent, slice),',
+            '  "until-design-checkpoint": (agent) => scriptPlanning(agent, [slice]),',
+            '  "after-design-checkpoint": (agent) => scriptDelivery(agent, [slice]),',
+            '};',
+            'const images = {',
+            '  labels: async () => Result.ok(undefined),',
+            '  build: async () => Result.ok(),',
+            '};',
+            'const latestVersions = async () => ({});',
+            'const openSession = async (_context, { run, agentCalls }) => {',
+            `  const { worktreePath, sandboxPath } = await openRunWorktree({ repoRoot: ${JSON.stringify(repo.dir)}, ...run });`,
+            '  const agent = new FakeAgentSession(sandboxPath, undefined, worktreePath);',
+            `  scenarios[${JSON.stringify(scenario)}](agent);`,
+            '  return Result.ok(agent.recordCallsTo(agentCalls.calls));',
+            '};',
+            'const runSettings = (config) => ({ ...runSettingsFrom(config), retryDelayMs: 0 });',
+            'const runtime = { logLevel: "silent", images: () => images, latestVersions, openSession, runSettings };',
+            `await runJigExecutable(['node', 'jig', ...${JSON.stringify(args)}], buildJigCli({ runtime }));`,
+          ].join('\n'),
+        );
+        const result = await execa(process.execPath, ['--import', tsxLoader, probe], {
+          cwd: repo.dir,
+          env: {
+            PATH: process.env.PATH,
+            HOME: await tempDirectory(),
+            ANTHROPIC_API_KEY: faker.string.alphanumeric(20),
+            ...env,
+          },
+          extendEnv: false,
+          reject: false,
+          input,
+        });
+        if (result.exitCode !== 0) console.error(result.stderr);
+        return result;
       },
       runThroughSymlink: async (processArguments: string[]) => {
         const installed = path.join(await tempDirectory(), 'jig.ts');

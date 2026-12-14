@@ -36,15 +36,82 @@ import { registerGithubCommands } from '../cli/commands/github.js';
 import { exitWhenDone } from '../cli/exit-when-done.js';
 import { buildCli } from '../cli/main.js';
 import type { FailureOutput } from '../cli/with-error-handling.js';
-import { runRuntimeFactory } from './run-runtime.js';
+import { runRuntimeFactory, type RunRuntimeWiring } from './run-runtime.js';
 import { systemClock } from './runtime-wiring.js';
 import { sandboxRuntimeFactory } from './sandbox-runtime.js';
 
-export function buildJigCli(failureOutput?: FailureOutput): Command {
+/** `runtime` replaces parts of the run runtime's wiring, so a spec can run the real CLI over fakes. */
+export function buildJigCli({
+  failureOutput,
+  runtime,
+}: { failureOutput?: FailureOutput; runtime?: Partial<RunRuntimeWiring> } = {}): Command {
+  const operations = composeOperations(runtime);
   const program = buildCli(operations, commandIo, jigVersion, failureOutput);
   registerGithubCommands(program, operations.implementIssue, commandIo, failureOutput);
   return program;
 }
+
+function composeOperations(runtime: Partial<RunRuntimeWiring> = {}): JigOperations {
+  const openRunRuntime = runRuntimeFactory(jigVersion, runtime);
+  return {
+    run: (input) =>
+      startOrResumeRun(
+        {
+          ...repositorySources,
+          context: processContext,
+          askForPreset,
+          openRuntime: openRunRuntime,
+        },
+        input,
+      ),
+    status: (input) =>
+      readRunStatus(
+        {
+          ...repositorySources,
+          context: processContext,
+          runRecordsAt: (repoRoot) => new LocalRunRecords(repoRoot),
+          runStoresAt: (repoRoot) =>
+            new RepositoryRunStores(repoRoot, { jigVersion, clock: systemClock }),
+        },
+        input,
+      ),
+    listPresets: () => listPresets({ ...repositorySources, context: processContext }),
+    init: (input) =>
+      initRepository(
+        {
+          ...repositorySources,
+          context: processContext,
+          openSandboxRuntime,
+          askForAgents,
+          askForCredential,
+        },
+        input,
+      ),
+    buildImage: (input) =>
+      buildSandboxImage(
+        { ...repositorySources, context: processContext, openSandboxRuntime, askForPreset },
+        input,
+      ),
+    implementIssue: (input) =>
+      implementGithubIssue(
+        {
+          ...repositorySources,
+          context: processContext,
+          askForPreset,
+          openRuntime: openRunRuntime,
+          githubFor: (token) => OctokitGithub.authenticated(token),
+          githubOriginName,
+          publicationAt: (repoRoot) => ({
+            receipts: new GitOrchestrationStore(repoRoot),
+            runBranches: new GitRunBranches(repoRoot),
+          }),
+        },
+        input,
+      ),
+  };
+}
+
+const jigVersion = jigPackageVersion();
 
 const repositorySources: RepositorySources = {
   ensureRepositoryRoot,
@@ -61,63 +128,7 @@ const processContext = (): OperationContext => ({
   fallbackHomeDirectory: homedir(),
 });
 
-const jigVersion = jigPackageVersion();
-
-const openRunRuntime = runRuntimeFactory(jigVersion);
-
 const openSandboxRuntime = sandboxRuntimeFactory();
-
-const operations: JigOperations = {
-  run: (input) =>
-    startOrResumeRun(
-      { ...repositorySources, context: processContext, askForPreset, openRuntime: openRunRuntime },
-      input,
-    ),
-  status: (input) =>
-    readRunStatus(
-      {
-        ...repositorySources,
-        context: processContext,
-        runRecordsAt: (repoRoot) => new LocalRunRecords(repoRoot),
-        runStoresAt: (repoRoot) =>
-          new RepositoryRunStores(repoRoot, { jigVersion, clock: systemClock }),
-      },
-      input,
-    ),
-  listPresets: () => listPresets({ ...repositorySources, context: processContext }),
-  init: (input) =>
-    initRepository(
-      {
-        ...repositorySources,
-        context: processContext,
-        openSandboxRuntime,
-        askForAgents,
-        askForCredential,
-      },
-      input,
-    ),
-  buildImage: (input) =>
-    buildSandboxImage(
-      { ...repositorySources, context: processContext, openSandboxRuntime, askForPreset },
-      input,
-    ),
-  implementIssue: (input) =>
-    implementGithubIssue(
-      {
-        ...repositorySources,
-        context: processContext,
-        askForPreset,
-        openRuntime: openRunRuntime,
-        githubFor: (token) => OctokitGithub.authenticated(token),
-        githubOriginName,
-        publicationAt: (repoRoot) => ({
-          receipts: new GitOrchestrationStore(repoRoot),
-          runBranches: new GitRunBranches(repoRoot),
-        }),
-      },
-      input,
-    ),
-};
 
 const commandIo: CommandIo = {
   requestInputs: processRequestInputs(),
