@@ -47,7 +47,7 @@ npm run lint:duplication # jscpd, production source only
 npm run lint:dependencies # dependency-cruiser, owner imports in production source and specs
 npm run lint:exports     # Knip, production value exports that only tests use
 npm run lint:docs        # remark-validate-links, relative links in tracked Markdown
-npm run test:coverage    # unit specs, Vitest V8, text + HTML + LCOV
+npm run test:coverage    # unit specs, Vitest V8, text + HTML + LCOV, fails below the floors
 npm run format:check
 npm run test:mutation    # StrykerJS on unit specs, slow
 npm run test:mutation -- --mutate src/steps/slice.ts # one file
@@ -62,7 +62,13 @@ It rejects any comment in `src/`, `scripts/` and `tests/` other than a JSDoc blo
 `eslint-disable` and other configuration comments, so a failing check is fixed, not suppressed.
 Duplication checks fail when jscpd finds duplicated production code with its default clone
 size settings; specs are excluded. Reports go to `reports/duplication/`, and coverage reports
-go to `coverage/`. Stryker remains the mutation-testing tool.
+go to `coverage/`. Stryker is the mutation-testing tool.
+
+Coverage checks fail when a unit-spec run falls below a floor in the `coverage.thresholds` of
+[`vitest.config.ts`](vitest.config.ts): global floors for statements, branches, functions and
+lines across `src/`, and 100% line coverage in `src/app/`, `src/config/`,
+`src/flow/`, `src/ports/`, `src/prompts/` and `src/steps/`. A change that drops coverage adds the
+specs that restore it; a floor is not lowered to make a change pass.
 
 Export checks run Knip in production mode on [`knip.json`](knip.json). Its production entries are
 the CLI, the tooling scripts in `scripts/` and the custom ESLint rules in `scripts/eslint-rules/`,
