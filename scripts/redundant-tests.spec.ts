@@ -2,6 +2,12 @@ import { faker } from '@faker-js/faker';
 import { Result } from 'better-result';
 import { describe, expect, it } from 'vitest';
 
+import {
+  aMutant,
+  aMutationReport,
+  aReportedTest,
+  type ReportedTest,
+} from '../tests/support/builders.js';
 import { unwrap } from '../tests/support/unwrap.js';
 import {
   analyseRedundancy,
@@ -15,15 +21,19 @@ import {
 
 describe('findRedundantTests', () => {
   it('mutates the changed sources the mutate patterns select, sorted and once each', async () => {
-    const [kept, other, excluded] = sourcePaths(3);
+    const [kept, other] = sourcePaths(2);
+    const entryPoint = 'src/composition/main.ts';
+    const gitAdapter = `src/adapters/git/${faker.string.alpha({ length: 12, casing: 'lower' })}.ts`;
     const { find, strykerRuns } = setup({
-      branchPaths: [other, kept, other, excluded, `docs/${faker.system.fileName()}`],
-      excludedSources: [excluded],
+      branchPaths: [other, kept, entryPoint, other, gitAdapter, `docs/${faker.system.fileName()}`],
+      exclusions: [`!${entryPoint}`, '!src/adapters/git/**'],
     });
 
     unwrap(await find());
 
     expect(strykerRuns).toEqual([[kept, other].sort()]);
+    expect(strykerRuns.flat()).not.toContain(entryPoint);
+    expect(strykerRuns.flat()).not.toContain(gitAdapter);
   });
 
   it('mutates the existing source beside a changed unit spec, but not beside an integration spec', async () => {
@@ -52,7 +62,7 @@ describe('findRedundantTests', () => {
     const [idle] = someTests(1);
     const { find } = setup({
       branchPaths: [source],
-      freshReport: aReport({
+      freshReport: aMutationReport({
         tests: [idle],
         files: { [source]: [aMutant({ status: 'Killed', coveredBy: [idle.id] })] },
       }),
@@ -69,7 +79,7 @@ describe('findRedundantTests', () => {
   it('does not analyse the previous report when Stryker writes none', async () => {
     const { find } = setup({
       branchPaths: sourcePaths(1),
-      staleReport: aReport({}),
+      staleReport: aMutationReport(),
       strykerWritesReport: false,
     });
 
@@ -81,7 +91,7 @@ describe('findRedundantTests', () => {
   it('stops with the Stryker failure without reading a report', async () => {
     const { find } = setup({
       branchPaths: sourcePaths(1),
-      staleReport: aReport({}),
+      staleReport: aMutationReport(),
       strykerFails: true,
     });
 
@@ -92,18 +102,14 @@ describe('findRedundantTests', () => {
 
   function setup(input: {
     branchPaths: string[];
-    excludedSources?: string[];
+    exclusions?: string[];
     existingFiles?: string[];
     staleReport?: MutationReport;
     freshReport?: MutationReport;
     strykerFails?: boolean;
     strykerWritesReport?: boolean;
   }) {
-    const mutate = [
-      'src/**/*.ts',
-      '!src/**/*.spec.ts',
-      ...(input.excludedSources ?? []).map((path) => `!${path}`),
-    ];
+    const mutate = ['src/**/*.ts', '!src/**/*.spec.ts', ...(input.exclusions ?? [])];
     const existing = new Set(input.existingFiles ?? []);
     const strykerRuns: string[][] = [];
     let reportOnDisk = input.staleReport;
@@ -120,7 +126,8 @@ describe('findRedundantTests', () => {
         if (input.strykerFails) {
           return Result.err(new StrykerRunFailed({ message: faker.lorem.sentence() }));
         }
-        if (input.strykerWritesReport ?? true) reportOnDisk = input.freshReport ?? aReport({});
+        if (input.strykerWritesReport ?? true)
+          reportOnDisk = input.freshReport ?? aMutationReport();
         return Result.ok();
       },
       readReport: async () =>
@@ -136,7 +143,7 @@ describe('analyseRedundancy', () => {
   it('counts unique kills for a sole killer and lists a test whose every kill is shared', () => {
     const [source] = sourcePaths(1);
     const [sole, sharer] = someTests(2);
-    const findings = analyse({
+    const { analyse } = setup({
       tests: [sole, sharer],
       files: {
         [source]: [
@@ -151,6 +158,8 @@ describe('analyseRedundancy', () => {
       sources: [source],
     });
 
+    const findings = analyse();
+
     expect(findings).toEqual({
       killNothing: [],
       onlySharedKills: [{ ...sharer, kills: 1, uniqueKills: 0 }],
@@ -161,11 +170,13 @@ describe('analyseRedundancy', () => {
     const [source] = sourcePaths(1);
     const [test] = someTests(1);
     const status = faker.helpers.arrayElement(['Survived', 'Timeout', 'RuntimeError']);
-    const findings = analyse({
+    const { analyse } = setup({
       tests: [test],
       files: { [source]: [aMutant({ status, coveredBy: [test.id], killedBy: [test.id] })] },
       sources: [source],
     });
+
+    const findings = analyse();
 
     expect(findings.killNothing).toEqual([{ ...test, kills: 0, uniqueKills: 0 }]);
   });
@@ -173,11 +184,13 @@ describe('analyseRedundancy', () => {
   it('leaves out tests that cover no selected mutant', () => {
     const [source] = sourcePaths(1);
     const [covering, uncovered] = someTests(2);
-    const findings = analyse({
+    const { analyse } = setup({
       tests: [covering, uncovered],
       files: { [source]: [aMutant({ status: 'Survived', coveredBy: [covering.id] })] },
       sources: [source],
     });
+
+    const findings = analyse();
 
     expect(findings.killNothing.map(({ id }) => id)).toEqual([covering.id]);
     expect(findings.onlySharedKills).toEqual([]);
@@ -186,7 +199,7 @@ describe('analyseRedundancy', () => {
   it('ignores kills in sources outside the selection', () => {
     const [selected, unselected] = sourcePaths(2);
     const [test, other] = someTests(2);
-    const findings = analyse({
+    const { analyse } = setup({
       tests: [test, other],
       files: {
         [selected]: [
@@ -201,6 +214,8 @@ describe('analyseRedundancy', () => {
       sources: [selected],
     });
 
+    const findings = analyse();
+
     expect(findings.onlySharedKills.find(({ id }) => id === test.id)).toEqual({
       ...test,
       kills: 1,
@@ -208,50 +223,44 @@ describe('analyseRedundancy', () => {
     });
   });
 
-  function analyse(input: {
+  function setup(input: {
     tests: ReportedTest[];
     files: Record<string, MutationReport['files'][string]['mutants']>;
     sources: string[];
   }) {
-    return analyseRedundancy(aReport(input), input.sources);
+    const report = aMutationReport(input);
+    return { analyse: () => analyseRedundancy(report, input.sources) };
   }
 });
 
 describe('mutationReportSchema', () => {
   it('rejects a report whose mutants reference a test it does not define', () => {
-    const [source] = sourcePaths(1);
-    const [defined, missing] = someTests(2);
-    const report = aReport({
-      tests: [defined],
-      files: {
-        [source]: [aMutant({ status: 'Killed', coveredBy: [defined.id], killedBy: [missing.id] })],
-      },
-    });
+    const { parse } = setup({ killerDefined: false });
 
-    const parsed = mutationReportSchema.safeParse(report);
-
-    expect(parsed.success).toBe(false);
+    expect(parse().success).toBe(false);
   });
 
   it('accepts a report whose every reference resolves', () => {
+    const { parse, report } = setup({ killerDefined: true });
+
+    const parsed = parse();
+
+    expect(parsed.success && parsed.data).toEqual(report);
+  });
+
+  function setup(input: { killerDefined: boolean }) {
     const [source] = sourcePaths(1);
-    const [test] = someTests(1);
-    const report = aReport({
-      tests: [test],
+    const [defined, missing] = someTests(2);
+    const killer = input.killerDefined ? defined : missing;
+    const report = aMutationReport({
+      tests: [defined],
       files: {
-        [source]: [aMutant({ status: 'Killed', coveredBy: [test.id], killedBy: [test.id] })],
+        [source]: [aMutant({ status: 'Killed', coveredBy: [defined.id], killedBy: [killer.id] })],
       },
     });
-
-    expect(mutationReportSchema.parse(report)).toEqual(report);
-  });
+    return { report, parse: () => mutationReportSchema.safeParse(report) };
+  }
 });
-
-interface ReportedTest {
-  id: string;
-  name: string;
-  path: string;
-}
 
 function sourcePaths(count: number): string[] {
   return faker.helpers
@@ -269,35 +278,5 @@ function integrationSpecOf(source: string): string {
 
 function someTests(count: number): ReportedTest[] {
   const ids = faker.helpers.uniqueArray(() => faker.string.uuid(), count);
-  const paths = sourcePaths(count).map(specOf);
-  return ids.map((id, index) => ({ id, name: faker.lorem.sentence(), path: paths[index] ?? '' }));
-}
-
-function aMutant({
-  status,
-  coveredBy = [],
-  killedBy = [],
-}: {
-  status: string;
-  coveredBy?: string[];
-  killedBy?: string[];
-}): MutationReport['files'][string]['mutants'][number] {
-  return { id: faker.string.uuid(), status, coveredBy, killedBy };
-}
-
-function aReport({
-  tests = [],
-  files = {},
-}: {
-  tests?: ReportedTest[];
-  files?: Record<string, MutationReport['files'][string]['mutants']>;
-}): MutationReport {
-  const testFiles: MutationReport['testFiles'] = {};
-  for (const { path, id, name } of tests) {
-    testFiles[path] = { tests: [...(testFiles[path]?.tests ?? []), { id, name }] };
-  }
-  return {
-    files: Object.fromEntries(Object.entries(files).map(([path, mutants]) => [path, { mutants }])),
-    testFiles,
-  };
+  return ids.map((id) => aReportedTest({ id }));
 }

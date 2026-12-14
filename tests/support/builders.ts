@@ -1,5 +1,6 @@
 import { faker } from '@faker-js/faker';
 
+import type { MutationReport } from '../../scripts/redundant-tests.js';
 import { type JigConfig, loadConfig, type StepConfig } from '../../src/config/load-config.js';
 import type { PresetLabel } from '../../src/config/preset-source.js';
 import { type Preset, type PresetName, presetNameSchema } from '../../src/config/presets.js';
@@ -582,4 +583,46 @@ export function aPreset({
 
 export function aJigConfig(overrides: Partial<JigConfig> = {}): JigConfig {
   return { ...unwrap(loadConfig(new InMemoryConfigSource({ custom: false }))), ...overrides };
+}
+
+export interface ReportedTest {
+  id: string;
+  name: string;
+  path: string;
+}
+
+type ReportedMutant = MutationReport['files'][string]['mutants'][number];
+
+export function aMutationReport({
+  tests = Array.from({ length: faker.number.int({ min: 1, max: 3 }) }, () => aReportedTest()),
+  files = { [`src/${faker.string.alpha({ length: 12, casing: 'lower' })}.ts`]: [aMutant()] },
+}: {
+  tests?: ReportedTest[];
+  files?: Record<string, ReportedMutant[]>;
+} = {}): MutationReport {
+  const testFiles: MutationReport['testFiles'] = {};
+  for (const { path, id, name } of tests) {
+    testFiles[path] = { tests: [...(testFiles[path]?.tests ?? []), { id, name }] };
+  }
+  return {
+    files: Object.fromEntries(Object.entries(files).map(([path, mutants]) => [path, { mutants }])),
+    testFiles,
+  };
+}
+
+export function aReportedTest({
+  id = faker.string.uuid(),
+  name = faker.lorem.sentence(),
+  path = `src/${faker.string.alpha({ length: 12, casing: 'lower' })}.spec.ts`,
+}: Partial<ReportedTest> = {}): ReportedTest {
+  return { id, name, path };
+}
+
+export function aMutant({
+  id = faker.string.uuid(),
+  status = faker.helpers.arrayElement(['Killed', 'Survived', 'NoCoverage', 'Timeout']),
+  coveredBy = [],
+  killedBy = [],
+}: Partial<ReportedMutant> = {}): ReportedMutant {
+  return { id, status, coveredBy, killedBy };
 }
