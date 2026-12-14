@@ -51,6 +51,7 @@ import type {
   InvocationResult,
   RunDocumentContents,
 } from '../../src/ports/run-records.js';
+import type { ImageBuildSpec } from '../../src/ports/sandbox-images.js';
 import { InMemoryConfigSource } from './fakes.js';
 import { unwrap } from './unwrap.js';
 
@@ -582,4 +583,14 @@ export function aPreset({
 
 export function aJigConfig(overrides: Partial<JigConfig> = {}): JigConfig {
   return { ...unwrap(loadConfig(new InMemoryConfigSource({ custom: false }))), ...overrides };
+}
+
+export function anImageBuildSpec({
+  tag = faker.word.noun(),
+  contextDirectory,
+  dockerfile,
+  buildArgs = {},
+  labels,
+}: Partial<ImageBuildSpec> = {}): ImageBuildSpec {
+  return { tag, contextDirectory, dockerfile, buildArgs, labels };
 }
