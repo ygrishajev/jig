@@ -367,7 +367,7 @@ describe('TracingObserver', () => {
     expect(outsideSteps).toEqual([undefined, undefined, undefined, undefined]);
   });
 
-  it('joins each log record to the span its event opened or ended, else the open step, else the run', () => {
+  it('joins each log record to the span its event opened or ended, else the innermost open span', () => {
     const { observe, observer, spans } = setup();
     const id = runId();
     const slice = sliceId();
@@ -404,18 +404,21 @@ describe('TracingObserver', () => {
     const [pending, review, retried, pendingAgain] = spans().map(
       (span) => span.spanContext().spanId,
     );
-    const run = spans()
-      .find((span) => span.name === 'jig.run')
-      ?.spanContext().spanId;
+    const spanNamed = (name: string) =>
+      spans()
+        .find((span) => span.name === name)
+        ?.spanContext().spanId;
+    const run = spanNamed('jig.run');
+    const sliceSpan = spanNamed(`jig.slice ${slice}`);
     expect(joined).toEqual([
       run,
       pending,
       pending,
       pending,
-      run,
+      sliceSpan,
       review,
       review,
-      run,
+      sliceSpan,
       retried,
       retried,
       pendingAgain,

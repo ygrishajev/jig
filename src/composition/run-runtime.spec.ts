@@ -205,6 +205,7 @@ describe('runRuntimeFactory', () => {
 
     const [pending, review, retried, pendingAgain] = recording.spanIds();
     const runSpan = recording.spanNamed('jig.run');
+    const sliceSpan = recording.spanNamed(`jig.slice ${slice}`);
     expect(recording.records.map((record) => record.spanId)).toEqual([
       undefined,
       runSpan,
@@ -213,7 +214,7 @@ describe('runRuntimeFactory', () => {
       pending,
       review,
       review,
-      runSpan,
+      sliceSpan,
       retried,
       retried,
       pendingAgain,

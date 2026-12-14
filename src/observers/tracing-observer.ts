@@ -24,7 +24,7 @@ import type { RunTracing } from '../ports/observability.js';
  * first step and stays open until a step outside it starts or the run ends. The open spans are
  * held here rather than made active, so every parent is passed explicitly and the agent's context
  * is read from the open step's span alone. A log record joins the span its event opened or ended,
- * otherwise the open step's, otherwise the run's.
+ * otherwise the innermost open span: the step's, the slice's, the stage's or the run's.
  */
 export class TracingObserver implements RunTracing {
   private runSpan?: Span;
@@ -162,7 +162,9 @@ export class TracingObserver implements RunTracing {
   }
 
   currentLogContext(): Context {
-    return childContextOf(this.endedSpan ?? this.stepSpan ?? this.runSpan);
+    return childContextOf(
+      this.endedSpan ?? this.stepSpan ?? this.slice?.span ?? this.stage?.span ?? this.runSpan,
+    );
   }
 
   forgetRun(): void {
