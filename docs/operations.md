@@ -149,20 +149,16 @@ absent; `save` receives the run object. Methods may be asynchronous. See the
 Each run also logs to `.jig/<id>/state/run.log`.
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to export the
-run as an OpenTelemetry trace and enable Claude Code's telemetry in the sandbox. Each command
-that opens a run or a sandbox starts telemetry before it writes its first log line and shuts it
-down, flushing what it recorded, only after everything else it did: the run, its cleanup, its
-records on this machine and, for `jig github implement`, the GitHub publication. Each invocation's
-`jig.run` span contains `jig.stage planning`, `jig.stage implementing` and `jig.stage delivering`,
-with a `jig.slice <id>` span per slice inside implementing, and each step is a
-`jig.step <phase/action>` span beneath its stage or slice, carrying the slice's attempt.
+run as an OpenTelemetry trace and enable Claude Code's telemetry in the sandbox. Telemetry covers
+the whole command, including cleanup and, for `jig github implement`, the GitHub publication.
+Each invocation's `jig.run` span contains `jig.stage planning`, `jig.stage implementing` and
+`jig.stage delivering`, with a `jig.slice <id>` span per slice inside implementing, and each step
+is a `jig.step <phase/action>` span beneath its stage or slice, carrying the slice's attempt.
 
-While telemetry is on, jig also exports its own log records, the console's and the run log's
-alike, when `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` is set. A record written during a run carries the trace id and span id of the step it
-belongs to, the step that just ended for the record of its outcome, or otherwise the innermost
-open span: the slice's, the stage's or the run's.
-Records written outside a run, such as configuration warnings and publication progress, carry no
-trace context.
+While telemetry is on, jig also exports its own log records when `OTEL_EXPORTER_OTLP_ENDPOINT` or
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` is set. A record written during a run carries the trace id and
+span id of the innermost step, slice, stage or run it was written in. Records written outside a
+run, such as configuration warnings and publication progress, carry no trace context.
 
 - With only `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, jig exports traces and no log records.
 - `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` alone starts no telemetry: nothing is exported and no

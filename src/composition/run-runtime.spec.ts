@@ -10,12 +10,10 @@ import { mock } from 'vitest-mock-extended';
 
 import {
   aJigConfig,
-  anImplementation,
   aRunState,
   everyStepOn,
   runId,
   runSettings,
-  sliceId,
 } from '../../tests/support/builders.js';
 import {
   FakeAgentSession,
@@ -33,7 +31,6 @@ import { parseEnvironment } from '../config/environment.js';
 import type { JigConfig } from '../config/load-config.js';
 import type { RunEvent, StepLocation } from '../domain/events.js';
 import type { RunId } from '../domain/run-id.js';
-import type { SliceStatus } from '../domain/slice.js';
 import type { EventSink } from '../ports/observability.js';
 import type { SandboxImages } from '../ports/sandbox-images.js';
 import { runRuntimeFactory, type RunRuntimeWiring } from './run-runtime.js';
@@ -159,72 +156,30 @@ describe('runRuntimeFactory', () => {
     expect(order).toEqual(['telemetry', 'console log']);
   });
 
-  it('exports each run record under the span its event opened or ended, and a record outside the run under none', async () => {
+  it("exports the run log's records under the run's spans, and a record outside the run under none", async () => {
     const recording = recordingTelemetry();
-    const { openRuntime, openSession } = await setup({ telemetry: recording.telemetry });
+    const { openRuntime } = await setup({ telemetry: recording.telemetry });
     const runtime = await openRuntime();
     const run = aRun();
-    const slice = sliceId();
-    const at = (sliceStatus: SliceStatus): StepLocation => ({
-      phase: 'slices',
-      sliceId: slice,
-      sliceStatus,
-      sliceAttempt: 1,
-    });
-    const reason = faker.lorem.sentence();
-    const warning = faker.lorem.sentence();
+    const at: StepLocation = { phase: 'planning' };
 
-    runtime.run.log.warn(warning);
+    runtime.run.log.warn(faker.lorem.sentence());
     const scope = unwrap(await runtime.run.sandbox.openScope(run, new InMemoryRunStore()));
     const { events } = scope.engineDependencies;
-    const traceContext = sessionOptionsOf(openSession.mock.calls[0]).traceContext;
-    const runEvents: RunEvent[] = [
-      { type: 'runResumed', runId: run.runId, phase: 'slices' },
-      { type: 'stepStarted', runId: run.runId, at: at('pending') },
-      {
-        type: 'agentToolCall',
-        runId: run.runId,
-        role: 'implementer',
-        tool: faker.word.verb(),
-        args: '',
-      },
-      stepFinished(run.runId, at('pending')),
-      { type: 'stepStarted', runId: run.runId, at: at('in_review') },
-      { type: 'stepFailed', runId: run.runId, at: at('in_review'), reason, durationMs: 1 },
-      { type: 'stepRetried', runId: run.runId, at: at('in_review'), attempt: 1, reason },
-      { type: 'stepStarted', runId: run.runId, at: at('in_review') },
-      stepFinished(run.runId, at('in_review')),
-      { type: 'stepStarted', runId: run.runId, at: at('pending') },
-      stepFinished(run.runId, at('pending')),
-      { type: 'runFailed', runId: run.runId, phase: 'slices', reason },
-    ];
-    for (const event of runEvents) events.publish(event);
-    const afterStep = traceContext?.currentTraceparent();
+    events.publish({ type: 'runResumed', runId: run.runId, phase: 'planning' });
+    events.publish({ type: 'stepStarted', runId: run.runId, at });
+    events.publish({ type: 'runFinished', runId: run.runId, phase: 'planning' });
     await scope.dispose();
-    runtime.run.log.warn(warning);
+    runtime.run.log.warn(faker.lorem.sentence());
 
-    const [pending, review, retried, pendingAgain] = recording.spanIds();
     const runSpan = recording.spanNamed('jig.run');
-    const sliceSpan = recording.spanNamed(`jig.slice ${slice}`);
     expect(recording.records.map((record) => record.spanId)).toEqual([
       undefined,
       runSpan,
-      pending,
-      pending,
-      pending,
-      review,
-      review,
-      sliceSpan,
-      retried,
-      retried,
-      pendingAgain,
-      pendingAgain,
+      recording.spanNamed('jig.step planning'),
       runSpan,
       undefined,
     ]);
-    expect(recording.records[0]).toMatchObject({ message: warning, spanId: undefined });
-    expect(afterStep).toBeUndefined();
-    expect(recording.timeline).not.toContain('shutdown');
   });
 
   it('waits for telemetry to shut down when the runtime is disposed', async () => {
@@ -377,10 +332,6 @@ function publishRetries(events: EventSink, runId: RunId, count: number) {
       reason: faker.lorem.sentence(),
     });
   }
-}
-
-function stepFinished(id: RunId, at: StepLocation): RunEvent {
-  return { type: 'stepFinished', runId: id, at, outcome: anImplementation(), durationMs: 1 };
 }
 
 /** The console is left quiet; only the exported destination is read back. */

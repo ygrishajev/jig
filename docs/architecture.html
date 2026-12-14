@@ -488,8 +488,8 @@ svg text{font-family:var(--sans)}
   ]);
   var cFTrace = flowCv("ot", "Tracing", "src/observers/tracing-observer.ts, src/adapters/telemetry.", [
     ["OTEL endpoint set?", "a general or traces endpoint; otherwise neither the SDK nor the tracing observer is loaded.", "step"],
-    ["TracingObserver", "one per command: jig.run holds jig.stage planning, implementing and delivering; implementing holds a jig.slice span per slice; each jig.step sits under its stage or slice with the slice attempt and GenAI token attributes. Each log record joins the span its event opened or ended, else the innermost open span (step, slice, stage or run), and none outside a run.", "domain"],
-    ["OTLP export", "NodeSDK traces, plus jig's log records when a general or logs endpoint is set and OTEL_LOGS_EXPORTER is not none; started before the command's first log line, flushed when its runtime is disposed.", "ext"],
+    ["TracingObserver", "one per command: jig.run holds jig.stage planning, implementing and delivering; implementing holds a jig.slice span per slice; each jig.step sits under its stage or slice with the slice attempt and GenAI token attributes; log records join the innermost open span.", "domain"],
+    ["OTLP export", "NodeSDK traces, plus jig's log records when log export is on; flushed when the command ends.", "ext"],
     ["Sandbox telemetry", "OTEL_* forwarded; Claude Code's own telemetry switched on; each agent call gets the open step's TRACEPARENT.", "infra"]
   ]);
 
