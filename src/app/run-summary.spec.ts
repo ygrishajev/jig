@@ -6,6 +6,7 @@ import {
   someAgentCallTotals,
   someOperationalTotals,
 } from '../../tests/support/builders.js';
+import type { AgentCallTotals } from '../domain/agent-call.js';
 import { formatSummary } from './run-summary.js';
 
 describe('formatSummary', () => {
@@ -77,9 +78,17 @@ describe('formatSummary', () => {
   });
 
   it('counts no tokens or cost for a run that has made no agent call', () => {
-    const summary = aMetricsSummary({ wholeRun: someAgentCallTotals({ calls: 0 }) });
+    const calls = faker.number.int({ min: 2, max: 9 });
+    const reported = someAgentCallTotals({ calls });
+    const thisMachine = someOperationalTotals();
+    const segments = (wholeRun: AgentCallTotals) =>
+      formatSummary(aMetricsSummary({ wholeRun, thisMachine })).split(' · ');
+    const [callCount = '', , , ...rest] = segments(reported);
 
-    expect(formatSummary(summary)).toMatch(/^whole run: 0 agent calls · this machine: /);
+    expect(segments({ ...reported, calls: 0 })).toEqual([
+      callCount.replace(String(calls), '0'),
+      ...rest,
+    ]);
   });
 
   it('shows the time of a run shorter than a minute in seconds alone', () => {
