@@ -1,3 +1,4 @@
+// Stryker disable StringLiteral: prompt wording is not under test
 import type { FeaturePlan } from '../domain/run-state.js';
 
 export function contextPrompt(request: string): string {

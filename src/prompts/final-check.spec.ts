@@ -2,71 +2,111 @@ import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
 import { FINAL_CHECK_OUTPUT_TAIL } from '../domain/final-check.js';
-import { finalCheckPrompt } from './final-check.js';
+import { finalCheckPrompt, type FinalCheckVerification } from './final-check.js';
 
 describe('finalCheckPrompt', () => {
   it('presents the original request, the plan and the range for the reviewer to judge the run by', () => {
-    const request = `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}`;
-    const plan = `# Plan\n\n${faker.lorem.paragraph()}`;
-    const range = `${faker.git.commitSha()}..HEAD`;
+    const input = setup({});
 
-    const prompt = finalCheckPrompt({ request, plan, range });
+    const prompt = finalCheckPrompt(input);
 
-    expect(prompt).toContain(request);
-    expect(prompt).toContain(plan);
-    expect(prompt).toContain(range);
-  });
-
-  it('gives the reviewer the verify command that passed in the sandbox for the run', () => {
-    const command = `npm run ${faker.word.verb()}`;
-
-    const prompt = finalCheckPrompt(setup({ verification: { command, passed: true } }));
-
-    expect(prompt).toContain(command);
-  });
-
-  it("shows the reviewer the tail of a failed verification's output, not its head", () => {
-    const command = `npm run ${faker.word.verb()}`;
-    const head = faker.string.alpha(2000);
-    const tail = faker.string.alpha(2000);
-
-    const prompt = finalCheckPrompt(
-      setup({ verification: { command, passed: false, output: `${head}${tail}` } }),
-    );
-
-    expect(prompt).toContain(`…${`${head}${tail}`.slice(-FINAL_CHECK_OUTPUT_TAIL)}`);
-    expect(prompt).not.toContain(head.slice(0, 500));
+    expect(prompt).toContain(input.request);
+    expect(prompt).toContain(input.plan);
+    expect(prompt).toContain(input.range);
+    expect(prompt.indexOf(input.request)).toBeLessThan(prompt.indexOf(input.plan));
   });
 
   it.each([true, false])(
-    'replaces absent verification guidance for a recorded result: %s',
+    'states the recorded command for the range whether it passed or not: %s',
     (passed) => {
-      const command = `npm run ${faker.lorem.slug()}`;
-      const output = faker.lorem.paragraph();
-      const input = setup({});
-      const absent = finalCheckPrompt(input);
-      const recorded = finalCheckPrompt({ ...input, verification: { command, passed, output } });
-      const absentGuidance = absent.split('\n').filter((line) => !recorded.includes(line));
+      const command = verifyCommand();
+      const input = setup({ verification: { command, passed, output: failure() } });
 
-      expect(absentGuidance.length).toBeGreaterThan(0);
-      expect(absent).not.toContain(command);
-      expect(recorded).toContain(command);
-      expect(recorded.includes(output)).toBe(!passed);
-      for (const line of absentGuidance) expect(recorded).not.toContain(line);
+      const lines = finalCheckPrompt(input).split('\n');
+
+      expect(lines.find((line) => line.includes(command))).toContain(input.range);
     },
   );
 
-  function setup(input: {
-    request?: string;
-    plan?: string;
-    range?: string;
-    verification?: { command?: string; passed: boolean; output?: string };
-  }) {
+  it('includes the output of a failed verification and leaves out that of a passed one', () => {
+    const command = verifyCommand();
+    const output = failure();
+
+    const failed = finalCheckPrompt(setup({ verification: { command, passed: false, output } }));
+    const passed = finalCheckPrompt(setup({ verification: { command, passed: true, output } }));
+
+    expect(failed).toContain(output);
+    expect(passed).not.toContain(output);
+  });
+
+  it('treats a verification without a command as no configured verification', () => {
+    const output = failure();
+    const input = setup({});
+
+    const prompt = finalCheckPrompt({ ...input, verification: { passed: false, output } });
+
+    expect(prompt).toBe(finalCheckPrompt(input));
+  });
+
+  it.each([FINAL_CHECK_OUTPUT_TAIL - 1, FINAL_CHECK_OUTPUT_TAIL])(
+    'keeps failed output of %i characters whole',
+    (length) => {
+      const output = faker.string.alphanumeric({ length });
+
+      const prompt = failedWith(output);
+
+      expect(prompt).toContain(output);
+      expect(prompt).not.toContain(`…${output}`);
+    },
+  );
+
+  it('cuts failed output past the limit to its marked tail', () => {
+    const output = faker.string.alphanumeric({ length: FINAL_CHECK_OUTPUT_TAIL + 1 });
+
+    const prompt = failedWith(output);
+
+    expect(prompt).toContain(`…${output.slice(-FINAL_CHECK_OUTPUT_TAIL)}`);
+    expect(prompt).not.toContain(output);
+  });
+
+  it('replaces the absent-verification guidance for a recorded result', () => {
+    const input = setup({});
+    const recorded = finalCheckPrompt({
+      ...input,
+      verification: { command: verifyCommand(), passed: faker.datatype.boolean() },
+    });
+
+    const absentGuidance = linesOnlyIn(finalCheckPrompt(input), recorded);
+
+    expect(absentGuidance).not.toEqual([]);
+    for (const line of absentGuidance) expect(recorded).not.toContain(line);
+  });
+
+  function failedWith(output: string) {
+    return finalCheckPrompt(
+      setup({ verification: { command: verifyCommand(), passed: false, output } }),
+    );
+  }
+
+  function setup(input: { verification?: FinalCheckVerification }) {
     return {
-      request: input.request ?? faker.lorem.paragraph(),
-      plan: input.plan ?? faker.lorem.paragraph(),
-      range: input.range ?? `${faker.git.commitSha()}..HEAD`,
+      request: `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}`,
+      plan: `# Plan\n\n${faker.lorem.paragraph()}`,
+      range: `${faker.git.commitSha()}..HEAD`,
       verification: input.verification,
     };
   }
 });
+
+function linesOnlyIn(text: string, other: string): string[] {
+  const otherLines = new Set(other.split('\n'));
+  return text.split('\n').filter((line) => !otherLines.has(line));
+}
+
+function verifyCommand() {
+  return `npm run ${faker.lorem.slug()}`;
+}
+
+function failure() {
+  return faker.lorem.paragraph();
+}

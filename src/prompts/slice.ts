@@ -1,5 +1,6 @@
+// Stryker disable StringLiteral: prompt wording is not under test
 import type { ChangedFile } from '../domain/protected-paths.js';
-import { earlierFeedback, type Slice } from '../domain/slice.js';
+import { earlierFeedback, type Slice, type VerificationRecord } from '../domain/slice.js';
 
 export interface CombinedReviewInput {
   slice: Slice;
@@ -191,17 +192,7 @@ function sliceReviewSections(
     `Slice: ${slice.title}`,
     `Description: ${slice.description}`,
     '',
-    slice.verification
-      ? `\`${slice.verification.command}\` passed in the sandbox for the commits in \`${range}\``
-      : 'No verify result is recorded (no verify command is configured). Use focused tests and lint',
-    ...(slice.verification
-      ? [
-          'jig owns full verification. Do not rerun the verify command or run a broader check',
-          '(including the same script without its arguments or a suite it skips), even when the request or repository',
-          'instructions ask for it. Judge this recorded result alongside the diff; use focused',
-          'checks to investigate a specific concern and report any remaining verification gaps.',
-        ]
-      : ['for the changed files and report what you checked and any remaining verification gaps.']),
+    ...recordedVerificationSection(slice.verification, range),
     'Do not run mutation testing as a side effect of review.',
     ...protectedChangesSection(protectedChanges),
     '',
@@ -227,6 +218,25 @@ function sliceReviewSections(
     'description nor a changed interface needs. Do not ask for either.',
     "If an earlier finding was disputed, check the implementer's evidence against the code.",
     'Drop the finding when that evidence holds; otherwise explain the remaining failure case.',
+  ];
+}
+
+function recordedVerificationSection(
+  verification: VerificationRecord | undefined,
+  range: string,
+): string[] {
+  if (!verification) {
+    return [
+      'No verify result is recorded (no verify command is configured). Use focused tests and lint',
+      'for the changed files and report what you checked and any remaining verification gaps.',
+    ];
+  }
+  return [
+    `\`${verification.command}\` passed in the sandbox for the commits in \`${range}\``,
+    'jig owns full verification. Do not rerun the verify command or run a broader check',
+    '(including the same script without its arguments or a suite it skips), even when the request or repository',
+    'instructions ask for it. Judge this recorded result alongside the diff; use focused',
+    'checks to investigate a specific concern and report any remaining verification gaps.',
   ];
 }
 

@@ -1,3 +1,4 @@
+// Stryker disable StringLiteral: prompt wording is not under test
 import type { DesignDocs } from '../domain/design-docs.js';
 import type { DesignFinding, DesignReReview, FindingDisposition } from '../domain/design-review.js';
 import type { FeaturePlan } from '../domain/run-state.js';
