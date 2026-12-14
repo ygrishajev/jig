@@ -40,6 +40,10 @@
     "refactor-leave-the-integration-only-2c289749": {
       "number": 148,
       "url": "https://github.com/ygrishajev/jig/pull/148"
+    },
+    "smoke-test-the-jig-command-line-in-a-29405879": {
+      "number": 149,
+      "url": "https://github.com/ygrishajev/jig/pull/149"
     }
   },
   "comments": {
