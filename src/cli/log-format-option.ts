@@ -4,7 +4,13 @@ import { z } from 'zod';
 import { type LogFormat, logFormatSchema } from '../ports/observability.js';
 
 /** The input of a command that takes `--log-format`; its input schema extends this one. */
-export const logFormatInputSchema = z.object({ logFormat: logFormatSchema });
+export const logFormatInputSchema = z.object({
+  logFormat: z.enum(logFormatSchema.options, {
+    errorMap: (_issue, { data }) => ({
+      message: `--log-format must be ${logFormatSchema.options.join(' or ')}, received '${String(data)}'`,
+    }),
+  }),
+});
 
 /**
  * Lists the choices in `--help` without commander's `.choices()`, which would also reject a value
