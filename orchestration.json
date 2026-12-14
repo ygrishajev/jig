@@ -24,6 +24,10 @@
     "refactor-leave-integration-only-code-out-b3ec57e4": {
       "number": 143,
       "url": "https://github.com/ygrishajev/jig/pull/143"
+    },
+    "test-prompts-stop-mutating-prompt-86245cf0": {
+      "number": 144,
+      "url": "https://github.com/ygrishajev/jig/pull/144"
     }
   },
   "comments": {
