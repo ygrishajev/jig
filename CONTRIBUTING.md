@@ -56,6 +56,9 @@ npm run secretlint
 
 Lint checks production functions for cyclomatic complexity above 10 (errors) and
 cognitive complexity above 15 (errors), using ESLint and SonarJS respectively.
+It rejects any comment in `src/`, `scripts/` and `tests/` other than a JSDoc block, as
+[clean code over comments](.claude/rules/clean-code-over-comments.md) requires, and ignores inline
+`eslint-disable` and other configuration comments, so a failing check is fixed, not suppressed.
 Duplication checks fail when jscpd finds duplicated production code with its default clone
 size settings; specs are excluded. Reports go to `reports/duplication/`, and coverage reports
 go to `coverage/`. Stryker remains the mutation-testing tool.

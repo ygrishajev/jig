@@ -57,9 +57,9 @@ failure scenario and the fix. Then put a marker at each line:
 ```
 
 Numbers continue from the highest `TODO(review-` already in `src`, so a number is never reused.
-Markers are the one exception to the no-inline-comments rule: they are temporary, and each is
-removed by its fix. When the user asks to commit, the markers go in a commit of their own:
-`refactor(dx): mark …`.
+Markers are the one exception to the no-inline-comments rule, and `jig/no-line-comments` lets them
+pass: they are temporary, and each is removed by its fix. When the user asks to commit, the markers
+go in a commit of their own: `refactor(dx): mark …`.
 
 ## 6. Explain and fix, one marker at a time
 
