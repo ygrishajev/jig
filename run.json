@@ -1,16 +1,37 @@
 {
   "runId": "fail-validation-when-production-code-7b124435",
+  "revision": 2,
+  "jigVersion": "1.11.2",
+  "savedAt": "2026-12-14T16:10:11.473Z",
+  "baseBranch": "main",
   "request": "# Fail validation when production code exports something only tests use\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nThe repository's validation fails when production code exports something that only tests use. A developer who wants to test internal code tests it through the code that calls it, or moves it into a module of its own that other code also imports. They don't widen a module's public surface just so a spec can reach it.\n\n## Why\n\nAn export that only specs import ties those specs to how a module is written inside. Renaming or inlining a private helper then breaks tests even though the program does the same thing. It also looks like part of the module's API, so other code may start depending on it. Today nothing catches this, and reviewers miss it.\n\n## Context: read this first\n\njig is a Node CLI written in TypeScript, tested with Vitest. Production code is `src/`; unit specs sit beside it as `*.spec.ts`, integration specs as `*.integration.spec.ts`. Shared test helpers live in `tests/support/`. The CLI entry point is `src/composition/main.ts` (`bin` in `package.json`). Developer tooling lives in `scripts/` and runs through tsx; `scripts/eslint-rules/` holds custom ESLint rules.\n\n`npm run validate` runs `scripts/validate.ts`, which runs the npm scripts listed in its `defaultChecks` array concurrently. CI runs `npm run validate -- --skip test:integration` on every pull request, so a check in `defaultChecks` is enforced on every PR. House rules are in `.claude/rules/`; read the ones covering the files you change, `testing-conventions.md` in particular.\n\n## Target\n\nUse [knip](https://knip.dev), a commonly used tool for unused exports; don't write a custom checker. In production mode (`--production`) knip leaves spec and test files out of the entry points. So an export that only specs import counts as unused, which is exactly the case this request is about.\n\n1. Add `knip` as a dev dependency and a `knip.json` (or `knip.config.ts`) at the repo root.\n2. Add `\"lint:exports\": \"knip --production --include exports\"` to `package.json`, and add `lint:exports` to `defaultChecks` in `scripts/validate.ts`.\n3. Resolve every finding the new check reports on the current code (see below).\n4. Document the check in `CONTRIBUTING.md`: add it to the list of what `npm run validate` runs and to the command list beside `npm run lint:dependencies`. Add one rule to `.claude/rules/testing-conventions.md`: production code does not export for tests; test through the caller, or move the code into a module of its own.\n\n### Configuration decisions\n\n- **Entry points:** `src/composition/main.ts`; `scripts/*.ts` and `scripts/eslint-rules/**/*.ts`, so that `src/` code imported by tooling (`scripts/validate.ts` imports `src/cli/`) counts as used. Config files (`vitest*.ts`, `eslint.config.*`, `.dependency-cruiser*.mjs`) are picked up by knip's plugins. Check that they are rather than listing them by hand.\n- **Project files:** `src/**/*.ts`. Specs and `tests/**` are test files, which production mode ignores on purpose.\n- **Only value exports.** `--include exports` leaves out exported types, unused files and unused dependencies. A type exported for a test builder's signature costs nothing at runtime and is out of scope. Unused files and dependencies are a different check; don't add them here.\n- **No blanket ignores.** No `ignore` patterns over folders and no `ignoreExportsUsedInFile` unless a finding proves it necessary. If one export genuinely has to stay, give the reason in a comment on that config entry.\n\n### Resolving current findings\n\nFor each export the check reports, do one of these, in this order of preference:\n\n- **Nothing uses it, specs included:** delete it.\n- **Only specs use it, and the behaviour can be reached through its caller:** remove the export and change the spec to go through the caller. For example, `tracingTelemetry` in `src/composition/run-runtime.ts`, if it is exported, can be tested through the `startTelemetry` that `runRuntimeFactory` builds, with telemetry on and off.\n- **Only specs use it, and it has enough logic of its own to test directly:** move it into its own module, imported by the production code that uses it. Its export is then real.\n\nDeleting is allowed.\n\n### Don't undo these\n\n- **The check belongs in `defaultChecks`, not `optInChecks`.** It is fast, and enforcement is the point. `optInChecks` is for slow checks like mutation testing.\n- **`--production` is what makes it a test-only-export check.** Without it, a spec's import counts as a use and the check finds only fully dead exports.\n- **Don't fix a finding by adding a production import of a test-only helper**, or by moving the helper into `tests/support/` while keeping the export in `src/`.\n\n## How to test\n\nThis is tool configuration; it gets no spec. Check it by hand once: export a function from a `src/` module, import it only from that module's spec, and confirm `npm run lint:exports` fails and names it. Then revert that change. Update existing specs only where resolving a finding changes what they import.\n\n## Done when\n\n- [ ] `npm run lint:exports` passes on the branch\n- [ ] an export from `src/` imported only by a spec makes `npm run lint:exports` fail (checked by hand, not committed)\n- [ ] `npm run validate -- --help` lists `lint:exports`, and `npm run validate` runs it by default\n- [ ] `CONTRIBUTING.md` and `.claude/rules/testing-conventions.md` describe the check and the rule\n- [ ] `npm run validate` passes\n\n\nSource: https://github.com/ygrishajev/jig/issues/113\n",
   "merge": false,
   "codePublication": "deferred",
-  "baseBranch": "main",
   "startingCommit": "fb04f36b5b125ab680ba5e8717b72d8e46056e04",
-  "jigVersion": "1.11.2",
-  "revision": 1,
-  "savedAt": "2026-12-14T16:09:04.708Z",
-  "diagnosticSequence": 0,
-  "phase": "context",
+  "context": {
+    "classification": "feature",
+    "repoSummary": "This is a TypeScript ESM CLI using npm/package-lock.json, tsx tooling, and Vitest. Knip is not installed or configured. scripts/validate.ts derives default execution, argument validation, and help choices from defaultChecks; routine checks run concurrently, followed by integration specs. CI already invokes validate with integration skipped, so adding lint:exports to defaultChecks enforces it on PRs. scripts/validate.integration.spec.ts hardcodes check names in both assertions and its generated package fixture; the fixture must accommodate the new default. Tooling imports production CLI helpers, so Knip entry points must include scripts alongside src/composition/main.ts. Existing plugin configuration includes eslint.config.js, vitest configs/workspaces, and two dependency-cruiser configs; plugin discovery needs verification. Restrict findings to value exports in src/**/*.ts using production mode. The request’s tracingTelemetry example is absent from current run-runtime.ts; its public factory and existing telemetry specs reflect newer wiring, so resolve actual Knip findings rather than assuming that example applies. CONTRIBUTING.md documents default validation but currently omits lint:dependencies from its command block. Update it and .claude/rules/testing-conventions.md, whose conventions require caller-facing behavior tests, setup functions, typed mocks/fakes, and no module mocking. Any extracted production modules must respect docs/ownership.md and dependency boundaries. Verify the check with the requested temporary spec-only import, then run help and full validation; no new checker spec is requested."
+  },
   "slices": [],
-  "agentCalls": [],
+  "diagnosticSequence": 0,
+  "agentCalls": [
+    {
+      "id": "fef8a406-ef6e-4b47-b706-cafb6c531f43",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-14T16:09:49.365Z",
+      "durationMs": 22060,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 18988,
+          "cacheRead": 46045,
+          "output": 597
+        }
+      }
+    }
+  ],
+  "phase": "planning",
   "codeRevision": "fb04f36b5b125ab680ba5e8717b72d8e46056e04"
 }
