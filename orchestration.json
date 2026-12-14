@@ -4,6 +4,10 @@
     "fail-validation-when-production-code-7b124435": {
       "number": 138,
       "url": "https://github.com/ygrishajev/jig/pull/138"
+    },
+    "stop-a-run-cleanly-when-its-run-lock-is-69ceb3e4": {
+      "number": 139,
+      "url": "https://github.com/ygrishajev/jig/pull/139"
     }
   },
   "comments": {
