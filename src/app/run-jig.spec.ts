@@ -309,16 +309,34 @@ describe('runJig over supplied capabilities', () => {
     expect(releases()).toEqual(['unlock']);
   });
 
-  it('starts no save after a step during which the lock is lost, and still cleans up', async () => {
-    const { run, saved, capabilities, releases } = setup({
-      phase: 'gate',
-      checkpoint: true,
-      lockLost: 'stepStarted',
+  it('lets a step under way when the lock is lost finish, then starts no save and cleans up', async () => {
+    const merging = aBarrier();
+    const mergeMayFinish = aBarrier();
+    const finishedMerges: Array<{ approved: string | undefined }> = [];
+    const merged = vi.fn<Workspace['mergeRunBranch']>(async (options) => {
+      merging.open();
+      await mergeMayFinish.opened;
+      finishedMerges.push(options);
+      return Result.ok();
+    });
+    const { run, lock, saved, capabilities, releases } = setup({
+      phase: 'merging',
+      config: { mergeMode: 'auto' },
+      workspace: mock<Workspace>({
+        isRunBranchMerged: async () => Result.ok(false),
+        mergeRunBranch: merged,
+      }),
     });
 
-    const result = await run();
+    const result = run();
+    await merging.opened;
+    lock.lose();
+    mergeMayFinish.open();
 
-    expect(result.isErr() && result.error).toBeInstanceOf(RunLockLost);
+    const outcome = await result;
+    expect(outcome.isErr() && outcome.error).toBeInstanceOf(RunLockLost);
+    expect(finishedMerges).toEqual(merged.mock.calls.map(([options]) => options));
+    expect(finishedMerges).toHaveLength(1);
     expect(saved()).toEqual([]);
     expect(capabilities.records.recordInvocation).not.toHaveBeenCalled();
     expect(releases()).toEqual(['closeSession', 'dispose', 'unlock']);
@@ -415,7 +433,8 @@ describe('runJig over supplied capabilities', () => {
       saved?: Result<void, RunStoreOperationFailed>;
       saveThrows?: Error;
       holdSave?: boolean;
-      lockLost?: 'before' | 'stepStarted' | 'closingSession' | 'recording';
+      lockLost?: 'before' | 'closingSession' | 'recording';
+      workspace?: Workspace;
       runStores?: string[];
     } = {},
   ) {
@@ -457,16 +476,12 @@ describe('runJig over supplied capabilities', () => {
       ...(input.checkpoint ? { designGate: 'checkpoint' as const } : {}),
     };
     const startedAt = faker.date.recent().getTime();
-    const events = new RunEvents();
-    events.on('event', (event) => {
-      if (event.type === 'stepStarted') loseLockAt('stepStarted');
-    });
     const scopeOver = (supplied: RunStore): RunScope => ({
       engineDependencies: {
-        ports: { agent: mock<AgentSession>(), workspace: mock<Workspace>() },
+        ports: { agent: mock<AgentSession>(), workspace: input.workspace ?? mock<Workspace>() },
         store: supplied,
         calls: new InMemoryPendingAgentCalls(),
-        events,
+        events: new RunEvents(),
         clock: { now: () => Date.now() },
         settings,
       },
