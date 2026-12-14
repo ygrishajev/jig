@@ -59,10 +59,5 @@
     "findings:ygrishajev/jig#144:test-prompts-stop-mutating-prompt-86245cf0:stuck:962e0ebe36a71bd769cb8d0cb682b5cf03f0e50f": "https://github.com/ygrishajev/jig/pull/144#issuecomment-7711432546",
     "findings:ygrishajev/jig#146:turn-house-rules-that-today-s-code-93db4dac:stuck:556d9e9e836ea9a626b5dc7a13b05bdbbace5557": "https://github.com/ygrishajev/jig/pull/146#issuecomment-7712552824"
   },
-  "owners": {
-    "smoke-test-the-jig-command-line-in-a-29405879": {
-      "token": "a59de8ee-bb82-42d4-b7b1-c40f9980ef97",
-      "expiresAt": 1797282052892
-    }
-  }
+  "owners": {}
 }
