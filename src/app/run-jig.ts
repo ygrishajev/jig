@@ -170,7 +170,6 @@ function runLock(
   };
 }
 
-/** A run that already lost its lock leaves no invocation record and reports no success. */
 function runLocked(
   capabilities: RunCapabilities,
   target: RunTarget,
