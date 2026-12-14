@@ -12,11 +12,11 @@ import type { FailureOutput } from '../with-error-handling.js';
 import { registerGithubCommands } from './github.js';
 
 describe('github implement command', () => {
-  it('describes a newly opened PR with its URL', async () => {
+  it('describes a newly opened PR ending with its URL, with nothing a draft adds', async () => {
     const { printedFor } = setup();
     const outcome = { kind: 'pullRequest', url: faker.internet.url(), reused: false } as const;
 
-    expect(await printedFor(outcome)).toContain(outcome.url);
+    expect((await printedFor(outcome)).endsWith(outcome.url)).toBe(true);
   });
 
   it('distinguishes a reused PR from a newly opened PR with the same URL', async () => {

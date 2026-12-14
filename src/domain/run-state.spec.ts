@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   aCompletionEvidence,
+  aFinalCheckResult,
   aFirstDesignReview,
   anAgentCall,
   anApprovedDesignReview,
@@ -21,7 +22,9 @@ import {
   runMerges,
   type RunPhase,
   runPhaseSchema,
+  runStageOf,
   runStateSchema,
+  runStopReason,
   startRun,
   stuckSlice,
 } from './run-state.js';
@@ -238,6 +241,51 @@ describe('stuckSlice', () => {
     const state = aRunState({ slices: statuses.map((status) => aSlice({ status })) });
 
     expect(stuckSlice(state)).toBeUndefined();
+  });
+});
+
+describe('runStopReason', () => {
+  it('gives a stuck run whose final check failed a reason', () => {
+    const state = aRunState({ phase: 'stuck', finalCheck: aFinalCheckResult({ verified: false }) });
+
+    expect(runStopReason(state)).toBeTruthy();
+  });
+
+  it('gives no reason to a stuck run whose final check passed, nor to a run that is not stuck', () => {
+    const passed = aRunState({
+      phase: 'stuck',
+      finalCheck: aFinalCheckResult({ verified: true, fulfilled: true }),
+    });
+    const describing = aRunState({
+      phase: 'describing',
+      finalCheck: aFinalCheckResult({ verified: false }),
+    });
+
+    expect([passed, describing].map(runStopReason)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('runStageOf', () => {
+  it.each<[string, RunPhase[]]>([
+    [
+      'plans from gathering context through the gate',
+      [
+        'context',
+        'planning',
+        'designing',
+        'reviewingDesign',
+        'revisingDesign',
+        'resolvingDesign',
+        'slicing',
+        'gate',
+      ],
+    ],
+    [
+      'delivers from the reuse check through the merge',
+      ['checkingReuse', 'finalCheck', 'describing', 'merging'],
+    ],
+  ])('%s as one stage', (_stage, phases) => {
+    expect(new Set(phases.map(runStageOf)).size).toBe(1);
   });
 });
 

@@ -168,62 +168,63 @@ const withDescription = withSettledDesign.extend({ prDescription: z.string() });
  * A run as it is saved and loaded. Each phase guarantees what the phases before it produced, so
  * a hand-edited or stale file that lacks it fails here, at the boundary, not in a later step.
  */
-export const runStateSchema = z.discriminatedUnion('phase', [
-  runFields.extend({ phase: runPhaseSchema.extract(['context']) }),
-  withContext.extend({ phase: runPhaseSchema.extract(['planning']) }),
-  withPlan.extend({ phase: runPhaseSchema.extract(['designing']) }),
-  withDocs.extend({
-    phase: runPhaseSchema.extract(['reviewingDesign']),
-    designReview: designReviewProgressAt.reReview.optional(),
-  }),
-  withDocs.extend({
-    phase: runPhaseSchema.extract(['revisingDesign']),
-    designReview: designReviewProgressAt.revision,
-  }),
-  withDocs.extend({
-    phase: runPhaseSchema.extract(['resolvingDesign']),
-    designReview: designReviewProgressAt.resolution,
-  }),
-  withSettledDesign.extend({
-    phase: runPhaseSchema.extract([
-      'slicing',
-      'gate',
-      'paused',
-      'slices',
-      'checkingReuse',
-      'finalCheck',
-      'describing',
-    ]),
-  }),
-  withDescription.extend({
-    phase: runPhaseSchema.extract(['merging', 'done', 'stuck']),
-  }),
-]);
+export const runStateSchema = z.lazy(() =>
+  z.discriminatedUnion('phase', [
+    runFields.extend({ phase: runPhaseSchema.extract(['context']) }),
+    withContext.extend({ phase: runPhaseSchema.extract(['planning']) }),
+    withPlan.extend({ phase: runPhaseSchema.extract(['designing']) }),
+    withDocs.extend({
+      phase: runPhaseSchema.extract(['reviewingDesign']),
+      designReview: designReviewProgressAt.reReview.optional(),
+    }),
+    withDocs.extend({
+      phase: runPhaseSchema.extract(['revisingDesign']),
+      designReview: designReviewProgressAt.revision,
+    }),
+    withDocs.extend({
+      phase: runPhaseSchema.extract(['resolvingDesign']),
+      designReview: designReviewProgressAt.resolution,
+    }),
+    withSettledDesign.extend({
+      phase: runPhaseSchema.extract([
+        'slicing',
+        'gate',
+        'paused',
+        'slices',
+        'checkingReuse',
+        'finalCheck',
+        'describing',
+      ]),
+    }),
+    withDescription.extend({
+      phase: runPhaseSchema.extract(['merging', 'done', 'stuck']),
+    }),
+  ]),
+);
 
 export type RunState = z.infer<typeof runStateSchema>;
 
 export function runStageOf(phase: RunPhase): RunStage | undefined {
-  return STAGE_OF_PHASE[phase];
+  const stageOfPhase: Record<RunPhase, RunStage | undefined> = {
+    context: 'planning',
+    planning: 'planning',
+    designing: 'planning',
+    reviewingDesign: 'planning',
+    revisingDesign: 'planning',
+    resolvingDesign: 'planning',
+    slicing: 'planning',
+    gate: 'planning',
+    paused: undefined,
+    slices: 'implementing',
+    checkingReuse: 'delivering',
+    finalCheck: 'delivering',
+    describing: 'delivering',
+    merging: 'delivering',
+    done: undefined,
+    stuck: undefined,
+  };
+  return stageOfPhase[phase];
 }
-
-const STAGE_OF_PHASE: Record<RunPhase, RunStage | undefined> = {
-  context: 'planning',
-  planning: 'planning',
-  designing: 'planning',
-  reviewingDesign: 'planning',
-  revisingDesign: 'planning',
-  resolvingDesign: 'planning',
-  slicing: 'planning',
-  gate: 'planning',
-  paused: undefined,
-  slices: 'implementing',
-  checkingReuse: 'delivering',
-  finalCheck: 'delivering',
-  describing: 'delivering',
-  merging: 'delivering',
-  done: undefined,
-  stuck: undefined,
-};
 
 /** Every slice commits onto this one branch, so the whole feature lands as one merge. */
 export function runBranchFor(runId: RunId): string {
@@ -262,9 +263,9 @@ export function stuckSlice(state: RunState): Slice | undefined {
   return state.slices.find((slice) => slice.status === 'stuck');
 }
 
+/** Every phase after `context` requires its `context`, so a run without one never left that phase. */
 export function canRecoverInitialCheckpoint(state: RunState): boolean {
   return (
-    state.phase === 'context' &&
     state.slices.length === 0 &&
     state.diagnosticSequence === 0 &&
     [

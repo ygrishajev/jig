@@ -76,6 +76,19 @@ describe('formatSummary', () => {
     );
   });
 
+  it('counts no tokens or cost for a run that has made no agent call', () => {
+    const summary = aMetricsSummary({ wholeRun: someAgentCallTotals({ calls: 0 }) });
+
+    expect(formatSummary(summary)).toMatch(/^whole run: 0 agent calls · this machine: /);
+  });
+
+  it('shows the time of a run shorter than a minute in seconds alone', () => {
+    const seconds = faker.number.int({ min: 1, max: 59 });
+    const thisMachine = someOperationalTotals({ durationMs: seconds * 1000, retries: 0 });
+
+    expect(formatSummary(aMetricsSummary({ thisMachine }))).toMatch(new RegExp(` · ${seconds}s$`));
+  });
+
   it('shows a reported zero cost as zero', () => {
     const summary = aMetricsSummary({ wholeRun: someAgentCallTotals({ calls: 1, costUsd: 0 }) });
 
