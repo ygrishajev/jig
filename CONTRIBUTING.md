@@ -83,7 +83,7 @@ rejects a unit spec that imports what it needs to do so. `vitest.workspace.ts` d
 unit and integration projects, by default. `npm test`, coverage, watch and mutation testing
 select `unit`; mutation testing leaves out `src/composition/main.ts`, `src/adapters/git/`,
 `src/adapters/sandcastle/private-clone-docker.ts`, `src/adapters/run-store/git-remote-run-store.ts` and
-`src/adapters/local-store/credentials-file.ts`, which only integration specs cover. The E2E script selects the full workspace with `--workspace vitest.workspace.ts --project e2e`.
+`src/adapters/local-store/credentials-file.ts` and `src/adapters/sandbox-image/docker-images.ts`, which only integration specs cover. The E2E script selects the full workspace with `--workspace vitest.workspace.ts --project e2e`.
 
 ## Live E2E
 
