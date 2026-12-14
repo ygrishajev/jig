@@ -50,6 +50,35 @@ const noGuardThrowInSpecs = {
   message: 'A guard in a spec is a bug in the test: panic() instead of throwing an Error.',
 };
 
+/** `.claude/rules/errors-as-values.md`: a function names the failures it can return. */
+const noBroadFailureType = {
+  selector:
+    'TSTypeReference[typeName.name="Result"] > TSTypeParameterInstantiation > :matches(TSUnknownKeyword, TSTypeReference[typeName.name="Error"]):nth-child(2)',
+  message:
+    'Choose a narrow failure type: name the failure classes this Result can hold, not unknown or Error.',
+};
+
+/** `.claude/rules/errors-as-values.md`: only the app's public entry, `src/app/api.ts`, re-exports. */
+const noReExport = {
+  selector: 'ExportNamedDeclaration[source], ExportAllDeclaration',
+  message: "Import a failure class from its owner; no module re-exports another's.",
+};
+
+/** `.claude/rules/testing-conventions.md` */
+const noErrEquality = {
+  selector:
+    'CallExpression[callee.property.name=/^(toEqual|toStrictEqual)$/] > CallExpression.arguments[callee.object.name="Result"][callee.property.name="err"]',
+  message:
+    "better-result's Err is iterable, so comparing it panics: check result.isErr(), then assert on result.error.",
+};
+
+/** `.claude/rules/testing-conventions.md` */
+const noSetupReturnType = {
+  selector:
+    'FunctionDeclaration[id.name="setup"][returnType], VariableDeclarator[id.name="setup"] > :matches(ArrowFunctionExpression, FunctionExpression)[returnType]',
+  message: 'Let setup infer its return type: drop the declared one.',
+};
+
 /** `.claude/rules/parse-input-at-the-edge.md` */
 const noCommanderParsing = {
   selector: 'CallExpression[callee.property.name=/^(argParser|choices)$/]',
@@ -138,7 +167,16 @@ export default tseslint.config(
   },
   {
     files: ['**/*.spec.ts'],
-    rules: { 'no-restricted-syntax': ['error', noDoubleCast, noGuardThrowInSpecs, ...specRules] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        noDoubleCast,
+        noGuardThrowInSpecs,
+        noErrEquality,
+        noSetupReturnType,
+        ...specRules,
+      ],
+    },
   },
   {
     files: ['src/**/*.spec.ts', 'scripts/**/*.spec.ts'],
@@ -167,12 +205,27 @@ export default tseslint.config(
   {
     files: ['src/**/*.ts'],
     ignores: ['src/**/*.spec.ts'],
-    rules: { 'no-restricted-syntax': ['error', noDoubleCast, noThrow] },
+    rules: {
+      'no-restricted-syntax': ['error', noDoubleCast, noThrow, noBroadFailureType, noReExport],
+    },
+  },
+  {
+    files: ['src/app/api.ts'],
+    rules: { 'no-restricted-syntax': ['error', noDoubleCast, noThrow, noBroadFailureType] },
   },
   {
     files: ['src/cli/**/*.ts'],
     ignores: ['src/**/*.spec.ts'],
-    rules: { 'no-restricted-syntax': ['error', noDoubleCast, noThrow, noCommanderParsing] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        noDoubleCast,
+        noThrow,
+        noBroadFailureType,
+        noReExport,
+        noCommanderParsing,
+      ],
+    },
   },
   {
     files: ['src/domain/**/*.ts', 'src/flow/**/*.ts', 'src/steps/**/*.ts'],
