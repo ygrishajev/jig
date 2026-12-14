@@ -325,7 +325,6 @@ interface Commit {
   message: string;
 }
 
-/** A clone and its remote as refs over one shared commit graph, the way git keeps them. */
 class FakeRemoteRunRepository implements RemoteRunRepository {
   readonly remote = faker.word.noun();
   readonly local = new Map<string, string>();

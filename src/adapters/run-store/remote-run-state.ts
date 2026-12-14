@@ -192,7 +192,6 @@ function worktreeWithCheckedOut(porcelain: string, ref: string): string | undefi
   return entry?.[0]?.replace(/^worktree /, '');
 }
 
-/** The one file a state commit holds. */
 const STATE_FILE = 'run.json';
 
 function parseState(shown: string, remote: string): Result<RunState, RunStateInvalid> {
