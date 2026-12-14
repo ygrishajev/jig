@@ -48,6 +48,7 @@ npm run test:coverage    # unit specs, Vitest V8, text + HTML + LCOV
 npm run format:check
 npm run test:mutation    # StrykerJS on unit specs, slow
 npm run test:mutation -- --mutate src/steps/slice.ts # one file
+npm run test:redundancy  # unit specs that may add nothing on this branch, slow
 npm run secretlint
 ```
 
@@ -56,6 +57,12 @@ cognitive complexity above 15 (errors), using ESLint and SonarJS respectively.
 Duplication checks fail when jscpd finds duplicated production code with its default clone
 size settings; specs are excluded. Reports go to `reports/duplication/`, and coverage reports
 go to `coverage/`. Stryker remains the mutation-testing tool.
+
+`npm run test:redundancy` runs Stryker on the sources this branch changes since it left local
+`main` — committed, uncommitted or untracked, plus the source beside each changed unit spec — as
+far as `mutate` in `stryker.conf.json` selects them. It lists the covering tests that kill no
+mutant and those whose every kill another test shares, each with its spec path and full name. The
+lists are advisory and never fail the command; a branch that changes no such source runs nothing.
 
 CI requires `npm run validate -- --skip test:integration` on every pull request. Integration specs
 run beside it in their own workflow, which reports a failure without blocking the merge, and again
