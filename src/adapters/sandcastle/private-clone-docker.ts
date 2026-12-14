@@ -91,6 +91,3 @@ function hostFor(docker: DockerCli): PrivateCloneHost {
     removeFile: (file) => rm(file, { force: true }),
   };
 }
-
-export type { DockerCli } from './private-clone-policy.js';
-export { shellQuote } from './private-clone-policy.js';
