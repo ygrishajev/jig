@@ -51,10 +51,5 @@
     "findings:ygrishajev/jig#144:test-prompts-stop-mutating-prompt-86245cf0:stuck:962e0ebe36a71bd769cb8d0cb682b5cf03f0e50f": "https://github.com/ygrishajev/jig/pull/144#issuecomment-7711432546",
     "findings:ygrishajev/jig#146:turn-house-rules-that-today-s-code-93db4dac:stuck:556d9e9e836ea9a626b5dc7a13b05bdbbace5557": "https://github.com/ygrishajev/jig/pull/146#issuecomment-7712552824"
   },
-  "owners": {
-    "test-answer-surviving-mutants-in-run-f19a2823": {
-      "token": "c18622e0-633e-4e8d-ac04-a81480f7723c",
-      "expiresAt": 1797280533698
-    }
-  }
+  "owners": {}
 }
