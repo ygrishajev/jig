@@ -109,7 +109,7 @@ function runSandbox(
 }
 
 /** Loads the tracing observer only when telemetry is on, so a run without it never imports OpenTelemetry. */
-export async function tracingTelemetry(
+async function tracingTelemetry(
   telemetry: Telemetry | undefined,
 ): Promise<RunTelemetry | undefined> {
   if (!telemetry) return undefined;

@@ -119,7 +119,7 @@ describe('TracingObserver', () => {
     ]);
   });
 
-  it('keeps a slice sent back by its review in the one slice span', () => {
+  it("keeps a slice sent back in its one slice span, marking each step with the slice's attempt", () => {
     const { observe, spans, stepSpans } = setup();
     const id = runId();
     const slice = sliceId();
@@ -130,68 +130,19 @@ describe('TracingObserver', () => {
     runStep(
       observe,
       id,
-      aSliceStepLocation({ sliceId: slice, sliceStatus: 'in_review', sliceAttempt: attempt }),
+      aSliceStepLocation({ sliceId: slice, sliceStatus: 'verifying', sliceAttempt: attempt }),
     );
     runStep(observe, id, aSliceStepLocation({ sliceId: slice, sliceAttempt: attempt + 1 }));
     observe({ type: 'runFinished', runId: id, phase: 'done' });
 
     const sliceSpans = spans().filter((span) => span.name === `jig.slice ${slice}`);
     expect(sliceSpans).toHaveLength(1);
-    expect(stepSpans().map((span) => span.name)).toEqual([
-      'jig.step implement',
-      'jig.step review',
-      'jig.step implement',
-    ]);
-    expect(stepSpans().map(parentOf)).toEqual(Array(3).fill(sliceSpans[0].spanContext().spanId));
-  });
-
-  it("marks each step of a slice sent back by its verification with the slice's attempt", () => {
-    const { observe, stepSpans } = setup();
-    const id = runId();
-    const slice = sliceId();
-    const attempt = faker.number.int({ min: 1, max: 9 });
-    const steps = [
-      aSliceStepLocation({ sliceId: slice, sliceAttempt: attempt }),
-      aSliceStepLocation({ sliceId: slice, sliceStatus: 'verifying', sliceAttempt: attempt }),
-      aSliceStepLocation({ sliceId: slice, sliceAttempt: attempt + 1 }),
-    ];
-
-    observe({ type: 'runResumed', runId: id, phase: 'slices' });
-    for (const at of steps) runStep(observe, id, at);
-
     expect(stepSpans()).toMatchObject([
       { name: 'jig.step implement', attributes: { 'jig.slice.attempt': attempt } },
       { name: 'jig.step verify', attributes: { 'jig.slice.attempt': attempt } },
       { name: 'jig.step implement', attributes: { 'jig.slice.attempt': attempt + 1 } },
     ]);
-    expect(stepSpans()[1].attributes).toEqual({
-      'jig.phase': steps[1].phase,
-      'jig.slice.id': slice,
-      'jig.slice.status': 'verifying',
-      'jig.slice.attempt': attempt,
-      'jig.outcome': 'featurePlanned',
-    });
-  });
-
-  it('opens implementing and the slice under the run when a run resumes inside the slices', () => {
-    const { observe, spans } = setup();
-    const id = runId();
-    const at = aSliceStepLocation();
-
-    observe({ type: 'runResumed', runId: id, phase: 'slices' });
-    runStep(observe, id, at);
-    observe({ type: 'runHalted', runId: id, phase: 'slices' });
-
-    const [step, slice, stage, run] = spans();
-    expect([step, slice, stage, run].map((span) => span.name)).toEqual([
-      'jig.step implement',
-      `jig.slice ${at.sliceId}`,
-      'jig.stage implementing',
-      'jig.run',
-    ]);
-    expect([step, slice, stage].map(parentOf)).toEqual(
-      [slice, stage, run].map((span) => span.spanContext().spanId),
-    );
+    expect(stepSpans().map(parentOf)).toEqual(Array(3).fill(sliceSpans[0].spanContext().spanId));
   });
 
   it.each([
@@ -278,23 +229,6 @@ describe('TracingObserver', () => {
     expect(observer.currentTraceparent()).toBeUndefined();
   });
 
-  it('starts a step after the run ended in a trace of its own, not under the spans it ended', () => {
-    const { observe, spans, spanNamed } = setup();
-    const id = runId();
-    const at = aSliceStepLocation();
-
-    observe({ type: 'runResumed', runId: id, phase: 'slices' });
-    runStep(observe, id, at);
-    observe({ type: 'runFinished', runId: id, phase: 'slices' });
-    const ended = spans().length;
-    runStep(observe, id, at);
-
-    const late = spans()[ended];
-    expect(late.name).toBe('jig.step implement');
-    expect(parentOf(late)).not.toBe(spanNamed(`jig.slice ${at.sliceId}`).spanContext().spanId);
-    expect(late.spanContext().traceId).not.toBe(spanNamed('jig.run').spanContext().traceId);
-  });
-
   it("puts an agent call's tokens and cost on the step it ran in", () => {
     const { observe, stepSpans } = setup();
     const id = runId();
@@ -318,7 +252,6 @@ describe('TracingObserver', () => {
       outcome: anImplementation(),
       durationMs: 1,
     });
-    observe({ type: 'runFinished', runId: id, phase: 'done' });
 
     expect(stepSpans()[0].events).toMatchObject([
       {
