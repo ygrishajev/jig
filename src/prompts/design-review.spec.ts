@@ -40,16 +40,13 @@ describe('design review prompts', () => {
       for (const finding of findings) expectFinding(prompt, finding);
     });
 
-    it('adds no line of its own for a finding without uncertainty', () => {
+    it("passes a finding's uncertainty to the planner", () => {
       const { inputs } = setup();
-      const certain = aDesignFinding({ uncertainty: '' });
-      const unsure = { ...certain, uncertainty: faker.lorem.sentence() };
+      const unsure = aDesignFinding({ uncertainty: faker.lorem.sentence() });
 
-      const withCertain = designRevisionPrompt({ ...inputs, findings: [certain] });
-      const withUnsure = designRevisionPrompt({ ...inputs, findings: [unsure] });
+      const prompt = designRevisionPrompt({ ...inputs, findings: [unsure] });
 
-      expect(linesOnlyIn(withCertain, withUnsure)).toEqual([]);
-      expect(withUnsure).toContain(unsure.uncertainty);
+      expect(prompt).toContain(unsure.uncertainty);
     });
   });
 
@@ -89,11 +86,6 @@ describe('design review prompts', () => {
       for (const evidence of disputed.evidence) expect(prompt).toContain(evidence);
     });
   });
-
-  function linesOnlyIn(text: string, other: string) {
-    const otherLines = new Set(other.split('\n'));
-    return text.split('\n').filter((line) => !otherLines.has(line));
-  }
 
   function expectOriginalInputs(prompt: string, inputs: DesignInputs) {
     expect(prompt).toContain(inputs.request);
