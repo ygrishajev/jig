@@ -71,10 +71,11 @@ describe('implementPrompt', () => {
     expect(prompt).not.toContain(earlier);
   });
 
-  it('gives the implementer the supplied verify command', () => {
+  it('gives the implementer the supplied verify command and renders no command without one', () => {
     const command = `npm run ${faker.lorem.slug()}`;
 
     expect(implementPrompt(aSlice(), command)).toContain(command);
+    expect(implementPrompt(aSlice())).not.toContain(String(undefined));
   });
 
   function setup(input: { rounds: string[] }) {

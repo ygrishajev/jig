@@ -35,6 +35,7 @@ describe('design review prompts', () => {
       const prompt = designRevisionPrompt({ ...inputs, findings });
 
       expectOriginalInputs(prompt, inputs);
+      expect(prompt).toContain(inputs.docs.design);
       expect(prompt).toContain(inputs.docs.plan);
       for (const finding of findings) expectFinding(prompt, finding);
     });
@@ -76,6 +77,9 @@ describe('design review prompts', () => {
       });
 
       expectOriginalInputs(prompt, inputs);
+      expect(prompt).toContain(reviewedDocs.design);
+      expect(prompt).toContain(inputs.docs.design);
+      expect(prompt.indexOf(reviewedDocs.design)).toBeLessThan(prompt.indexOf(inputs.docs.design));
       expect(prompt).toContain(reviewedDocs.plan);
       expect(prompt).toContain(inputs.docs.plan);
       expect(prompt.indexOf(reviewedDocs.plan)).toBeLessThan(prompt.indexOf(inputs.docs.plan));
