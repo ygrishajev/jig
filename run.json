@@ -1,8 +1,8 @@
 {
   "runId": "test-answer-surviving-mutants-in-run-f19a2823",
-  "revision": 5,
+  "revision": 6,
   "jigVersion": "1.11.2",
-  "savedAt": "2026-12-14T19:31:59.432Z",
+  "savedAt": "2026-12-14T19:32:52.047Z",
   "baseBranch": "main",
   "request": "# test: answer surviving mutants in run state and starting runs\n\nOne slice of a mutation-testing cleanup. **Treat this request as self-contained**: everything\nneeded is below. Don't assume access to any other issue.\n\n## Starts after\n\n- the fix that stops temp-directory cleanup from crashing mutation runs\n- the redundant-test command (`npm run test:redundancy`)\n\n## What\n\nEvery surviving mutant in the files below gets an answer: a test that catches it, simpler code\nwhere it can no longer exist, or a recorded reason it doesn't matter.\n\n## Why\n\nA survivor is a broken version of the code that the tests let through. Answering each one gives\ntests that pin real behaviour and removes code nothing depends on.\n\n## Context: read this first\n\njig is a Node CLI in TypeScript, tested with Vitest. Specs sit beside the code they cover\n(`slice.ts` → `slice.spec.ts`). Code receives its ports as arguments, and specs pass fakes, never\n`vi.mock`. Before editing, read `.claude/rules/testing-conventions.md`,\n`.claude/rules/errors-as-values.md` and `.claude/rules/clean-code-over-comments.md`. Ownership\nand allowed imports are in `docs/ownership.md`.\n\nMutation testing is StrykerJS 8.7 (`stryker.conf.json`, `\"coverageAnalysis\": \"perTest\"`), run\nagainst the `unit` Vitest project only. Stryker makes small changes to the source (mutants) and\nruns the covering tests. A mutant is killed if a test fails, survives if all pass, and has no\ncoverage if no test reaches it.\n\n## Target\n\n| File                         | Score | Survived | No coverage | Message text |\n| ---------------------------- | ----: | -------: | ----------: | -----------: |\n| `src/domain/run-state.ts`    |  84.0 |       23 |           2 |            4 |\n| `src/cli/commands/github.ts` |  68.6 |       11 |           0 |            9 |\n| `src/app/run-jig.ts`         |  88.7 |        7 |           0 |            2 |\n| `src/cli/commands/status.ts` |  83.3 |        7 |           0 |            4 |\n| `src/app/run-summary.ts`     |  91.5 |        6 |           0 |            2 |\n\n## Notable survivors\n\n- **`runStateSchema`, `run-state.ts:172-199`.** Emptying any branch's `runPhaseSchema.extract([...])`\n  survives, so no spec shows that a saved state with a given phase parses, or that one missing the\n  fields its phase requires is rejected. One spec per rule, not one per phase.\n- **`runStateSchema` crashes on import, `run-state.ts:171-199`.** The schema is a zod\n  discriminated union built when the module loads. A mutant that empties one of its phase options,\n  or empties the `'phase'` key, makes that build throw at import, before any test runs, so Stryker\n  records a runtime error instead of killed or survived: 15 runtime errors in the 2026-12-14 run.\n  Make such a mutant reach the tests, for example by building the schema on first use instead of at\n  import, so a broken option fails a parse spec. Keep the parse behaviour and the exported names.\n- **`runStopReason`, `run-state.ts:266`.**\n  `state.phase === 'stuck' && finalCheckFailed(state)` is never reached. A stuck run whose final\n  check failed after repair reports that reason; a stuck run without a failed final check, and a run\n  that isn't stuck, don't.\n- **`adoptingCodePublication`, `run-jig.ts:238`.**\n  `codePublication && !state.codePublication ? { ...state, codePublication } : state`. A saved run\n  without a publication mode adopts the requested one; a run that already has one keeps it; with no\n  request, the state is unchanged.\n- **`run-jig.ts:202, 208`.** The `RunRequestInvalid` errors can be replaced with empty objects\n  unnoticed: assert the error class on the returned `Err`.\n- **`github.ts:46`.** The command can print nothing and no test notices.\n  **`github.ts:64`.** `outcome.kind === 'draftPullRequest'` → `true` survives: a plain PR outcome\n  must not be described as a draft.\n- **`status.ts:25, 43, 49`.** The blocked-reason line appears only when the state has a reason.\n- **`run-summary.ts:19`.** `totals.calls === 0` returns early; **`run-summary.ts:78`.**\n  `minutes > 0`: below one minute the duration shows seconds only.\n\n## How to work\n\n```sh\nnpx stryker run --mutate \"src/domain/run-state.ts,src/cli/commands/github.ts,src/app/run-jig.ts,src/cli/commands/status.ts,src/app/run-summary.ts\"\n```\n\nOpen `reports/mutation/mutation.html` for the live list. For each survivor, in this order:\n\n1. **The behaviour isn't pinned.** Write a spec that asserts what the code decides: a\n   transition, a branch, a computed value, a returned `Err` and its fields, a call made to a port.\n2. **The mutant changes nothing because the code is redundant** (an optional chain on a value\n   that is always set, a fallback that never applies, a guard the types already guarantee).\n   Simplify or delete the code. This is preferred to a test that pins the redundancy.\n3. **The mutant only changes message text** (an error message, log message or label). Leave it.\n   The testing rules say message text isn't worth a test.\n4. **The mutant is equivalent and the code can't be made simpler.** Add\n   `// Stryker disable next-line <Mutator>: <reason>` on the line above.\n\nFor a no-coverage mutant: a unit spec reaches the code, or the code is deleted if nothing uses\nit. The one exception is a line that only binds the real process (`process.stdin`,\n`process.stdout`, `process.exit`), which unit specs can't reach: it may stay without coverage,\nand the pull request names it.\n\nThen check that the new tests add something:\n\n```sh\nnpm run test:redundancy\n```\n\n## Don't undo these\n\n- `--mutate` on the command line replaces the config's `mutate` list, exclusions included. Pass\n  only source files, never a spec.\n- Don't change `stryker.conf.json`, `tests/support/**` or any file outside Target and its specs.\n  Other slices of this cleanup run in parallel. If a spec needs a builder that doesn't exist,\n  build it in the spec. The one exception: when you delete code, remove its imports and calls\n  wherever they are.\n- Don't skip the `runStateSchema` mutants with a Stryker ignorer or a disable comment. That also\n  hides the phase-name mutants the specs already kill, and weakens the check.\n- Don't assert message text, prompt sentences or log lines.\n- Don't write a test that a mutant can't fail, or one that repeats another test's catch.\n\n## Done when\n\n- [ ] the Stryker run above leaves only message-text survivors and lines disabled with a reason\n- [ ] the Stryker run above reports 0 runtime errors\n- [ ] no-coverage is 0 for the files in Target, apart from process-binding lines named in the PR\n- [ ] `npm run test:redundancy` lists none of the tests this branch added or changed\n- [ ] `npm run validate` passes\n\n\n\nSource: https://github.com/ygrishajev/jig/issues/129\n",
   "merge": false,
@@ -34,7 +34,21 @@
       }
     ]
   },
-  "slices": [],
+  "slices": [
+    {
+      "id": "close-targeted-mutation-gaps",
+      "title": "test(dx): close targeted mutation gaps and verify test contribution",
+      "description": "Implements plan steps 1-6. Treat this request as self-contained. Strengthen verification of saved-state validation, run-start policy, CLI presentation and summary formatting while preserving public behavior. These changes form one reviewable mutation-cleanup outcome: schema construction, behavioral coverage and final redundancy checks must agree on the same revision.\n\nFrom the repository root, read the applicable .claude/rules/, docs/ownership.md and existing adjacent specs; inspect schema consumers and confirm the cleanup prerequisite and redundancy command. Establish the current inventory with the installed Stryker version using exactly: npx stryker run --mutate \"src/domain/run-state.ts,src/cli/commands/github.ts,src/app/run-jig.ts,src/cli/commands/status.ts,src/app/run-summary.ts\". Inspect reports/mutation/mutation.html and record every survivor, uncovered mutant and runtime error by location, mutation and behavior; do not rely on supplied counts. Classify message-only changes, behavioral gaps and potential redundancy separately.\n\nIn src/domain/run-state.ts, place the entire phase-discriminated union construction, including phase extraction, inside z.lazy. Preserve exported names, parsing methods, inferred input/output types and phase narrowing. Verify valid states retain parsed values and malformed saved states remain rejected through ordinary parsing assertions. Add acceptance or required-field coverage only where the inventory establishes a gap. Never exclude schema mutants or catch construction exceptions as a workaround.\n\nWith the owning specs, cover final-check stop-reason selection for stuck runs with failed verification, stuck runs without it and non-stuck runs, avoiding unrelated stuck-slice interference. In src/app/run-jig.ts, distinguish publication-mode adoption when saved mode is absent, preservation when it exists and no change when no mode is requested. Observe existing ports or results without exporting the helper. Preserve both invalid-request paths returning an Err containing RunRequestInvalid. Simplify proven redundant code rather than testing unreachable alternatives.\n\nThrough injected operations and print functions, verify successful GitHub outcomes print generated data and plain-PR outcomes omit draft-specific findings. Cover blocked-reason presence and absence using generated reasons and structural assertions, without fixed labels or log-line matching. Through formatSummary, cover zero-call accounting omission and seconds-only duration formatting; add boundary or rounding coverage only for distinct surviving mutations. Assert computed formatting rather than unrelated prose. Run affected unit specs after coherent changes and type checks for schema compatibility.\n\nRepeat the exact targeted mutation command and account for every remaining entry through a distinct behavioral assertion, redundant-code simplification, message-only classification or narrowly scoped equivalent-mutant exclusion with its reason. Reach uncovered behavior with unit specs or remove unused code. Record any genuine process-binding exception by file and line. Require zero runtime errors and investigate construction or harness failures.\n\nDone when npm run test:redundancy and npm run validate pass, no added or changed test is flagged as redundant, and targeted mutation evidence describes the final revision. Remove, combine or revise tests without distinct contribution, repeat affected checks, and refresh mutation evidence after any resulting source or test change. Keep the diff within the permitted files and preserve public behavior. The final handoff includes current mutation results, every remaining classification and exclusion reason, any named process-binding exception, redundancy results and validation results; report blockers explicitly.",
+      "order": 0,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    }
+  ],
   "diagnosticSequence": 0,
   "agentCalls": [
     {
@@ -96,12 +110,44 @@
       "usage": {
         "tokens": {
           "input": 37599,
-          "cacheRead": 108200,
-          "output": 419
+          "output": 419,
+          "cacheRead": 108200
+        }
+      }
+    },
+    {
+      "id": "481e26d8-b515-4053-b665-6a4370999a97",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-14T19:32:02.605Z",
+      "durationMs": 29632,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 6319,
+          "cacheRead": 66599,
+          "output": 1047
+        }
+      }
+    },
+    {
+      "id": "2e1c7fff-3064-493b-9341-b22e57d62cde",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-14T19:32:32.239Z",
+      "durationMs": 19765,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 855,
+          "cacheRead": 20131,
+          "output": 711
         }
       }
     }
   ],
-  "phase": "slicing",
+  "phase": "gate",
   "codeRevision": "40d7710281431ca375398e54957f177bf059b4fa"
 }
