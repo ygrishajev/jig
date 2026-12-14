@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { aRunState, aSlice, presetName, runId } from '../../../tests/support/builders.js';
-import { fakeStandardInput } from '../../../tests/support/fakes.js';
+import { fakeStandardInput } from '../../../tests/support/fake-standard-input.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { type JigOperations, type RunReport, RunRequestInvalid } from '../../app/api.js';
 import { runBranchFor, runStopReason } from '../../domain/run-state.js';

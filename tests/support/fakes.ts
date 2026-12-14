@@ -3,7 +3,6 @@ import { panic, Result } from 'better-result';
 import { execa } from 'execa';
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { vi } from 'vitest';
 import type { ZodType } from 'zod';
 
 import {
@@ -39,7 +38,6 @@ import {
 import type { GitCommandFailed } from '../../src/ports/git-failures.js';
 import type { Clock, EventSink } from '../../src/ports/observability.js';
 import type { PendingAgentCalls } from '../../src/ports/pending-agent-calls.js';
-import type { StandardInput } from '../../src/ports/request-inputs.js';
 import type { RunLock } from '../../src/ports/run-lock.js';
 import { RunLockLost } from '../../src/ports/run-state-failures.js';
 import type { RunStore, RunStoreFailure } from '../../src/ports/run-store.js';
@@ -278,13 +276,6 @@ export class SteppingClock implements Clock {
     this.current += this.stepMs;
     return this.current;
   }
-}
-
-export function fakeStandardInput({
-  text = faker.lorem.paragraph(),
-  isTerminal = false,
-}: { text?: string; isTerminal?: boolean } = {}): StandardInput {
-  return { isTerminal, readAll: vi.fn(async () => text) };
 }
 
 /**

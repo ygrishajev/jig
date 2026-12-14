@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { fakeStandardInput } from '../../tests/support/fakes.js';
+import { fakeStandardInput } from '../../tests/support/fake-standard-input.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { RunRequestInvalid } from '../app/api.js';
 import type { StandardInput } from '../ports/request-inputs.js';
