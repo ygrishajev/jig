@@ -59,12 +59,12 @@ Duplication checks fail when jscpd finds duplicated production code with its def
 size settings; specs are excluded. Reports go to `reports/duplication/`, and coverage reports
 go to `coverage/`. Stryker remains the mutation-testing tool.
 
-Export checks run Knip in production mode on [`knip.json`](knip.json). The CLI and the tooling
-scripts it names are the entries, and a value export they reach fails the check when only unit
-specs, integration specs or `tests/support/` import it: cover such a helper through its caller
-instead, as the [testing conventions](.claude/rules/testing-conventions.md#description) require.
-Knip's plugins find the ESLint, Vitest and dependency-cruiser configs as development files, so
-code only they reach, such as the rules in `scripts/eslint-rules/`, is outside the check.
+Export checks run Knip in production mode on [`knip.json`](knip.json). Its production entries are
+the CLI, the tooling scripts in `scripts/` and the custom ESLint rules in `scripts/eslint-rules/`,
+specs excluded, and a value export they reach fails the check when only unit specs, integration
+specs or `tests/support/` import it: cover such a helper through its caller instead, as the
+[testing conventions](.claude/rules/testing-conventions.md#description) require. Knip's plugins
+find the ESLint, Vitest and dependency-cruiser configs.
 
 CI requires `npm run validate -- --skip test:integration` on every pull request. Integration specs
 run beside it in their own workflow, which reports a failure without blocking the merge, and again

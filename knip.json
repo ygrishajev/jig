@@ -1,5 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/composition/main.ts!", "scripts/validate.ts!", "scripts/dependency-diff.ts!"],
+  "entry": [
+    "src/composition/main.ts!",
+    "scripts/*.ts!",
+    "scripts/eslint-rules/**/*.ts!",
+    "!**/*.spec.ts!"
+  ],
   "project": ["src/**/*.ts!", "scripts/**/*.ts!", "!**/*.spec.ts!"]
 }
