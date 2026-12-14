@@ -19,6 +19,8 @@ ruleTester.run('no-line-comments', noLineComments, {
     { code: '// @ts-ignore\nconst cap: number = "3";' },
     { code: '/* @ts-expect-error */\nconst cap: number = "3";' },
     { code: '// @ts-nocheck\nconst cap = 3;' },
+    { code: '// Stryker disable StringLiteral: prompt wording is not under test\nconst cap = 3;' },
+    { code: '// Stryker restore all\nconst cap = 3;' },
     { code: 'const cap = 3; // TODO(review-12): name the cap; extract it.' },
     { code: 'const url = "https://example.com"; const pattern = /a\\/\\/b/;' },
   ],
@@ -34,6 +36,7 @@ ruleTester.run('no-line-comments', noLineComments, {
       errors: [{ messageId: 'comment' }],
     },
     { code: '/* TODO(review-12): name the cap. */', errors: [{ messageId: 'comment' }] },
+    { code: '// Stryker made this cap', errors: [{ messageId: 'comment' }] },
     { code: '// TODO: name the cap\nconst cap = 3;', errors: [{ messageId: 'comment' }] },
     { code: '#!/usr/bin/env node\n// the cap\nconst cap = 3;', errors: [{ messageId: 'comment' }] },
     {
