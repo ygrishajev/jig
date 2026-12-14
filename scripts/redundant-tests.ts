@@ -33,7 +33,7 @@ export type MutationReport = z.infer<typeof mutationReportSchema>;
 
 const reportRedundantTests = withErrorHandling(() =>
   Result.gen(async function* () {
-    const changed = yield* Result.await(attempt('git failed', pathsChangedOnBranch));
+    const changed = yield* Result.await(pathsChangedOnBranch());
     const config = z.object({ mutate: z.array(z.string()) });
     const { mutate } = yield* Result.await(readJson('stryker.conf.json', config));
     const sources = sourcesToMutate(changed, mutate, existsSync);
@@ -60,12 +60,15 @@ function attempt<T>(what: string, work: () => Promise<T>): Outcome<T> {
 }
 
 /** `-z` keeps paths verbatim, where line output would quote unusual characters. */
-async function pathsChangedOnBranch(): Promise<string[]> {
-  const git = async (...args: string[]): Promise<string> => (await execa('git', args)).stdout;
-  const base = await git('merge-base', BASE_BRANCH, 'HEAD');
-  const changed = await git('diff', '-z', '--name-only', '--diff-filter=d', base);
-  const untracked = await git('ls-files', '-z', '--others', '--exclude-standard');
-  return `${changed}\0${untracked}`.split('\0').filter(Boolean);
+function pathsChangedOnBranch(): Outcome<string[]> {
+  const git = (...args: string[]): Outcome<string> =>
+    attempt(`git ${args.join(' ')} failed`, async () => (await execa('git', args)).stdout);
+  return Result.gen(async function* () {
+    const base = yield* Result.await(git('merge-base', BASE_BRANCH, 'HEAD'));
+    const changed = yield* Result.await(git('diff', '-z', '--name-only', '--diff-filter=d', base));
+    const untracked = yield* Result.await(git('ls-files', '-z', '--others', '--exclude-standard'));
+    return Result.ok(`${changed}\0${untracked}`.split('\0').filter(Boolean));
+  });
 }
 
 function readJson<T>(path: string, schema: z.ZodType<T>): Outcome<T> {
