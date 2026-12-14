@@ -33,7 +33,8 @@
   "refusalComments": {},
   "findingsComments": {
     "findings:ygrishajev/jig#139:stop-a-run-cleanly-when-its-run-lock-is-69ceb3e4:stuck:591884cd5eff910d9beaa051d80da60d496b4bd7": "https://github.com/ygrishajev/jig/pull/139#issuecomment-7707381958",
-    "findings:ygrishajev/jig#141:test-register-temp-directory-cleanup-61dcff0e:stuck:7e9b74003e3845631860024962b7f5b9731f94b1": "https://github.com/ygrishajev/jig/pull/141#issuecomment-7708127893"
+    "findings:ygrishajev/jig#141:test-register-temp-directory-cleanup-61dcff0e:stuck:7e9b74003e3845631860024962b7f5b9731f94b1": "https://github.com/ygrishajev/jig/pull/141#issuecomment-7708127893",
+    "findings:ygrishajev/jig#143:refactor-leave-integration-only-code-out-b3ec57e4:stuck:69d49f73306dd1f57c20606c9b0a8ab2f1a2054e": "https://github.com/ygrishajev/jig/pull/143#issuecomment-7711243495"
   },
   "owners": {
     "refactor-leave-integration-only-code-out-b3ec57e4": {
