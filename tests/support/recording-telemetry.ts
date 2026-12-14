@@ -82,7 +82,6 @@ export function recordingTelemetry({ holdShutdown = true }: { holdShutdown?: boo
     recordsPrecedeShutdown: () =>
       timeline.includes('shutdown') &&
       timeline.indexOf('shutdown') === timeline.lastIndexOf('record') + 1,
-    spanIds: () => exporter.getFinishedSpans().map((span) => span.spanContext().spanId),
     spanIdentities: () =>
       exporter.getFinishedSpans().map((span) => {
         const { traceId, spanId } = span.spanContext();

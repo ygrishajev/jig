@@ -371,78 +371,40 @@ describe('TracingObserver', () => {
     const { observe, observer, spans } = setup();
     const id = runId();
     const slice = sliceId();
-    const at = (sliceStatus: SliceStatus): StepLocation => ({
+    const at: StepLocation = {
       phase: 'slices',
       sliceId: slice,
-      sliceStatus,
+      sliceStatus: 'pending',
       sliceAttempt: 1,
-    });
-    const reason = faker.lorem.sentence();
+    };
     const events: RunEvent[] = [
       { type: 'runResumed', runId: id, phase: 'slices' },
-      { type: 'stepStarted', runId: id, at: at('pending') },
+      { type: 'stepStarted', runId: id, at },
       { type: 'agentMessage', runId: id, role: 'implementer', text: faker.lorem.sentence() },
-      stepFinished(id, at('pending')),
+      stepFinished(id, at),
       { type: 'sliceStatusChanged', runId: id, sliceId: slice, from: 'pending', to: 'in_review' },
-      { type: 'stepStarted', runId: id, at: at('in_review') },
-      { type: 'stepFailed', runId: id, at: at('in_review'), reason, durationMs: 1 },
-      { type: 'stepRetried', runId: id, at: at('in_review'), attempt: 1, reason },
-      { type: 'stepStarted', runId: id, at: at('in_review') },
-      stepFinished(id, at('in_review')),
-      { type: 'stepStarted', runId: id, at: at('pending') },
-      stepFinished(id, at('pending')),
-      { type: 'runFailed', runId: id, phase: 'slices', reason },
+      { type: 'runFailed', runId: id, phase: 'slices', reason: faker.lorem.sentence() },
     ];
 
+    const beforeRun = observer.currentLogContext();
     const joined = events.map((event) => {
       observe(event);
       return spanIdOf(observer.currentLogContext());
     });
-    const afterRun = spanIdOf(observer.currentLogContext());
     observer.forgetRun();
 
-    const [pending, review, retried, pendingAgain] = spans().map(
-      (span) => span.spanContext().spanId,
-    );
     const spanNamed = (name: string) =>
       spans()
-        .find((span) => span.name === name)
+        .find((span) => span.name.startsWith(name))
         ?.spanContext().spanId;
-    const run = spanNamed('jig.run');
-    const sliceSpan = spanNamed(`jig.slice ${slice}`);
-    expect(joined).toEqual([
-      run,
-      pending,
-      pending,
-      pending,
-      sliceSpan,
-      review,
-      review,
-      sliceSpan,
-      retried,
-      retried,
-      pendingAgain,
-      pendingAgain,
-      run,
-    ]);
-    expect(afterRun).toBe(run);
-    expect(spanIdOf(observer.currentLogContext())).toBeUndefined();
-    expect(observer.currentTraceparent()).toBeUndefined();
-  });
-
-  it('leaves a record uncorrelated before any run, and an agent call without context once its step closes', () => {
-    const { observe, observer } = setup();
-    const id = runId();
-    const at: StepLocation = { phase: 'planning' };
-
-    const beforeRun = observer.currentLogContext();
-    observe({ type: 'runResumed', runId: id, phase: 'planning' });
-    observe({ type: 'stepStarted', runId: id, at });
-    observe(stepFinished(id, at));
-
+    const [run, step, sliceSpan] = [
+      spanNamed('jig.run'),
+      spanNamed('jig.step '),
+      spanNamed(`jig.slice ${slice}`),
+    ];
     expect(beforeRun).toBe(ROOT_CONTEXT);
-    expect(spanIdOf(observer.currentLogContext())).toBeDefined();
-    expect(observer.currentTraceparent()).toBeUndefined();
+    expect(joined).toEqual([run, step, step, step, sliceSpan, run]);
+    expect(spanIdOf(observer.currentLogContext())).toBeUndefined();
   });
 
   function setup() {

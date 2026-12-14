@@ -127,19 +127,13 @@ when it panics. A cleanup failure after successful work is the result; after fai
 logged and the work's failure is kept (`reportCleanup` in `src/app/report-cleanup.ts`). The first
 panic propagates as thrown.
 
-A run releases its sandbox session, then its scope, then the lock; the runtime is disposed after
-the operation that opened it has finished, publication included.
+A run releases its sandbox session, then its scope, then the lock.
 `runRuntimeFactory` in `src/composition/run-runtime.ts` and `sandboxRuntimeFactory` in
-`src/composition/sandbox-runtime.ts` construct the adapters. Opening a runtime starts the
-command's telemetry from the parsed environment before its console log, through `openInvocation`
-in `src/composition/runtime-wiring.ts`, and opens no sandbox, image or run log; disposing it
-waits for telemetry to shut down, and a panic while it is built shuts telemetry down first. The
-OpenTelemetry SDK (`src/adapters/telemetry/open-telemetry.ts`) and the command's one
-`TracingObserver` (`src/observers/tracing-observer.ts`) are loaded only when telemetry is on. The
-observer hears each run's events before the logging and metrics observers, gives agent calls the
-open step's context and log records the span their event opened or ended; once the run's
-reporting is disposed, records join no span. `src/adapters/telemetry/log-destination.ts` turns each
-JSON log line into an OpenTelemetry log record. `acquireRunScope` in `src/app/run-scope.ts` decides the order
+`src/composition/sandbox-runtime.ts` construct the adapters; opening a runtime opens no sandbox,
+image or run log. `openInvocation` in `src/composition/runtime-wiring.ts` starts the command's
+telemetry before its console log and shuts it down when the runtime is disposed.
+`src/adapters/telemetry/log-destination.ts` turns each JSON log line into an OpenTelemetry log
+record. `acquireRunScope` in `src/app/run-scope.ts` decides the order
 over the parts composition supplies: the run's reporting (wired in
 `src/composition/observed-events.ts`), the sandbox start retried under `transientRetryPolicy`, the
 workspace, and the `EngineDependencies` built from them, with the run's `PendingAgentCalls`
