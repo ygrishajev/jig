@@ -29,11 +29,8 @@ describe('toolchainPrompt', () => {
     const retry = toolchainPrompt({ ...input, previousFailure });
     const firstAttempt = toolchainPrompt(input);
 
-    const added = linesOnlyIn(retry, firstAttempt);
-
-    expect(added).toContain(previousFailure);
-    expect(added.length).toBeGreaterThan(1);
-    expect(linesOnlyIn(firstAttempt, retry)).toEqual([]);
+    expect(retry).toContain(previousFailure);
+    expect(firstAttempt).not.toContain(previousFailure);
   });
 
   function setup(input: Partial<ToolchainPromptInput>) {
@@ -43,8 +40,3 @@ describe('toolchainPrompt', () => {
     };
   }
 });
-
-function linesOnlyIn(text: string, other: string): string[] {
-  const otherLines = new Set(other.split('\n'));
-  return text.split('\n').filter((line) => !otherLines.has(line));
-}

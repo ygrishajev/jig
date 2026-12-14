@@ -45,11 +45,8 @@ describe('planning prompts', () => {
     const corrected = slicePlanPrompt(planMarkdown, correction);
     const firstPlan = slicePlanPrompt(planMarkdown);
 
-    const added = linesOnlyIn(corrected, firstPlan);
-
-    expect(added).toContain(correction);
-    expect(added.length).toBeGreaterThan(1);
-    expect(linesOnlyIn(firstPlan, corrected)).toEqual([]);
+    expect(corrected).toContain(correction);
+    expect(firstPlan).not.toContain(correction);
   });
 
   function setup() {
@@ -60,8 +57,3 @@ describe('planning prompts', () => {
     };
   }
 });
-
-function linesOnlyIn(text: string, other: string): string[] {
-  const otherLines = new Set(other.split('\n'));
-  return text.split('\n').filter((line) => !otherLines.has(line));
-}

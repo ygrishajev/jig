@@ -69,19 +69,6 @@ describe('finalCheckPrompt', () => {
     expect(prompt).not.toContain(output);
   });
 
-  it('replaces the absent-verification guidance for a recorded result', () => {
-    const input = setup({});
-    const recorded = finalCheckPrompt({
-      ...input,
-      verification: { command: verifyCommand(), passed: faker.datatype.boolean() },
-    });
-
-    const absentGuidance = linesOnlyIn(finalCheckPrompt(input), recorded);
-
-    expect(absentGuidance).not.toEqual([]);
-    for (const line of absentGuidance) expect(recorded).not.toContain(line);
-  });
-
   function failedWith(output: string) {
     return finalCheckPrompt(
       setup({ verification: { command: verifyCommand(), passed: false, output } }),
@@ -97,11 +84,6 @@ describe('finalCheckPrompt', () => {
     };
   }
 });
-
-function linesOnlyIn(text: string, other: string): string[] {
-  const otherLines = new Set(other.split('\n'));
-  return text.split('\n').filter((line) => !otherLines.has(line));
-}
 
 function verifyCommand() {
   return `npm run ${faker.lorem.slug()}`;

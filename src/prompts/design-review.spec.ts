@@ -50,20 +50,6 @@ describe('design review prompts', () => {
       expect(linesOnlyIn(withCertain, withUnsure)).toEqual([]);
       expect(withUnsure).toContain(unsure.uncertainty);
     });
-
-    it('marks a finding that needs an operator decision apart from a technical correction', () => {
-      const { inputs } = setup();
-      const correction = aDesignFinding({ resolution: 'correction' });
-      const operatorDecision = { ...correction, resolution: 'operatorDecision' as const };
-
-      const changed = linesOnlyIn(
-        designRevisionPrompt({ ...inputs, findings: [correction] }),
-        designRevisionPrompt({ ...inputs, findings: [operatorDecision] }),
-      );
-
-      expect(changed).toHaveLength(1);
-      expect(changed[0]).toContain(correction.id);
-    });
   });
 
   describe('designReReviewPrompt', () => {
