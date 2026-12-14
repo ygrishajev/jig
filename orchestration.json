@@ -55,10 +55,5 @@
     "findings:ygrishajev/jig#144:test-prompts-stop-mutating-prompt-86245cf0:stuck:962e0ebe36a71bd769cb8d0cb682b5cf03f0e50f": "https://github.com/ygrishajev/jig/pull/144#issuecomment-7711432546",
     "findings:ygrishajev/jig#146:turn-house-rules-that-today-s-code-93db4dac:stuck:556d9e9e836ea9a626b5dc7a13b05bdbbace5557": "https://github.com/ygrishajev/jig/pull/146#issuecomment-7712552824"
   },
-  "owners": {
-    "refactor-leave-the-integration-only-2c289749": {
-      "token": "c7dc02a8-7359-4e42-805a-d6c2457d38d0",
-      "expiresAt": 1797281241627
-    }
-  }
+  "owners": {}
 }
