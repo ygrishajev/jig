@@ -12,38 +12,35 @@ import type { GitCommandFailed, RemoteUnavailable } from '../../ports/git-failur
 import { RunStateConflict, RunStateInvalid } from '../../ports/run-state-failures.js';
 import type { RunStore } from '../../ports/run-store.js';
 
-/** The git operations a remote run store makes, on this clone and its remote. */
 export interface RemoteRunRepository {
   readonly remote: string;
-  /** The commit each of `refs` points at on the remote, for those it has. */
-  listRemote(refs: string[]): Promise<Result<Map<string, string>, RemoteFailure>>;
+  listRemote(refs: string[]): Promise<Result<CommitByRef, RemoteFailure>>;
   fetch(refspecs: string[]): Promise<Result<void, RemoteFailure>>;
   revision(ref: string): Promise<string | undefined>;
   showFile(ref: string, file: string): Promise<Result<string, GitCommandFailed>>;
-  /** The files of the remote's `ref`, read without creating or moving a ref here. */
+  /** A peek promises to change nothing on this machine: no local ref may move, nor FETCH_HEAD. */
   peekRemoteFiles(
     ref: string,
   ): Promise<Result<Map<string, string> | undefined, RemoteFailure | GitCommandFailed>>;
   isAncestor(ancestor: string, descendant: string): Promise<Result<boolean, GitCommandFailed>>;
-  /** Points `ref` at `to` only while it still points at `expected`; `undefined` expects no ref. */
-  updateRef(
-    ref: string,
-    to: string,
-    expected: string | undefined,
-  ): Promise<Result<void, GitCommandFailed>>;
-  /** `git worktree list --porcelain`. */
-  listWorktrees(): Promise<Result<string, GitCommandFailed>>;
+  createRef(ref: string, at: string): Promise<Result<void, GitCommandFailed>>;
+  moveRef(ref: string, from: string, to: string): Promise<Result<void, GitCommandFailed>>;
+  listWorktreesPorcelain(): Promise<Result<string, GitCommandFailed>>;
   fastForwardWorktree(worktree: string, to: string): Promise<Result<void, GitCommandFailed>>;
-  /** Commits `contents` as the only file on top of `ref` and moves `ref` to that commit. */
   commitFile(
     ref: string,
     file: string,
     contents: string,
     message: string,
   ): Promise<Result<string, GitCommandFailed>>;
-  /** Pushes every update or none. */
+  /**
+   * All or nothing, so the remote never holds a run's state without the branch it describes, and
+   * a refused lease on either ref leaves both as the concurrent writer left them.
+   */
   pushLeased(updates: LeasedUpdate[]): Promise<Result<void, RemoteFailure>>;
 }
+
+type CommitByRef = Map<string, string>;
 
 type RemoteFailure = RunStateConflict | RemoteUnavailable;
 
@@ -156,7 +153,7 @@ function catchUpRunBranch(
 ): Promise<Result<void, RunStateConflict | GitCommandFailed>> {
   return Result.gen(async function* () {
     const local = await repository.revision(branchRef(runId));
-    if (!local) return repository.updateRef(branchRef(runId), remoteHead, undefined);
+    if (!local) return repository.createRef(branchRef(runId), remoteHead);
     const remoteIsAncestor = yield* Result.await(repository.isAncestor(remoteHead, local));
     if (remoteIsAncestor) return Result.ok();
     const localIsAncestor = yield* Result.await(repository.isAncestor(local, remoteHead));
@@ -179,11 +176,11 @@ function fastForward(
   to: string,
 ): Promise<Result<void, GitCommandFailed>> {
   return Result.gen(async function* () {
-    const worktrees = yield* Result.await(repository.listWorktrees());
+    const worktrees = yield* Result.await(repository.listWorktreesPorcelain());
     const worktree = worktreeWithCheckedOut(worktrees, branchRef(runId));
     return worktree
       ? repository.fastForwardWorktree(worktree, to)
-      : repository.updateRef(branchRef(runId), to, from);
+      : repository.moveRef(branchRef(runId), from, to);
   });
 }
 
