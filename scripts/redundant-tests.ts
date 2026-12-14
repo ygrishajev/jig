@@ -37,6 +37,7 @@ const mutationReportSchema = z.object({
     z.object({
       mutants: z.array(
         z.object({
+          status: z.string(),
           killedBy: z.array(z.string()).optional(),
           coveredBy: z.array(z.string()).optional(),
         }),
@@ -67,9 +68,13 @@ const reportRedundantTests = withErrorHandling(() =>
 function pathsChangedOnBranch(): Promise<Result<string[], RedundancyCheckFailed>> {
   return Result.gen(async function* () {
     const base = yield* Result.await(git(['merge-base', BASE_BRANCH, 'HEAD']));
-    const changed = yield* Result.await(git(['diff', '--name-only', base]));
-    const untracked = yield* Result.await(git(['ls-files', '--others', '--exclude-standard']));
-    return Result.ok([...lines(changed), ...lines(untracked)]);
+    const changed = yield* Result.await(
+      git(['diff', '-z', '--name-only', '--diff-filter=d', base]),
+    );
+    const untracked = yield* Result.await(
+      git(['ls-files', '-z', '--others', '--exclude-standard']),
+    );
+    return Result.ok([...nulSeparated(changed), ...nulSeparated(untracked)]);
   });
 }
 
@@ -80,8 +85,9 @@ function git(args: string[]): Promise<Result<string, RedundancyCheckFailed>> {
   });
 }
 
-function lines(output: string): string[] {
-  return output.split('\n').filter(Boolean);
+/** `-z` output: paths verbatim, where line output would quote unusual characters. */
+function nulSeparated(output: string): string[] {
+  return output.split('\0').filter(Boolean);
 }
 
 async function strykerMutatePatterns(): Promise<Result<string[], RedundancyCheckFailed>> {
@@ -152,11 +158,14 @@ function mutationReport(): Promise<Result<MutationReport, RedundancyCheckFailed>
  */
 export function classifyTests(report: MutationReport): TestRedundancy {
   const mutants = Object.values(report.files).flatMap(({ mutants }) => mutants);
-  const killers = new Set(mutants.flatMap(({ killedBy = [] }) => killedBy));
-  const soleKillers = new Set(
-    mutants.flatMap(({ killedBy = [] }) => (killedBy.length === 1 ? killedBy : [])),
+  const killerSets = mutants
+    .filter(({ status }) => status === 'Killed')
+    .map(({ killedBy = [] }) => new Set(killedBy));
+  const killers = new Set(killerSets.flatMap((ids) => [...ids]));
+  const soleKillers = new Set(killerSets.flatMap((ids) => (ids.size === 1 ? [...ids] : [])));
+  const reaching = new Set(
+    mutants.flatMap(({ killedBy = [], coveredBy = [] }) => [...killedBy, ...coveredBy]),
   );
-  const reaching = new Set([...killers, ...mutants.flatMap(({ coveredBy = [] }) => coveredBy)]);
   const tests = Object.entries(report.testFiles)
     .flatMap(([file, { tests }]) => tests.map((test) => ({ ...test, file })))
     .filter((test) => reaching.has(test.id))

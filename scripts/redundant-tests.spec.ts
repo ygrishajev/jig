@@ -7,7 +7,7 @@ describe('classifyTests', () => {
   it('lists a test that reaches a mutant but kills none', () => {
     const [covering, killing] = [aTest(), aTest()];
     const { redundancy } = setup({
-      mutants: [{ killedBy: [killing.id], coveredBy: [covering.id, killing.id] }],
+      mutants: [aKilledMutant({ killedBy: [killing.id], coveredBy: [covering.id, killing.id] })],
       tests: [covering, killing],
     });
 
@@ -18,7 +18,10 @@ describe('classifyTests', () => {
   it('lists a test whose every kill another test also makes', () => {
     const [shared, unique] = [aTest(), aTest()];
     const { redundancy } = setup({
-      mutants: [{ killedBy: [shared.id, unique.id] }, { killedBy: [unique.id] }],
+      mutants: [
+        aKilledMutant({ killedBy: [shared.id, unique.id] }),
+        aKilledMutant({ killedBy: [unique.id] }),
+      ],
       tests: [shared, unique],
     });
 
@@ -26,10 +29,32 @@ describe('classifyTests', () => {
     expect(redundancy.killingNothing).toEqual([]);
   });
 
+  it('counts a test named twice on a mutant as its sole killer', () => {
+    const killing = aTest();
+    const { redundancy } = setup({
+      mutants: [aKilledMutant({ killedBy: [killing.id, killing.id] })],
+      tests: [killing],
+    });
+
+    expect(redundancy).toEqual({ killingNothing: [], killingOnlyShared: [] });
+  });
+
+  it('counts no kill on a mutant whose status is not Killed', () => {
+    const tests = [aTest({ file: 'src/a.spec.ts' }), aTest({ file: 'src/b.spec.ts' })];
+    const ids = tests.map(({ id }) => id);
+    const { redundancy } = setup({
+      mutants: [{ status: 'Timeout', killedBy: ids, coveredBy: ids }],
+      tests,
+    });
+
+    expect(redundancy.killingNothing).toEqual(tests.map(referenceTo));
+    expect(redundancy.killingOnlyShared).toEqual([]);
+  });
+
   it('leaves out a test that reaches no mutated source', () => {
     const [unrelated, killing] = [aTest(), aTest()];
     const { redundancy } = setup({
-      mutants: [{ killedBy: [killing.id], coveredBy: [killing.id] }],
+      mutants: [aKilledMutant({ killedBy: [killing.id], coveredBy: [killing.id] })],
       tests: [unrelated, killing],
     });
 
@@ -43,7 +68,10 @@ describe('classifyTests', () => {
       aTest({ file: first, name: 'b' }),
       aTest({ file: first, name: 'a' }),
     ];
-    const { redundancy } = setup({ mutants: [{ coveredBy: tests.map(({ id }) => id) }], tests });
+    const { redundancy } = setup({
+      mutants: [{ status: 'NoCoverage', coveredBy: tests.map(({ id }) => id) }],
+      tests,
+    });
 
     expect(redundancy.killingNothing).toEqual([
       { file: first, name: 'a' },
@@ -52,7 +80,11 @@ describe('classifyTests', () => {
     ]);
   });
 
-  function setup(input: { mutants: MutationReport['files'][string]['mutants']; tests: ATest[] }) {
+  function aKilledMutant(attribution: Omit<Mutant, 'status'>): Mutant {
+    return { status: 'Killed', ...attribution };
+  }
+
+  function setup(input: { mutants: Mutant[]; tests: ATest[] }) {
     const testFiles: MutationReport['testFiles'] = {};
     for (const { file, id, name } of input.tests) {
       testFiles[file] ??= { tests: [] };
@@ -113,6 +145,8 @@ describe('sourcesToMutate', () => {
     return { selected: sourcesToMutate(input.changed, patterns, (path) => files.has(path)) };
   }
 });
+
+type Mutant = MutationReport['files'][string]['mutants'][number];
 
 interface ATest {
   id: string;
