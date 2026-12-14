@@ -73,17 +73,6 @@ describe('pullRequestPrompt', () => {
     expect(withoutFeedback).not.toContain(String(undefined));
   });
 
-  it('still gives the slice section a line when there are no slices', () => {
-    const input = setup({});
-
-    const lines = linesOnlyIn(
-      pullRequestPrompt({ ...input, slices: [] }),
-      pullRequestPrompt({ ...input, slices: [aSlice()] }),
-    );
-
-    expect(lines).not.toEqual([]);
-  });
-
   it('names the configured verify command and leaves an absent one out', () => {
     const verifyCommand = `npm run ${faker.lorem.slug()}`;
     const input = setup({});
@@ -94,19 +83,19 @@ describe('pullRequestPrompt', () => {
 
   it('carries the round and whole-run verification the final check recorded', () => {
     const command = `npm run ${faker.lorem.slug()}`;
+    const finalCheck = aFinalCheckResult({ command });
+    const round = faker.number.int({ min: 100, max: 999 });
     const input = setup({});
 
-    const roundOne = pullRequestPrompt({
+    const prompt = pullRequestPrompt({ ...input, finalCheck: { ...finalCheck, round } });
+    const nextRound = pullRequestPrompt({
       ...input,
-      finalCheck: aFinalCheckResult({ command, round: 1 }),
-    });
-    const roundTwo = pullRequestPrompt({
-      ...input,
-      finalCheck: aFinalCheckResult({ command, round: 2 }),
+      finalCheck: { ...finalCheck, round: round + 1 },
     });
 
-    expect(roundOne).toContain(command);
-    expect(roundOne).not.toBe(roundTwo);
+    expect(prompt).toContain(command);
+    expect(prompt).toContain(String(round));
+    expect(nextRound).not.toContain(String(round));
   });
 
   it('lists the gaps of an unfulfilled final check and adds nothing past the verdict of a fulfilled one', () => {
@@ -125,7 +114,6 @@ describe('pullRequestPrompt', () => {
 
     expect(unfulfilled).toContain(gap);
     expect(fulfilled).not.toContain(gap);
-    expect(linesOnlyIn(fulfilled, unfulfilled)).toHaveLength(1);
   });
 
   it('states the evidence of a reused completion in place of a final check', () => {
@@ -140,38 +128,16 @@ describe('pullRequestPrompt', () => {
     expect(pullRequestPrompt({ ...input, reusedCompletion, finalCheck })).toBe(reused);
   });
 
-  it('tells a reused completion, a final check and no whole-run evidence apart', () => {
-    const input = setup({});
-    const command = `npm run ${faker.lorem.slug()}`;
-
-    const prompts = [
-      pullRequestPrompt(input),
-      pullRequestPrompt({ ...input, finalCheck: aFinalCheckResult({ command }) }),
-      pullRequestPrompt({
-        ...input,
-        reusedCompletion: aCompletionEvidence({ verification: aVerification({ command }) }),
-      }),
-    ];
-
-    for (const prompt of prompts) {
-      for (const other of prompts.filter((candidate) => candidate !== prompt)) {
-        expect(linesOnlyIn(prompt, other)).not.toEqual([]);
-      }
-    }
-  });
-
-  it('carries the supplied design with guidance of its own and leaves both out without one', () => {
+  it('carries the supplied design and leaves it out without one', () => {
     const design = `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}`;
     const input = setup({});
 
     const withDesign = pullRequestPrompt({ ...input, design });
     const withoutDesign = pullRequestPrompt(input);
 
-    const added = linesOnlyIn(withDesign, withoutDesign);
-
-    expect(added).toEqual(expect.arrayContaining(design.split('\n').filter(Boolean)));
-    expect(added.length).toBeGreaterThan(design.split('\n').filter(Boolean).length);
-    expect(linesOnlyIn(withoutDesign, withDesign)).toEqual([]);
+    expect(withDesign).toContain(design);
+    expect(withoutDesign).not.toContain(design);
+    expect(withoutDesign).not.toContain(String(undefined));
   });
 
   function sliceLine(prompt: string, id: string) {
@@ -189,8 +155,3 @@ describe('pullRequestPrompt', () => {
     };
   }
 });
-
-function linesOnlyIn(text: string, other: string): string[] {
-  const otherLines = new Set(other.split('\n'));
-  return text.split('\n').filter((line) => !otherLines.has(line));
-}

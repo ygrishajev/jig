@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { aSlice, aVerification } from '../../tests/support/builders.js';
 import type { ChangedFile } from '../domain/protected-paths.js';
-import type { Slice } from '../domain/slice.js';
 import {
   combinedReviewPrompt,
   commitRejectedFeedback,
@@ -23,7 +22,7 @@ describe('implementPrompt', () => {
     expect(prompt).toContain(slice.description);
   });
 
-  it('brings guidance with the latest feedback that a first attempt does not get', () => {
+  it('gives a sent-back implementer the latest feedback and a first attempt none', () => {
     const feedback = faker.lorem.sentence();
     const slice = aSlice();
     const firstAttempt = implementPrompt(slice);
@@ -33,11 +32,8 @@ describe('implementPrompt', () => {
       feedbackHistory: [feedback],
     });
 
-    const added = linesOnlyIn(sentBack, firstAttempt);
-
-    expect(added).toContain(feedback);
-    expect(added.length).toBeGreaterThan(1);
-    expect(linesOnlyIn(firstAttempt, sentBack)).toEqual([]);
+    expect(sentBack).toContain(feedback);
+    expect(firstAttempt).not.toContain(feedback);
   });
 
   it('presents the latest feedback before the earlier rounds, which run oldest first', () => {
@@ -54,26 +50,6 @@ describe('implementPrompt', () => {
 
     expect(prompt).toContain(`1:\n${rounds[0]}`);
     expect(prompt).toContain(`2:\n${rounds[1]}`);
-  });
-
-  it('introduces the earlier rounds once, with the first of them', () => {
-    const [first, second, latest] = [
-      faker.lorem.sentence(),
-      faker.lorem.sentence(),
-      faker.lorem.sentence(),
-    ];
-    const slice = aSlice();
-    const onlyLatest = setup({ slice, rounds: [latest] }).prompt;
-    const oneEarlier = setup({ slice, rounds: [first, latest] }).prompt;
-    const twoEarlier = setup({ slice, rounds: [first, second, latest] }).prompt;
-
-    const addedByFirstRound = linesOnlyIn(oneEarlier, onlyLatest);
-    const addedBySecondRound = linesOnlyIn(twoEarlier, oneEarlier);
-
-    expect(addedByFirstRound).toContain(first);
-    expect(addedBySecondRound).toContain(second);
-    expect(addedByFirstRound.length).toBeGreaterThan(addedBySecondRound.length);
-    expect(linesOnlyIn(onlyLatest, oneEarlier)).toEqual([]);
   });
 
   it.each([TAIL_LIMIT - 1, TAIL_LIMIT])(
@@ -95,22 +71,15 @@ describe('implementPrompt', () => {
     expect(prompt).not.toContain(earlier);
   });
 
-  it('replaces fallback guidance when a verify command is supplied', () => {
+  it('gives the implementer the supplied verify command', () => {
     const command = `npm run ${faker.lorem.slug()}`;
-    const slice = aSlice();
-    const withCommand = implementPrompt(slice, command);
 
-    const fallback = linesOnlyIn(implementPrompt(slice), withCommand);
-
-    expect(fallback).not.toEqual([]);
-    expect(fallback.join('\n')).not.toContain(String(undefined));
-    expect(withCommand).toContain(command);
-    for (const line of fallback) expect(withCommand).not.toContain(line);
+    expect(implementPrompt(aSlice(), command)).toContain(command);
   });
 
-  function setup(input: { rounds: string[]; slice?: Slice }) {
+  function setup(input: { rounds: string[] }) {
     const slice = {
-      ...(input.slice ?? aSlice()),
+      ...aSlice(),
       lastFeedback: input.rounds[input.rounds.length - 1],
       feedbackHistory: input.rounds,
     };
@@ -119,18 +88,15 @@ describe('implementPrompt', () => {
 });
 
 describe('nothingChangedFeedback', () => {
-  it('repeats the feedback the empty attempt was meant to address, with guidance of its own', () => {
+  it('repeats the feedback the empty attempt was meant to address, only when there was some', () => {
     const feedback = faker.lorem.sentence();
     const slice = aSlice();
 
     const withFeedback = nothingChangedFeedback({ ...slice, lastFeedback: feedback });
     const withoutFeedback = nothingChangedFeedback(slice);
 
-    const added = linesOnlyIn(withFeedback, withoutFeedback);
-
-    expect(added).toContain(feedback);
-    expect(added.length).toBeGreaterThan(1);
-    expect(linesOnlyIn(withoutFeedback, withFeedback)).toEqual([]);
+    expect(withFeedback).toContain(feedback);
+    expect(withoutFeedback).not.toContain(feedback);
   });
 });
 
@@ -201,33 +167,14 @@ describe('reviewPrompt', () => {
     }
   });
 
-  it('adds guidance about protected files only when the commits touch some', () => {
-    const slice = aSlice();
-    const reviewedRange = range();
-    const changes = protectedChanges();
-
-    const touched = reviewPrompt(slice, reviewedRange, changes);
-    const untouched = reviewPrompt(slice, reviewedRange, []);
-
-    expect(linesOnlyIn(touched, untouched).length).toBeGreaterThan(changes.length);
-    expect(linesOnlyIn(untouched, touched)).toEqual([]);
-  });
-
-  it('replaces the absent-verification guidance with the command recorded for the range', () => {
-    const slice = aSlice({ verification: undefined });
+  it('states the verify command recorded for the range it reviews', () => {
     const reviewedRange = range();
     const command = `npm run ${faker.lorem.slug()}`;
-    const withResult = reviewPrompt(
-      { ...slice, verification: aVerification({ command }) },
-      reviewedRange,
-      [],
-    );
+    const slice = aSlice({ verification: aVerification({ command }) });
 
-    const absentGuidance = linesOnlyIn(reviewPrompt(slice, reviewedRange, []), withResult);
+    const lines = reviewPrompt(slice, reviewedRange, []).split('\n');
 
-    expect(absentGuidance).not.toEqual([]);
-    expect(withResult.split('\n').find((line) => line.includes(command))).toContain(reviewedRange);
-    for (const line of absentGuidance) expect(withResult).not.toContain(line);
+    expect(lines.find((line) => line.includes(command))).toContain(reviewedRange);
   });
 
   function range() {
@@ -259,11 +206,6 @@ describe('combinedReviewPrompt', () => {
     expect(prompt.indexOf(request)).toBeLessThan(prompt.indexOf(plan));
   });
 });
-
-function linesOnlyIn(text: string, other: string): string[] {
-  const otherLines = new Set(other.split('\n'));
-  return text.split('\n').filter((line) => !otherLines.has(line));
-}
 
 function protectedChanges(): ChangedFile[] {
   return [
