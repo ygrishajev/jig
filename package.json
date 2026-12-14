@@ -31,7 +31,7 @@
     "lint": "eslint .",
     "lint:duplication": "jscpd",
     "lint:exports": "knip --production --include exports",
-    "lint:docs": "git ls-files -z -- \"*.md\" | xargs -0 remark --frail --quiet --no-stdout",
+    "lint:docs": "git ls-files -z -- \"*.md\" | xargs -0 remark --frail --quiet --no-stdout --",
     "lint:dependencies": "depcruise src --config .dependency-cruiser.mjs --output-type err-long && depcruise 'src/**/*.{spec,test}.?(c|m)[jt]s?(x)' --config .dependency-cruiser.specs.mjs --output-type err-long ",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
