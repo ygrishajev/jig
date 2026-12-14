@@ -25,7 +25,7 @@ turns into one, and the prompts jig itself sends to its agents (`src/prompts/`).
 - **Split an epic so that two requests never touch the same file.** Carve by file or by area, not by theme cutting across files — parallel runs on one file collide. When two requests genuinely must touch the same file, say which lands first and that the second works on top of it, in both.
 - **The epic keeps the tracking table; the children carry the context.** A table of sub-requests with counts, the baseline, and a `Done when` that closes once the children do. Nothing in the epic is load-bearing for a child.
 - **Put the decisions and their reasons in the request.** The agent cannot ask; a decision it has to guess is a decision it may reverse. Never ask the agent for a pull-request table or an argument for a choice — the request already made the choice, and the issue keeps the history.
-- **Say when a task is allowed to delete instead of build.** An agent asked to make a check pass will make it pass. If deleting dead code is the better answer, the request has to grant that explicitly, and require the commit message to name every deletion and every requirement left unmet.
+- **Say when a task is allowed to delete instead of build.** An agent asked to make a check pass will make it pass. If deleting dead code is the better answer, the request has to grant that explicitly. Don't ask for a list of deletions in the commit message: the diff shows them.
 
 ## Examples
 
@@ -70,8 +70,7 @@ text, a check that only satisfies the types and a value nothing reads are not wo
 
 ## Done when
 
-- [ ] the run above reports no surviving mutant, or each remaining one is dead code deleted and
-      named in the commit message
+- [ ] the run above reports no surviving mutant, or each remaining one is dead code, deleted
 - [ ] `npm test`, `npm run lint`, `npm run format:check` pass from the repo root
 ````
 
