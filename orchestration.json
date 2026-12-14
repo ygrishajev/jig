@@ -31,7 +31,8 @@
     }
   },
   "comments": {
-    "stop-a-run-cleanly-when-its-run-lock-is-89ef94c5:blocked:fb04f36b5b125ab680ba5e8717b72d8e46056e04": "https://github.com/ygrishajev/jig/issues/116#issuecomment-7705757416"
+    "stop-a-run-cleanly-when-its-run-lock-is-89ef94c5:blocked:fb04f36b5b125ab680ba5e8717b72d8e46056e04": "https://github.com/ygrishajev/jig/issues/116#issuecomment-7705757416",
+    "test-answer-surviving-mutants-in-run-f19a2823:blocked:7cbf990a4e88430f6f19870a1fb2745780d77f48": "https://github.com/ygrishajev/jig/issues/129#issuecomment-7712400130"
   },
   "refusals": {},
   "refusalComments": {},
