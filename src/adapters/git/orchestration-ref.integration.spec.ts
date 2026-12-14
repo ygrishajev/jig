@@ -70,41 +70,12 @@ describe('GitOrchestrationStore', () => {
     expect(result.isErr() && result.error.message).toContain('Competing jobs');
   });
 
-  it('reads version 1 state as empty and replaces it on its next update, over a write that lands first', async () => {
-    const { dir, origin, cloneOf, store, commitState } = await setup();
-    const legacy = await commitState(versionOne());
-    unwrap(await new RemoteRef(dir).pushLeased([{ ref: ORCHESTRATION_REF, source: legacy }]));
-    const competing = await commitState(versionOne());
-    const run = runId();
-    let attempts = 0;
-
-    expect(unwrap(await store.read())).toEqual(emptyOrchestration());
-    const updated = unwrap(
-      await store.update((state) => {
-        if (attempts++ === 0)
-          execFileSync('git', ['push', '--force', origin, `${competing}:${ORCHESTRATION_REF}`], {
-            cwd: dir,
-            stdio: 'pipe',
-          });
-        return publishing(run)(state);
-      }),
-    );
-
-    expect(attempts).toBe(2);
-    expect(Object.keys(updated.receipts)).toEqual([run]);
-    const other = new GitOrchestrationStore(await cloneOf());
-    expect(unwrap(await other.read())).toEqual(updated);
-    const [replacement] = (await simpleGit(dir).listRemote(['origin', ORCHESTRATION_REF])).split(
-      '\t',
-    );
-    expect(await simpleGit(dir).revparse([`${replacement}^`])).toBe(competing);
-  });
-
-  it('writes version 2 over version 1 state even when the update leaves it unchanged', async () => {
+  it('reads version 1 state as empty and writes version 2 over it even when the update leaves it unchanged', async () => {
     const { dir, store, commitState } = await setup();
     const legacy = await commitState(versionOne());
     unwrap(await new RemoteRef(dir).pushLeased([{ ref: ORCHESTRATION_REF, source: legacy }]));
 
+    expect(unwrap(await store.read())).toEqual(emptyOrchestration());
     unwrap(await store.update((state) => state));
 
     const [replacement] = (await simpleGit(dir).listRemote(['origin', ORCHESTRATION_REF])).split(

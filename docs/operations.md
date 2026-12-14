@@ -181,8 +181,7 @@ published to `origin`. Issue runs save state to the remote during execution and 
 the run branch when opening a PR.
 
 Keep `refs/jig/<id>` and `refs/jig/_orchestration` on the remote to preserve run state
-and publication records. Publication records and leases belong to a run: repeating the
-same outcome of a run reuses its existing PR or comment, and runs of the same issue publish
-independently. jig discards orchestration records in the version 1 format and replaces
-them with version 2 on its next update, even one that records nothing new.
+and publication records. Repeating the same outcome of a run reuses its existing PR or
+comment; separate runs of the same issue publish separately. Publication records saved by an
+earlier jig version are discarded.
 See [GitHub command outcomes](commands.md#implement-a-github-issue).

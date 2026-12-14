@@ -149,12 +149,11 @@ Stores are built by `src/adapters/run-store/repository-run-stores.ts` behind `Ru
 ### GitHub publication
 
 Publication keeps its shared receipts, refusals and leases in `refs/jig/_orchestration`, each
-keyed by run id. Domain owns their state, schema, version 1 discard and transitions
+keyed by run id. Domain owns their state, schema and transitions
 (`src/domain/orchestration.ts`) and the repository identity
 (`src/domain/repository-identity.ts`). `src/ports/publication-receipts.ts` declares the receipt
 store, publication ownership and their failures; `src/adapters/git/orchestration-ref.ts` persists
-them, writing each update leased on the revision it read, so replacing discarded state retries
-against a competing write. `withPublicationOwnership` in `src/app/publication-ownership.ts` claims the lease, renews it
+them. `withPublicationOwnership` in `src/app/publication-ownership.ts` claims the lease, renews it
 before each outward effect and releases it however the work ends. The run-branch adapter
 `src/adapters/git/run-branches.ts` enforces the protected-path refusal from
 `src/domain/protected-paths.ts`.
