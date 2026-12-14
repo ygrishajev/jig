@@ -81,9 +81,8 @@ A spec that starts a process or works on a real repository is named `*.integrati
 rejects a unit spec that imports what it needs to do so. `vitest.workspace.ts` defines the named
 `unit`, `integration` and `e2e` projects. The root config loads `vitest.specs.workspace.ts`, the
 unit and integration projects, by default. `npm test`, coverage, watch and mutation testing
-select `unit`; mutation testing leaves out `src/composition/main.ts`, `src/adapters/git/`,
-`src/adapters/sandcastle/private-clone-docker.ts`, `src/adapters/run-store/git-remote-run-store.ts`,
-`src/adapters/local-store/credentials-file.ts` and `src/adapters/sandbox-image/docker-images.ts`, which only integration specs cover. The E2E script selects the full workspace with `--workspace vitest.workspace.ts --project e2e`.
+select `unit`; mutation testing leaves out the code only integration specs cover, as `mutate` in
+[`stryker.conf.json`](stryker.conf.json) lists. The E2E script selects the full workspace with `--workspace vitest.workspace.ts --project e2e`.
 
 ## Live E2E
 
