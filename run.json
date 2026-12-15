@@ -1,8 +1,8 @@
 {
   "runId": "add-property-based-tests-where-past-bugs-d4cd01d4",
-  "revision": 5,
+  "revision": 6,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:25:16.518Z",
+  "savedAt": "2026-12-15T18:26:23.176Z",
   "baseBranch": "main",
   "request": "# Add property-based tests where past bugs were input-shaped\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nTests check the parts of jig that read untrusted text or sum numbers. These tests use generated inputs, not only hand-picked examples. Each property below is a test in the existing spec of the module it covers:\n\n- **Plan coverage.** For any plan text and slice descriptions, the check returns success or \"plan not covered\". It never throws. The whole property finishes within the unit test timeout. A claim rendered from a set of step numbers (`Implements plan steps 1, 3-5 and 7.`) parses back to that set. The inputs mix arbitrary text with text from the grammar. The grammar gives `## Step N` headings and claims. The claims contain commas, `and`, ranges, empty items and numbers that the plan lacks. Arbitrary text alone is not enough, because it almost never starts with the claim prefix. So it never reaches the claim parser.\n- **Run ids.** For any input text and file name, a new run id passes the run-id schema. Its name part is the id without its trailing `-<8 hex digits>`. The name part is non-empty and at most 40 characters long. It has no leading, trailing or doubled hyphens.\n- **Orchestration records.** For any valid run id, `constructor` included, an empty record has no receipt, refusal or owner for it. Write a receipt for an id that has none, then read that receipt. The read returns the written receipt, and the write leaves other ids unchanged. A second write for the same id keeps the first receipt. The generator mixes `constructor` into the ids, because random strings never hit it. `constructor` is the only `Object.prototype` name that is a valid run id.\n- **Publication leases.** Each property applies one claim, renewal or release to a generated state. The state holds the run's current lease, a new lease, and a time. The current lease is absent, or any token with any expiry. A claim never displaces another token's unexpired lease. A renewal or release never moves ownership to another token. Afterwards, the run's lease carries the token it had, or the lease is gone. Read the lease from the state directly, not through the ownership check. The ownership check ignores expiry. That is a separate known issue. Leave it as it is here, because a change to it changes who may publish in a running setup.\n- **Adding usage.** Adding usage is associative and commutative. The empty usage `{ tokens: {} }` is the identity. A reported zero is not absent, so a zero-filled usage is not the identity. Compare token counts exactly. Cost is a float, so compare cost approximately.\n- **Codex usage accounting.** Take any rising sequence of Codex cumulative totals on one thread. In a rising sequence, each step strictly raises the total. Each step also raises `input` by at least as much as `cachedInput`. Split the sequence across a fresh call and its successful resumes. The reported usage then sums to the last total:\n  - cache reads sum to its `cachedInput`\n  - input plus cache reads sum to its `input`\n  - output sums to its `output`\n\n  A fall or an invalid line ends counting. If the call that saw it had already reported usage, that call is marked incomplete. Otherwise, that call reports no usage. The resume after that call reports nothing.\n\n## Testing\n\nInputs inside a property come from fast-check arbitraries, never from faker. Add one bullet that says so to `.claude/rules/testing-conventions.md`, under \"Test data\". Faker builders stay the rule for example tests. fast-check is the one new dev dependency. Call it as `fc.assert(fc.property(...))` inside a plain `it`. When the code under test is async, such as Codex usage accounting, use `await fc.assert(fc.asyncProperty(...))`. Do not add a synchronous version of production code for a test.\n\nEvery existing example test stays. Committed specs fix no seed and keep fast-check's default run count.\n\nWhen a property finds a bug, fix the bug here if both of these are true:\n\n- the fix stays inside the module the property covers\n- every existing example still passes\n\nAdd the shrunk counterexample as an example test beside the fix.\n\nLeave the property out if the fix would change any of these:\n\n- another module\n- a saved format (the orchestration record, recorded usage)\n- CLI output\n\nThen put the property, the counterexample and the seed in the PR description.\n\n## Why\n\nThree past fixes were bugs that generated input finds and examples missed:\n\n- The plan-coverage parser expanded unsafe ranges forever and accepted claims like `steps 1,,`.\n- `--id constructor` matched a value inherited from `Object.prototype`.\n- The sum of Codex cumulative usage was wrong.\n\nFaker values drawn inside a property are outside the seed fast-check prints. They also do not shrink. So a failure would not reproduce. A fixed seed would replay the same inputs forever and find nothing new. These specs run in every `npm test`, so the run count stays at the default. An example test is a regression case that a property may never regenerate. So the properties replace no example test. A bug fix that changes saved records or output reaches every user on the next publish, because every push to main publishes to npm. Such a fix needs its own reviewed change.\n\nThe change adds fast-check alone, not `@fast-check/vitest`. The plain call is enough. Each dependency is one more package to vet and update.\n\n## Done when\n\n- [ ] each property above passes, or is left out for the reason above with its counterexample and seed in the PR description\n- [ ] `.claude/rules/testing-conventions.md` has the property-test bullet under \"Test data\"\n- [ ] `package.json` lists `fast-check` as a dev dependency and not `@fast-check/vitest`\n\n\n\nSource: https://github.com/ygrishajev/jig/issues/119\n",
   "merge": false,
@@ -38,7 +38,47 @@
       }
     ]
   },
-  "slices": [],
+  "slices": [
+    {
+      "id": "plan-and-run-id-properties",
+      "title": "test(domain): cover plan parsing and run ids with properties",
+      "description": "Implements plan steps 1, 2 and 6. Treat this request as self-contained. Establish property testing while protecting plan interpretation and generated run names. Add fast-check as the only new direct dev dependency, update the npm lockfile, and add one Test data bullet in .claude/rules/testing-conventions.md requiring fast-check arbitraries for all property inputs, including helper inputs, while retaining faker builders for examples. In plan-coverage.spec.ts, mix arbitrary text with grammar-derived inputs covering malformed lists, unsafe numbers, wide ranges and missing steps; assert the success-or-PlanNotCovered contract. Round-trip claims through planStepOutcomes, compare generated step sets with observed claimants, and include unclaimed headings to detect over-parsing. In run-id.spec.ts, generate request text and optional file names, including headings and long names; validate the real generated id, remove its verified hexadecimal suffix, and check every name constraint. Retain all examples. Use plain Vitest it blocks, default fast-check run counts, unfixed seeds and no faker on property paths. Each property must finish within the existing five-second timeout. For failures, capture shrunk inputs and seeds, distinguish fixture errors from production bugs, and permit only fixes within the covered module that preserve examples, saved formats and CLI output; add a shrunk regression example for each fix. If a fix is prohibited, omit only the affected property and record its definition, counterexample, seed and exclusion reason in the PR description. Run affected specs, npm test and npm run validate; account for each requested property as passing or explicitly omitted with that evidence.",
+      "order": 0,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    },
+    {
+      "id": "orchestration-state-properties",
+      "title": "test(state): cover record isolation and lease transitions",
+      "description": "Implements plan steps 3 and 6. Treat this request as self-contained. Protect orchestration records and publication leases against identifier collisions and invalid ownership transitions. This lands separately from parsing and naming coverage because it verifies an independent mutable-state contract. Use the fast-check dependency and conventions established by the preceding slice. In orchestration.spec.ts, generate valid ids with an explicit constructor branch and generated receipt data and revisions. Verify empty receipt, refusal and owner behavior, receipt round trips, isolation from other ids and first-write-wins behavior. Add separate claim, renewal and release properties over generated preexisting lease states, with one operation per sample and inspection of own entries in state.owners. Cover absent, equal-token, different-token, expired and exact-expiry states; claims must protect another token's unexpired lease, and renewal and release must prohibit token transfer. Preserve ownsPublication unchanged and retain every example. Use plain Vitest it blocks, default fast-check run counts, unfixed seeds and exclusively arbitrary-generated property inputs, including helper inputs. Each property must finish within the existing five-second timeout. Capture shrunk inputs and seeds for failures, separate fixture errors from production bugs, and limit production fixes to the covered module while preserving examples, saved formats and CLI output. Add a shrunk regression example for each permitted fix. For prohibited fixes, omit only the affected property and record its definition, counterexample, seed and exclusion reason in the PR description. Run affected specs, npm test and npm run validate; account for each requested property as passing or explicitly omitted with that evidence.",
+      "order": 1,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    },
+    {
+      "id": "usage-accounting-properties",
+      "title": "test(agents): cover usage laws and resumed Codex accounting",
+      "description": "Implements plan steps 4-6. Treat this request as self-contained. Protect usage aggregation and its asynchronous application across Codex resumes and faults. This lands separately from orchestration state coverage because numerical aggregation and stream accounting form an independent accounting contract. In usage.spec.ts, generate optional token categories and costs, including reported zeros, with safely representable counts and sums and finite costs. Verify associativity, commutativity, both empty-usage identities and absent-versus-reported-zero distinctions; compare token values and field presence exactly and costs approximately. In usage-accounting.spec.ts, preserve existing example setup and create a faker-free property invocation path using the real accountant, generated JSON lines and an in-memory sink. Generate strictly rising cumulative totals from valid increments, partitioned across a fresh call and successful resumes. Use await fc.assert(fc.asyncProperty(...)) to verify complete reports and exact aggregate cache-read, input-plus-cache-read and output totals against the final cumulative measurement. Generate falling-total and invalid-line faults before and after usage is accepted in the affected call, including a successful earlier call when a fall precedes any resumed-call report. Feed valid lines after each fault and on the next resume; verify stopped counting, preserved accepted reports, conditional incompleteness and suppressed resume usage. Exercise the existing parser without a cross-module parser fix. Retain every original example. Use plain Vitest it blocks, default run counts, unfixed seeds and arbitrary-generated inputs throughout property helpers; each property must finish within the existing five-second timeout. Capture shrunk inputs and seeds, distinguish fixture mistakes from production bugs, and allow only covered-module fixes preserving examples, saved formats and CLI output, with a shrunk regression example per fix. Omit only properties requiring prohibited fixes and document each definition, counterexample, seed and exclusion reason in the PR description. Run affected specs, then npm test and npm run validate. Audit the complete change for preserved original examples, no faker on property paths, no committed seeds or run-count overrides, and fast-check as the only new direct dev dependency without @fast-check/vitest. Account for every property requested across the plan as passing or explicitly omitted with the required evidence.",
+      "order": 2,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    }
+  ],
   "diagnosticSequence": 0,
   "agentCalls": [
     {
@@ -100,12 +140,44 @@
       "usage": {
         "tokens": {
           "input": 33078,
-          "cacheRead": 94883,
-          "output": 346
+          "output": 346,
+          "cacheRead": 94883
+        }
+      }
+    },
+    {
+      "id": "25722143-ae95-4192-9b44-0aebe2fa385a",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-15T18:25:19.559Z",
+      "durationMs": 35546,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 5387,
+          "cacheRead": 43197,
+          "output": 1381
+        }
+      }
+    },
+    {
+      "id": "dcfa649d-558e-4fa5-92a4-20a301adf82f",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-15T18:25:55.109Z",
+      "durationMs": 28026,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 1262,
+          "cacheRead": 17794,
+          "output": 1168
         }
       }
     }
   ],
-  "phase": "slicing",
+  "phase": "gate",
   "codeRevision": "2272f129caf68802c5bdf91aff73ab21a955eb0d"
 }
