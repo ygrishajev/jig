@@ -20,7 +20,7 @@ import {
   type SaveWorkFailure,
   type Workspace,
 } from '../../ports/workspace.js';
-import { parseAddedLines } from './added-lines.js';
+import { addedLinesBetween } from './added-lines.js';
 import { isBranchMergedInto, mergeBranchInto } from './merge.js';
 import {
   gitCommand,
@@ -220,17 +220,8 @@ export class GitWorkspace implements Workspace {
   addedLinesSince(start: string): Promise<Result<AddedLine[], GitCommandFailed>> {
     return Result.gen(async function* (this: GitWorkspace) {
       const head = yield* Result.await(this.headCommit());
-      return gitCommand('diff', async () =>
-        parseAddedLines(
-          await openRepoWithoutHooks(this.options.worktreePath).raw([
-            'diff',
-            '-M',
-            '-U0',
-            '--no-prefix',
-            start,
-            head,
-          ]),
-        ),
+      return gitCommand('diff', () =>
+        addedLinesBetween(openRepoWithoutHooks(this.options.worktreePath), start, head),
       );
     }, this);
   }

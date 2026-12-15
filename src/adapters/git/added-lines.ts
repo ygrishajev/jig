@@ -6,7 +6,15 @@ import type { AddedLine } from '../../domain/protected-paths.js';
  * The added lines of a zero-context diff, each with its line number in the new file. Deletions,
  * binary files and files that no longer exist add nothing; a hunk header it cannot read is a bug.
  */
-export function parseAddedLines(diff: string): AddedLine[] {
+export async function addedLinesBetween(
+  git: { raw(args: string[]): Promise<string> },
+  start: string,
+  end: string,
+): Promise<AddedLine[]> {
+  return parseAddedLines(await git.raw(['diff', '-M', '-U0', '--no-prefix', start, end]));
+}
+
+function parseAddedLines(diff: string): AddedLine[] {
   const lines = diff.split('\n');
   const added: AddedLine[] = [];
   let path: string | undefined;
