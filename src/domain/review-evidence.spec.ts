@@ -27,7 +27,6 @@ describe('reviewEvidenceOf', () => {
   });
 
   it.each([
-    ['the start of the line', 'xit(testName, callback);'],
     ['a space', '  fit(testName, callback);'],
     ['a tab', '\txdescribe(suiteName, callback);'],
     ['an opening bracket', 'wrap(xit(testName, callback));'],

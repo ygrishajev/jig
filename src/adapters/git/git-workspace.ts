@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { ChangedFile, ChangeKind } from '../../domain/protected-paths.js';
-import type { ReviewChanges } from '../../domain/review-evidence.js';
 import type { RunId } from '../../domain/run-id.js';
 import { runBranchFor } from '../../domain/run-state.js';
 import type { CommitSummary } from '../../domain/usage.js';
@@ -18,6 +17,7 @@ import {
   CommitImportRefused,
   CommitRejected,
   MergeFailed,
+  type ReviewChanges,
   type SaveWorkFailure,
   type Workspace,
 } from '../../ports/workspace.js';

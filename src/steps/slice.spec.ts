@@ -178,17 +178,20 @@ describe('slice steps', () => {
     });
 
     it('shows the reviewer the switches every attempt at the slice added, and none an approved slice added', async () => {
-      const [approvedFile, firstFile, secondFile] = [1, 2, 3].map(
-        () => `src/${faker.string.uuid()}.ts`,
-      );
+      const [approvedFile, source] = [1, 2].map(() => `src/${faker.string.uuid()}.ts`);
+      const spec = `src/${faker.string.uuid()}.spec.ts`;
       const approvedSwitch = '/* eslint-disable */';
-      const firstSwitch = '// @ts-expect-error';
-      const secondSwitch = `it.only('${faker.lorem.words()}', () => {});`;
+      const suppression = '  // eslint-disable-next-line no-console';
+      const skipped = `it.skip('${faker.lorem.words()}', () => {});`;
       const { run, agent, workspace } = await setup({
         implementer: [
           { files: { [approvedFile]: `${approvedSwitch}\n` } },
-          { files: { [firstFile]: `${firstSwitch}\n` } },
-          { files: { [secondFile]: `${faker.lorem.sentence()}\n${secondSwitch}\n` } },
+          {
+            files: {
+              [source]: `${faker.lorem.sentence()}\n${suppression}\nprocess.exit(1);\n`,
+            },
+          },
+          { files: { [spec]: `import { it } from 'vitest';\n${skipped}\n` } },
         ],
         reviewer: [approval()],
       });
@@ -202,8 +205,9 @@ describe('slice steps', () => {
       await run(reviewSlice, slice, earlier);
 
       const lines = agent.calls.at(-1)?.prompt.split('\n');
-      expect(lines).toContain(`- ${firstFile}:1: ${firstSwitch}`);
-      expect(lines).toContain(`- ${secondFile}:2: ${secondSwitch}`);
+      expect(lines).toContain(`- ${source}:2: ${suppression}`);
+      expect(lines).toContain(`- ${spec}:2: ${skipped}`);
+      expect(lines?.filter((line) => line.includes('process.exit'))).toEqual([]);
       expect(lines?.filter((line) => line.includes(approvedFile))).toEqual([]);
     });
 

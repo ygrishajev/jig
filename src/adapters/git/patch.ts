@@ -7,10 +7,29 @@ import { GitCommandFailed } from '../../ports/git-failures.js';
 
 export function addedLinesIn(patch: string): Result<AddedLine[], GitCommandFailed> {
   return Result.try({
-    try: () => parsePatch(patch),
+    try: () => parsePatch(withQuotedDestinations(patch)),
     catch: (cause) => unreadablePatch(messageOf(cause)),
   }).andThen((files) => Result.all(files.map(addedLinesOfFile)).map((lines) => lines.flat()));
 }
+
+/**
+ * jsdiff trims the name on a `+++` header, so a destination ending in whitespace would lose it.
+ * Git quotes a name only for special characters, and appends a tab to one holding a space; quoting
+ * every unquoted destination, without that tab, has jsdiff read the name exactly.
+ */
+function withQuotedDestinations(patch: string): string {
+  let inFileHeader = false;
+  return patch
+    .split('\n')
+    .map((line) => {
+      if (line.startsWith('diff --git ')) inFileHeader = true;
+      if (line.startsWith('@@')) inFileHeader = false;
+      return inFileHeader ? line.replace(UNQUOTED_DESTINATION, '+++ "$1"') : line;
+    })
+    .join('\n');
+}
+
+const UNQUOTED_DESTINATION = /^\+\+\+ (b\/.*?)\t?$/;
 
 function unreadablePatch(reason: string): GitCommandFailed {
   return new GitCommandFailed({
