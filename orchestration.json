@@ -60,6 +60,10 @@
     "refactor-drop-the-docker-image-subclass-1995ea12": {
       "number": 161,
       "url": "https://github.com/ygrishajev/jig/pull/161"
+    },
+    "add-property-based-tests-where-past-bugs-d4cd01d4": {
+      "number": 162,
+      "url": "https://github.com/ygrishajev/jig/pull/162"
     }
   },
   "comments": {
