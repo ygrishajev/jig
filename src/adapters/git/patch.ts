@@ -6,8 +6,9 @@ import { messageOf } from '../../failures/messages.js';
 import { GitCommandFailed } from '../../ports/git-failures.js';
 
 export function addedLinesIn(patch: string): Result<AddedLine[], GitCommandFailed> {
+  const normalizedPatch = withQuotedDestinations(patch);
   return Result.try({
-    try: () => parsePatch(withQuotedDestinations(patch)),
+    try: () => parsePatch(normalizedPatch),
     catch: (cause) => unreadablePatch(messageOf(cause)),
   }).andThen((files) => Result.all(files.map(addedLinesOfFile)).map((lines) => lines.flat()));
 }
