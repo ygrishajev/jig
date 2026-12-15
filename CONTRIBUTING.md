@@ -65,15 +65,6 @@ go to `coverage/`. Stryker is the mutation-testing tool.
 
 Coverage floors are the `coverage.thresholds` in [`vitest.config.ts`](vitest.config.ts).
 
-STE checks run the vendored [STE linter](.claude/skills/asd-ste100/scripts/ste-lint.py) on the
-public guides: `README.md`, `docs/README.md` and the guides it lists. The `lint:ste` script in
-[`package.json`](package.json) names each path, and other Markdown is out of scope. A hard
-finding, such as a semicolon or a sentence over the length cap, fails the check. Advisory
-findings, such as passive voice or a compound tense, are printed and never fail it. The script
-disables only the synonym-rotation rule, which the STE-flavored mode of the
-[asd-ste100 skill](.claude/skills/asd-ste100/SKILL.md) treats as advisory. It allows no baseline
-of hard findings.
-
 Export checks run Knip in production mode on [`knip.json`](knip.json). Its production entries are
 the CLI, the tooling scripts in `scripts/` and the custom ESLint rules in `scripts/eslint-rules/`,
 specs excluded, and a value export they reach fails the check when only unit specs, integration
