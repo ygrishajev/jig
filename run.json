@@ -1,8 +1,8 @@
 {
   "runId": "refactor-drop-the-docker-image-subclass-1995ea12",
-  "revision": 16,
+  "revision": 17,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:39:20.891Z",
+  "savedAt": "2026-12-15T18:39:45.464Z",
   "baseBranch": "main",
   "request": "# refactor: drop the Docker image subclass and the credentials file re-export\n\n**Treat this request as self-contained.** Everything that you need is below.\n\n## What\n\nTwo leftovers from the move of the Docker image logic and the credentials file come out of the code. jig behaves the same afterwards.\n\n- **The Docker image subclass goes.** `DockerImages` in `src/adapters/sandbox-image/docker-images.ts` only passes the real `docker` command to `DockerCommandImages`. The production wiring builds `DockerCommandImages` with the real `docker` command directly. Delete the subclass.\n- **The credentials file name has one home.** `src/adapters/local-store/credentials-content.ts` defines `CREDENTIALS_FILE`. `src/adapters/local-store/credentials-file.ts` re-exports it, and two modules import it from there. Every module imports it from `credentials-content.ts`. Delete the re-export.\n- **`parseCredentials` keeps its `parse` parameter.** It stays as it is.\n\n## Why\n\nA subclass that only fixes one constructor argument, and a re-export kept for an old import path, are indirections with no behaviour. Each one gives the next agent a second pattern to copy.\n\nThe `parse` parameter of `parseCredentials` looks like a test-only hook, but it is an injected whole dependency: the parser. The repository owner wants it kept as dependency injection, so a cleanup must not delete it.\n\n## Done when\n\n- [ ] `grep -rn \"DockerImages\\b\" src` finds no class named `DockerImages` and no use of it\n- [ ] `grep -rn \"from '.*credentials-file.js'\" src` finds no import of `CREDENTIALS_FILE`, and `credentials-file.ts` exports no `CREDENTIALS_FILE`\n- [ ] `parseCredentials` still takes its `parse` parameter\n\n\nSource: https://github.com/ygrishajev/jig/issues/159\n",
   "merge": false,
@@ -118,7 +118,7 @@
       "title": "refactor(local-store): remove credentials constant re-export",
       "description": "Implements plan steps 1, 3 and 4. Treat this slice as self-contained. Land separately because credential constant ownership is independent of Docker construction and can be reviewed and reverted independently. Read applicable house rules and inspect all CREDENTIALS_FILE imports and exports. Update sandcastle/agents.ts, terminal/ask-for-credential.ts, credentials-file.integration.spec.ts and any other consumers to import the constant directly from credentials-content.ts. Keep file-operation imports sourced from credentials-file.ts, remove its constant re-export and retain its local constant import where used. Record and preserve parseCredentials(text, parse = parseEnv), its implementation and dependency-injection coverage. Run relevant credential unit and integration specs, then the relevant Docker checks and npm run typecheck and npm run validate to verify the complete cleanup. Confirm no imports from credentials-file.js request CREDENTIALS_FILE and that credentials-file.ts does not export it. Reconfirm zero DockerImages references in src and the corrected architecture reference. Review the cumulative diff for unchanged credential and Docker behavior, preserved parser injection, and documentation changes limited to the architecture reference. Report any blocked checks and their concrete blockers.",
       "order": 1,
-      "status": "in_review",
+      "status": "approved",
       "reviewCycles": 0,
       "hookFailures": 1,
       "verificationFailures": 0,
@@ -378,6 +378,22 @@
           "cacheRead": 60100,
           "cacheWrite": 10471,
           "reasoning": 140
+        }
+      }
+    },
+    {
+      "id": "9ca3153b-e7e5-4daa-a100-0b2df5f62397",
+      "role": "reviewer",
+      "agent": "codex",
+      "model": "gpt-6.1-sol",
+      "startedAt": "2026-12-15T18:39:24.049Z",
+      "durationMs": 21380,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 28704,
+          "cacheRead": 74419,
+          "output": 686
         }
       }
     }
