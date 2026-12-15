@@ -27,6 +27,7 @@ including its model. Other settings keep their config values.
 
 A bare `--preset` opens a picker. Its first entry keeps the selected config's agents.
 The remaining entries show presets, their descriptions, and any custom source.
+
 Without a terminal, or if the prompt is cancelled, pass an explicit name. A piped request
 still leaves the picker on the controlling terminal when one is available.
 Put a bare `--preset` after the request: `jig run request.md --preset`. Otherwise,
