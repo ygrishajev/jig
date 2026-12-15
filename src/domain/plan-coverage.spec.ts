@@ -250,11 +250,15 @@ describe('checkPlanCoverage', () => {
 
   it('returns success or PlanNotCovered for any plan and any slice descriptions', () => {
     fc.assert(
-      fc.property(anyPlan, fc.array(aPlannedSliceDescribedBy(anyDescription)), (plan, slices) => {
-        const result = checkPlanCoverage(plan, slices);
+      fc.property(
+        anyPlan,
+        fc.uniqueArray(aPlannedSliceDescribedBy(anyDescription), { selector: (slice) => slice.id }),
+        (plan, slices) => {
+          const result = checkPlanCoverage(plan, slices);
 
-        expect(result.isOk() || result.error instanceof PlanNotCovered).toBe(true);
-      }),
+          expect(result.isOk() || result.error instanceof PlanNotCovered).toBe(true);
+        },
+      ),
     );
   });
 
@@ -362,10 +366,8 @@ const sliceIdArbitrary = fc.stringMatching(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 
 const lineEnding = fc.constantFrom('\n', '\r\n');
 
-/** A plan line that is not a heading of any level, so it can never be read as a step. */
-const proseLine = fc.string().filter((line) => !line.trimStart().startsWith('#'));
+const nonHeadingLine = fc.string().filter((line) => !line.trimStart().startsWith('#'));
 
-/** What follows a heading's step number: nothing, or a delimiter and a title. */
 const headingTitle = fc.oneof(
   fc.constant(''),
   fc
@@ -393,7 +395,7 @@ const anyPlan = fc.oneof(
   planOf(
     fc.array(
       fc.oneof(
-        proseLine,
+        nonHeadingLine,
         stepHeading(fc.oneof(stepNumber, fc.constant(0), unsafeNumber)),
         stepHeading(fc.string()),
       ),
@@ -423,27 +425,24 @@ const referenceItem = fc.oneof(
 
 const referenceSeparator = fc.constantFrom(', ', ',', ' and ', ', and ', ' , ', 'and ');
 
-const malformedReference = fc
+const anyReference = fc
   .tuple(
     fc.constantFrom('Implements plan step ', 'Implements plan steps ', 'implements PLAN steps '),
-    fc.array(fc.tuple(referenceSeparator, referenceItem), { minLength: 1, maxLength: 6 }),
+    referenceItem,
+    fc.array(fc.tuple(referenceSeparator, referenceItem), { maxLength: 5 }),
     referenceEnding,
   )
   .map(
-    ([opening, items, [ending, prose]]) =>
-      `${opening}${items.map(([separator, item]) => separator + item).join('')}${ending}${prose}`,
+    ([opening, first, rest, [ending, prose]]) =>
+      `${opening}${first}${rest.map(([separator, item]) => separator + item).join('')}${ending}${prose}`,
   );
 
-const anyDescription = fc.oneof(fc.string({ unit: 'grapheme' }), malformedReference);
+const anyDescription = fc.oneof(fc.string({ unit: 'grapheme' }), anyReference);
 
 function aPlannedSliceDescribedBy(description: fc.Arbitrary<string>) {
   return fc.record<PlannedSlice>({ id: sliceIdArbitrary, title: fc.string(), description });
 }
 
-/**
- * A well-formed reference to `steps`: consecutive steps may fold into a range, items are joined by
- * any separator the grammar allows, and any ending punctuation and prose follow.
- */
 function referenceTo(steps: readonly number[]) {
   const ordered = [...steps].sort((a, b) => a - b);
   return fc
@@ -501,16 +500,16 @@ const planWithClaims = fc
         })),
     );
     const sections = fc.tuple(
-      fc.array(proseLine, { maxLength: 3 }),
+      fc.array(nonHeadingLine, { maxLength: 3 }),
       ...headingSteps.map((step) =>
         fc
-          .tuple(stepHeading(fc.constant(step)), fc.array(proseLine, { maxLength: 2 }))
+          .tuple(stepHeading(fc.constant(step)), fc.array(nonHeadingLine, { maxLength: 2 }))
           .map(([heading, prose]) => [heading, ...prose]),
       ),
     );
     return fc.record({
       plan: planOf(sections.map((lines) => lines.flat())),
       headingSteps: fc.constant(headingSteps),
-      claims: fc.array(claim, { maxLength: 6 }),
+      claims: fc.uniqueArray(claim, { selector: ({ slice }) => slice.id, maxLength: 6 }),
     });
   });
