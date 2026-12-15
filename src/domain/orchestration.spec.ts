@@ -1,4 +1,5 @@
 import { faker } from '@faker-js/faker';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { runId } from '../../tests/support/builders.js';
@@ -11,13 +12,16 @@ import {
   findingsCommentReceipt,
   type FindingsIdentity,
   findingsMarker,
+  type Orchestration,
   ownsPublication,
+  type PublicationLease,
   publicationLease,
   pullRequestReceipt,
   refusalCommentReceipt,
   refusalMarker,
   refusalOf,
   releasePublication,
+  renewPublication,
   savedOrchestrationSchema,
   withComment,
   withFindingsComment,
@@ -202,6 +206,109 @@ describe('orchestration state', () => {
     ).toBe(true);
   });
 
+  it('finds no receipt, refusal or owner for any run in empty state', () => {
+    fc.assert(
+      fc.property(anyRunId, fc.string(), fc.string(), (id, revision, token) => {
+        const state = emptyOrchestration();
+
+        expect(pullRequestReceipt(state, id)).toBeUndefined();
+        expect(refusalOf(state, { runId: id, revision })).toBeUndefined();
+        expect(ownsPublication(state, id, token)).toBe(false);
+      }),
+    );
+  });
+
+  it('reads back the receipt recorded for any run, also after saving and loading the state', () => {
+    fc.assert(
+      fc.property(anyRunId, anyReceipt, (id, receipt) => {
+        const recorded = withPullRequest(emptyOrchestration(), id, receipt);
+        const loaded = savedOrchestrationSchema.parse(JSON.parse(JSON.stringify(recorded)));
+
+        expect(pullRequestReceipt(recorded, id)).toEqual(receipt);
+        expect(loaded).toEqual({ state: recorded, replaceSaved: false });
+        expect(pullRequestReceipt(loaded.state, id)).toEqual(receipt);
+      }),
+    );
+  });
+
+  it("records a run's receipt without touching another run's receipt or giving one to a run without", () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.tuple(anyRunId, anyReceipt), { selector: ([id]) => id, minLength: 2 }),
+        ([[id, receipt], [unrecorded], ...others]) => {
+          const state = others.reduce(
+            (recorded, [other, otherReceipt]) => withPullRequest(recorded, other, otherReceipt),
+            emptyOrchestration(),
+          );
+
+          const recorded = withPullRequest(state, id, receipt);
+
+          expect(pullRequestReceipt(recorded, id)).toEqual(receipt);
+          expect(pullRequestReceipt(recorded, unrecorded)).toBeUndefined();
+          for (const [other, otherReceipt] of others) {
+            expect(pullRequestReceipt(recorded, other)).toEqual(otherReceipt);
+          }
+        },
+      ),
+    );
+  });
+
+  it('keeps the first receipt recorded for a run', () => {
+    fc.assert(
+      fc.property(anyRunId, anyReceipt, anyReceipt, (id, first, second) => {
+        const recorded = withPullRequest(emptyOrchestration(), id, first);
+
+        expect(withPullRequest(recorded, id, second)).toBe(recorded);
+        expect(pullRequestReceipt(recorded, id)).toEqual(first);
+      }),
+    );
+  });
+
+  it("gives a claim the run unless another job's lease on it is unexpired, leaving other runs' leases alone", () => {
+    fc.assert(
+      fc.property(leaseScenario, ({ state, id, claim, now, holder, expiry }) => {
+        const claimed = claimPublication(state, id, claim, now);
+
+        if (holder === 'another job' && expiry === 'unexpired') {
+          expect(claimed).toBe(state);
+        } else {
+          expect(ownLease(claimed, id)).toEqual(claim);
+        }
+        expect(leasesBesides(claimed, id)).toEqual(leasesBesides(state, id));
+      }),
+    );
+  });
+
+  it("renews only the claimant's own lease, never handing a run to its token", () => {
+    fc.assert(
+      fc.property(leaseScenario, ({ state, id, claim, holder }) => {
+        const renewed = renewPublication(state, id, claim);
+
+        if (holder === 'claimant') {
+          expect(ownLease(renewed, id)).toEqual(claim);
+          expect(leasesBesides(renewed, id)).toEqual(leasesBesides(state, id));
+        } else {
+          expect(renewed).toBe(state);
+        }
+      }),
+    );
+  });
+
+  it("releases only the claimant's own lease, never another job's", () => {
+    fc.assert(
+      fc.property(leaseScenario, ({ state, id, claim, holder }) => {
+        const released = releasePublication(state, id, claim.token);
+
+        if (holder === 'claimant') {
+          expect(ownLease(released, id)).toBeUndefined();
+          expect(leasesBesides(released, id)).toEqual(leasesBesides(state, id));
+        } else {
+          expect(released).toBe(state);
+        }
+      }),
+    );
+  });
+
   function setup() {
     return { state: emptyOrchestration(), id: runId() };
   }
@@ -209,3 +316,61 @@ describe('orchestration state', () => {
 
 /** How long a lease holds unrenewed, read off one granted at time zero. */
 const LEASE_PERIOD = publicationLease(faker.string.uuid(), 0).expiresAt;
+
+const anyRunId = fc
+  .oneof(fc.constant('constructor'), fc.stringMatching(/^[a-z0-9-]+$/))
+  .map((raw) => runIdSchema.parse(raw));
+
+const anyReceipt = fc.record({
+  number: fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+  url: fc.string(),
+});
+
+const instant = fc.integer({ min: 0, max: 2 ** 45 });
+
+const leaseShift = fc.integer({ min: 1, max: 2 ** 31 });
+
+const anyLease = fc.record({ token: fc.string(), expiresAt: instant });
+
+const heldExpiry = fc.oneof(
+  leaseShift.map((shift) => ({ expiry: 'unexpired' as const, shift })),
+  leaseShift.map((shift) => ({ expiry: 'expired' as const, shift: -shift })),
+  fc.constant({ expiry: 'at expiry' as const, shift: 0 }),
+);
+
+const leaseScenario = fc
+  .record({
+    id: anyRunId,
+    others: fc.uniqueArray(fc.tuple(anyRunId, anyLease), { selector: ([id]) => id, maxLength: 4 }),
+    tokens: fc.uniqueArray(fc.string(), { minLength: 2, maxLength: 2 }),
+    holder: fc.constantFrom('nobody', 'claimant', 'another job'),
+    held: heldExpiry,
+    now: instant,
+    claimExpiresAt: instant,
+  })
+  .map(({ id, others, tokens: [claimToken, otherToken], holder, held, now, claimExpiresAt }) => {
+    const heldLease = {
+      token: holder === 'claimant' ? claimToken : otherToken,
+      expiresAt: now + held.shift,
+    };
+    const owners: Record<string, PublicationLease> = Object.fromEntries([
+      ...others.filter(([other]) => other !== id),
+      ...(holder === 'nobody' ? [] : [[id, heldLease] as const]),
+    ]);
+    return {
+      state: { ...emptyOrchestration(), owners },
+      id,
+      claim: { token: claimToken, expiresAt: claimExpiresAt },
+      now,
+      holder,
+      expiry: held.expiry,
+    };
+  });
+
+function ownLease(state: Orchestration, id: string): PublicationLease | undefined {
+  return Object.hasOwn(state.owners, id) ? state.owners[id] : undefined;
+}
+
+function leasesBesides(state: Orchestration, id: string): [string, PublicationLease][] {
+  return Object.entries(state.owners).filter(([other]) => other !== id);
+}
