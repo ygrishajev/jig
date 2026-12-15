@@ -1,8 +1,8 @@
 {
   "runId": "refactor-drop-the-docker-image-subclass-1995ea12",
-  "revision": 4,
+  "revision": 5,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:33:26.022Z",
+  "savedAt": "2026-12-15T18:33:56.441Z",
   "baseBranch": "main",
   "request": "# refactor: drop the Docker image subclass and the credentials file re-export\n\n**Treat this request as self-contained.** Everything that you need is below.\n\n## What\n\nTwo leftovers from the move of the Docker image logic and the credentials file come out of the code. jig behaves the same afterwards.\n\n- **The Docker image subclass goes.** `DockerImages` in `src/adapters/sandbox-image/docker-images.ts` only passes the real `docker` command to `DockerCommandImages`. The production wiring builds `DockerCommandImages` with the real `docker` command directly. Delete the subclass.\n- **The credentials file name has one home.** `src/adapters/local-store/credentials-content.ts` defines `CREDENTIALS_FILE`. `src/adapters/local-store/credentials-file.ts` re-exports it, and two modules import it from there. Every module imports it from `credentials-content.ts`. Delete the re-export.\n- **`parseCredentials` keeps its `parse` parameter.** It stays as it is.\n\n## Why\n\nA subclass that only fixes one constructor argument, and a re-export kept for an old import path, are indirections with no behaviour. Each one gives the next agent a second pattern to copy.\n\nThe `parse` parameter of `parseCredentials` looks like a test-only hook, but it is an injected whole dependency: the parser. The repository owner wants it kept as dependency injection, so a cleanup must not delete it.\n\n## Done when\n\n- [ ] `grep -rn \"DockerImages\\b\" src` finds no class named `DockerImages` and no use of it\n- [ ] `grep -rn \"from '.*credentials-file.js'\" src` finds no import of `CREDENTIALS_FILE`, and `credentials-file.ts` exports no `CREDENTIALS_FILE`\n- [ ] `parseCredentials` still takes its `parse` parameter\n\n\nSource: https://github.com/ygrishajev/jig/issues/159\n",
   "merge": false,
@@ -29,6 +29,27 @@
   "docs": {
     "design": "# Design\n\n## Goal\n\nRemove the constructor-only `DockerImages` subclass and the `CREDENTIALS_FILE` re-export without changing jig's behavior. Preserve `parseCredentials(text, parse = parseEnv)` unchanged.\n\n## Context\n\n- `src/adapters/sandbox-image/docker-images.ts` owns the real `DockerCommand` implementation. It invokes `execa('docker', args, { input, all: true, reject: false })` and streams output. Its `DockerImages` subclass only supplies that command to `DockerCommandImages`.\n- `DockerCommandImages` owns image operations through an injected command. `docker-command-images.spec.ts` covers that adapter with injected dependencies.\n- `src/composition/runtime-wiring.ts` owns production assembly. `productionImages` currently supplies the image cache and debug logging through the subclass.\n- `docker-images.integration.spec.ts` covers the real command's arguments, stdin, streaming, failed builds, and missing executables.\n- `src/adapters/local-store/credentials-content.ts` owns `CREDENTIALS_FILE` and credential parsing. `credentials-file.ts` owns file operations but also re-exports the constant. `sandcastle/agents.ts`, `terminal/ask-for-credential.ts`, and `credentials-file.integration.spec.ts` consume that re-export.\n- `parseCredentials` accepts the parser as an injected whole dependency, validates its output with Zod, and returns sanitized failures through better-result. Its specs cover injected parser failures and invalid output.\n\nThe explicit composition factories own dependency assembly. The callee-owns-its-rules rule supports keeping Docker execution in the adapter and the credential constant in its authoritative module. The parse-input-at-the-edge and errors-as-values rules govern credential parsing and failure handling. The clean-code and testing rules govern implementation and spec changes. Documentation describes current behavior; this internal cleanup introduces no public interface change.\n\n## Chosen approach\n\nKeep the real Docker command implementation in `docker-images.ts` and remove only `DockerImages`. Make the existing command available to composition if it is not already exported. Construct `DockerCommandImages` directly in `productionImages`, passing that command, `environment.imageCache`, and the existing debug logging dependency in the constructor's declared order.\n\nUpdate the real-command integration specs to use the same direct construction. Preserve their existing behavioral coverage and the injected-command unit coverage. Keep the execa options, streamed-output handling, and error behavior unchanged.\n\nPoint every `CREDENTIALS_FILE` consumer directly at `credentials-content.ts`. Split mixed imports where necessary so file-operation imports still come from `credentials-file.ts`. Remove the constant re-export while retaining any import needed by file operations.\n\nLeave `parseCredentials`, its default parser, validation, and dependency-injection tests unchanged.\n\nNo ownership mismatch is evident in the supplied context. Deleting the subclass does not imply deleting `docker-images.ts`: moving its real command into composition would move execution behavior across the existing boundary.\n\n## Alternatives considered\n\n1. **Keep the subclass as a convenience constructor.** Rejected because it preserves the redundant assembly pattern that this request explicitly removes.\n2. **Delete `docker-images.ts` and move Docker execution into composition.** Rejected because composition assembles dependencies; the adapter owns executable invocation and streaming. This expands the refactor without improving behavior.\n3. **Keep the constant re-export as a compatibility alias.** Rejected because the supplied consumers are internal and can import the authoritative module directly. The alias retains the second import pattern this request removes.\n\n## Assumptions\n\n- The supplied repository context identifies the relevant ownership and current behavior; implementation confirms constructor signatures, exports, and remaining references before editing.\n- These internal symbols require no public compatibility shim.\n- Existing repository scripts provide the appropriate unit, integration, typecheck, and validation commands.\n\n## Non-goals\n\n- Change Docker arguments, stdin, output streaming, logging, caching, or failure behavior.\n- Move Docker execution into composition or rename the adapter modules.\n- Change credential paths, file operations, credential handling, or parser injection.\n- Add public documentation, dependencies, or unrelated cleanup.\n\n## Affected areas\n\n- `src/adapters/sandbox-image/docker-images.ts`: remove the subclass; retain and expose the existing real command as needed.\n- `src/composition/runtime-wiring.ts`: directly assemble `DockerCommandImages`.\n- `docker-images.integration.spec.ts`: replace subclass construction while preserving coverage.\n- `src/adapters/local-store/credentials-file.ts`: remove the constant re-export.\n- `sandcastle/agents.ts`, `terminal/ask-for-credential.ts`, and `credentials-file.integration.spec.ts`: import the constant from its owner.\n- `docker-command-images.spec.ts` and `credentials-content.spec.ts`: verification coverage; no behavioral changes intended.",
     "plan": "# Plan\n\n## Step 1 — Confirm local rules and dependency boundaries\n\nRead the applicable `.claude/rules/` files before editing implementation or specs. Review the architecture map, source ownership, and current implementation for the wiring change. Locate all `DockerImages` references and all imports or exports of `CREDENTIALS_FILE`. Confirm the existing real command's export visibility, `DockerCommandImages` constructor signature, and repository check commands. Record the current parser signature and preserve its implementation.\n\n## Step 2 — Remove the Docker subclass across wiring and tests\n\nDelete `DockerImages` while retaining the real Docker command in `docker-images.ts`. Export that existing command if composition needs access. Update `productionImages` to construct `DockerCommandImages` directly with the real command, existing image cache, and debug logging. Update integration-spec construction in the same refactor, preserving coverage of executable arguments, stdin, streaming, failed builds, and missing executables. Do not change execution or error-handling logic.\n\n## Step 3 — Remove the credentials constant alias across consumers\n\nUpdate `sandcastle/agents.ts`, `terminal/ask-for-credential.ts`, `credentials-file.integration.spec.ts`, and any additional discovered consumers to import `CREDENTIALS_FILE` from `credentials-content.ts`. Keep file-operation imports in `credentials-file.ts`. Remove the constant re-export and retain its local import if file operations use it. Leave `parseCredentials(text, parse = parseEnv)` and its dependency-injection coverage unchanged.\n\n## Step 4 — Verify the complete cleanup\n\nRun the relevant Docker and credential unit and integration specs, then typecheck and repository validation using the repository's documented commands. Confirm that `grep -rn \"DockerImages\\b\" src` finds no remaining subclass or uses. Inspect imports from `credentials-file.js` to confirm none import `CREDENTIALS_FILE`, and confirm `credentials-file.ts` no longer exports it. Review the diff to verify that parser injection, Docker invocation and streaming, cache wiring, logging, and credential behavior are unchanged. Report any checks that cannot run and their concrete blockers. No public guide edits are expected because the public interface is unchanged."
+  },
+  "designReview": {
+    "reviews": [
+      {
+        "findings": [
+          {
+            "id": "DR-1",
+            "concern": "Keep the existing architecture map accurate when removing DockerImages.",
+            "failureScenario": "Following the plan leaves the architecture map directing readers to DockerImages after that class is deleted, violating the repository's requirement that permanent documentation describe the current implementation.",
+            "evidence": [
+              "docs/architecture.html:465 identifies the Build implementation as \"DockerImages in src/adapters/sandbox-image.\"",
+              " .claude/rules/docs-describe-current-behavior.md explicitly requires the architecture map to describe how jig works today.",
+              "The design omits docs/architecture.html from affected areas, and plan Step 4 expects no public guide edits."
+            ],
+            "recommendation": "Include a bounded update to docs/architecture.html:465 identifying DockerCommandImages as the build adapter. Keep the existing public usage guides unchanged.",
+            "resolution": "correction",
+            "uncertainty": ""
+          }
+        ]
+      }
+    ]
   },
   "slices": [],
   "diagnosticSequence": 0,
@@ -76,12 +97,28 @@
       "usage": {
         "tokens": {
           "input": 3295,
-          "cacheRead": 13824,
-          "output": 1516
+          "output": 1516,
+          "cacheRead": 13824
+        }
+      }
+    },
+    {
+      "id": "ad53e06a-9e2e-49e6-9bcd-13048f56fca6",
+      "role": "reviewer",
+      "agent": "codex",
+      "model": "gpt-6.1-sol",
+      "startedAt": "2026-12-15T18:33:29.102Z",
+      "durationMs": 27296,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 30746,
+          "cacheRead": 119086,
+          "output": 746
         }
       }
     }
   ],
-  "phase": "reviewingDesign",
+  "phase": "revisingDesign",
   "codeRevision": "2272f129caf68802c5bdf91aff73ab21a955eb0d"
 }
