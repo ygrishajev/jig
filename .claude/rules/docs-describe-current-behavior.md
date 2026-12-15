@@ -8,6 +8,7 @@ paths:
 
 ## Description
 
+- **The rule covers permanent documents.** Specs under `docs/specs/` are temporary working documents: they are removed once implemented, and they may carry review history such as a "Cleanup summary".
 - **Every document says what is true now, in the present tense.** Public guides, contributor guides, rules, skills, templates and the architecture map all describe how jig works today. Words such as "now", "no longer", "was moved", "legacy", "predates" or "before this change" describe a change, not the code.
 - **History and rationale go in the issue.** A document links the issue that records why or how something changed instead of restating it. A PR description or a commit body says what changed; neither is where a reader looks for the reasoning.
 - **Replace obsolete text in place.** When behaviour changes, rewrite the sentence that describes it and its examples. Do not append a note beside the old one.

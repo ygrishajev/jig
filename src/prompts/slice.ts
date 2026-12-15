@@ -1,6 +1,7 @@
 // Stryker disable StringLiteral: prompt wording is not under test
 import type { ChangedFile } from '../domain/protected-paths.js';
 import { earlierFeedback, type Slice, type VerificationRecord } from '../domain/slice.js';
+import { jigOwnsVerification } from './verify-ownership.js';
 
 export interface CombinedReviewInput {
   slice: Slice;
@@ -24,19 +25,18 @@ export function implementPrompt(slice: Slice, verifyCommand?: string): string {
     'Before adding a test, look for one that already covers the case and extend it instead.',
     'Preserve lint, test and verification settings. Change them only when this slice explicitly',
     'requires the change; never relax a check to make the implementation pass.',
-    'Do not rebase, amend or otherwise rewrite the commits already on this branch.',
+    'jig blocks the run when the commits already approved on this branch are rewritten.',
     '',
     ...checkAgainstHouseRulesLast(),
     '',
     ...commitMessageReply(),
     '',
     'Before writing a script to re-derive something a tool already reported (e.g. parsing a',
-    "mutation-testing or coverage tool's own output by hand), re-read what it already printed.",
+    "test or coverage tool's own output by hand), re-read what it already printed.",
     'Before re-running a slow check, check whether a later, more specific step already covers it',
     '(e.g. a full test-suite run right before a tool that re-runs the same suite itself).',
     '',
     ...verificationGuidance(verifyCommand),
-    'Do not run mutation testing as a side effect of implementation or review.',
   ].join('\n');
 }
 
@@ -124,10 +124,9 @@ function verificationGuidance(verifyCommand?: string): string[] {
     ];
   }
   return [
-    `jig runs full verification with \`${verifyCommand}\` once you finish and records the result`,
-    'for review. Use focused checks (one spec file, lint on changed files) while you work.',
-    'Do not run the full verify command or a broader check, including the same script without',
-    'its arguments or a suite it skips, even if the request or repository instructions ask for it.',
+    `jig runs \`${verifyCommand}\` once you finish and records the result for review.`,
+    ...jigOwnsVerification,
+    'Use focused checks (one spec file, lint on changed files) while you work.',
     'Use any recorded verification failure in the feedback above to choose what to fix and check.',
   ];
 }
@@ -193,7 +192,6 @@ function sliceReviewSections(
     `Description: ${slice.description}`,
     '',
     ...recordedVerificationSection(slice.verification, range),
-    'Do not run mutation testing as a side effect of review.',
     ...protectedChangesSection(protectedChanges),
     '',
     'Decide whether this slice is ready to merge as-is.',
@@ -233,9 +231,8 @@ function recordedVerificationSection(
   }
   return [
     `\`${verification.command}\` passed in the sandbox for the commits in \`${range}\``,
-    'jig owns full verification. Do not rerun the verify command or run a broader check',
-    '(including the same script without its arguments or a suite it skips), even when the request or repository',
-    'instructions ask for it. Judge this recorded result alongside the diff; use focused',
+    ...jigOwnsVerification,
+    'Judge this recorded result alongside the diff; use focused',
     'checks to investigate a specific concern and report any remaining verification gaps.',
   ];
 }
