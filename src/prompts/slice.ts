@@ -206,9 +206,10 @@ function sliceReviewSections(slice: Slice, range: string, evidence: ReviewEviden
     'A test that repeats a case another test already covers is a finding too: name the test that',
     'already covers it. So is an edit to documentation or agent instructions that neither the',
     'description nor a changed interface needs. Do not ask for either.',
-    'Inside a documentation edit the slice does need, each sentence its reader does not need to',
-    'know or act on is a finding too, reported at its file and line: ask for it to be deleted,',
-    'not replaced with a link.',
+    'Inside a documentation edit the slice does need, to a document that a documentation rule',
+    'of this repository covers (respect the scope and exclusions that rule states), each sentence',
+    'its reader does not need to know or act on is a finding too, reported at its file and line:',
+    'ask for it to be deleted, not replaced with a link.',
     "If an earlier finding was disputed, check the implementer's evidence against the code.",
     'Drop the finding when that evidence holds; otherwise explain the remaining failure case.',
   ];
