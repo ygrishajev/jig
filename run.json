@@ -1,8 +1,8 @@
 {
   "runId": "keep-each-document-to-what-its-reader-f0902803",
-  "revision": 15,
+  "revision": 16,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T21:30:39.252Z",
+  "savedAt": "2026-12-15T21:31:18.134Z",
   "baseBranch": "main",
   "request": "# Keep each document to what its reader needs\n\nTreat this request as self-contained. Everything that you need is below.\n\n**Order:** This request lands before the request that rewrites jig's prompts in Simplified Technical English. That request works on top of this one.\n\n## What\n\nEach document in the repository says only what its reader must know or do. A detail that the reader does not need stays out. Examples are how a check works inside, which rules a tool turns off, and why a design is as it is. A link to the file that holds the detail does not make the detail acceptable. The detail stays out.\n\nThe reviewer of each slice applies the same rule inside each document edit. A document edit can be necessary and still contain sentences that its reader does not need. The reviewer reports those sentences as a finding, as for a wrong sentence.\n\nThe contributor guide follows the rule after this change. For each check, it keeps what a contributor must do: the command, any prerequisite, and any action that makes the check pass. It removes the explanation of how the check works.\n\n## Why\n\nAgents add too much detail to documents again and again. One example was a paragraph in the contributor guide about the STE check. It told which files the check reads, which findings fail it, and which rule it turns off. A contributor needs only the command and `python3`. A person removed that paragraph by hand.\n\nThe house rules tell agents to update each affected document. The reviewer already reports a document edit that the slice does not need. But no rule tells an agent to leave a detail out of a necessary edit, and no reviewer reports that detail. Thus the habit of an agent to explain always wins.\n\nA rule alone is advice. The reviewer must apply it, or the detail comes back in the next slice. Also, existing paragraphs in the contributor guide show the long style, and agents copy the text near the place that they edit.\n\nThe reason for a design goes in the issue, not in a document. The docs rule already says so.\n\n## Scope\n\nThe rule applies to each Markdown and HTML document that the docs rule covers, including the architecture map. It does not apply to these:\n\n- specs under `docs/specs/`, which are temporary\n- the vendored `asd-ste100` skill, which changes only from upstream\n- PR descriptions and issues\n\nThis change trims only `CONTRIBUTING.md`. Other documents follow the rule when a later change edits them.\n\n## Done when\n\n- [ ] `.claude/rules/docs-describe-current-behavior.md` says that a document contains only what its reader must know or do. It also says that a link does not make an unneeded detail acceptable.\n- [ ] The slice reviewer's prompt tells the reviewer to report unneeded sentences in a document edit. This applies also when the edit itself is necessary.\n- [ ] Each check in `CONTRIBUTING.md` has its command, its prerequisite and the actions that make it pass. No paragraph explains how the check works.\n\n\nSource: https://github.com/ygrishajev/jig/issues/164\n",
   "merge": false,
@@ -40,7 +40,7 @@
       "title": "fix(docs): enforce reader need in documentation and slice reviews",
       "description": "Implements plan steps 1-4. Treat this slice as self-contained. Require permanent documentation to contain only what its readers must know or do, enforce that requirement in slice reviews, and apply it throughout CONTRIBUTING.md. Read applicable repository rules before editing and follow .claude/skills/write-request/SKILL.md for prompt changes. Update .claude/rules/docs-describe-current-behavior.md so authoritative links cannot justify unnecessary detail; reconcile source-link and rationale-link guidance and examples. Preserve permanent Markdown and HTML coverage, including the architecture map, and explicitly exclude temporary specs, vendored asd-ste100, PR descriptions and issues. Update the shared sliceReviewSections() instruction in src/prompts/slice.ts to report unnecessary sentences even within otherwise necessary documentation edits. Preserve the existing whole-edit finding, file-and-line feedback requirements, ordinary and combined review reply schemas, and verdict behavior. Review all of CONTRIBUTING.md, removing explanations of check internals rather than replacing them with links. Retain check commands, prerequisites and corrective actions, python3 on PATH, testing helpers through production callers, the *.integration.spec.ts naming requirement for process or real-repository specs, actionable validation-selection examples and opt-in instructions. Check retained guidance against package.json and scripts/validate.ts. Keep check behavior unchanged and leave other existing documents untouched. Manually inspect every changed documentation sentence for reader need, verify exclusions and retained contributor actions, and confirm both review paths receive the shared instruction. Run npm test -- src/prompts/slice.spec.ts, focused lint for the prompt file, formatting checks for the three edited files, npm run lint:docs, and the repository's normal required validation. Do not add hardcoded prompt-sentence assertions or run mutation testing for this prose change. Review the final diff as one coherent policy, enforcement and contributor-guidance change without unrelated cleanup or a broader STE rewrite.",
       "order": 0,
-      "status": "in_review",
+      "status": "approved",
       "reviewCycles": 2,
       "hookFailures": 0,
       "verificationFailures": 0,
@@ -79,10 +79,6 @@
             }
           }
         }
-      },
-      "rejectedReview": {
-        "feedback": "1. CONTRIBUTING.md:27 — Replace “runs every check except mutation testing” with wording limited to the default validation checks. scripts/validate.ts also excludes test:redundancy and test:e2e; neither is accepted as a named validation check. Preserve the selection examples and mutation opt-in instruction without implying those separate checks run under validate.",
-        "at": 2
       }
     }
   ],
@@ -272,40 +268,54 @@
           "reasoning": 107
         }
       }
+    },
+    {
+      "id": "d91c9a05-9906-4613-aa22-d3c8e07b8ca1",
+      "role": "reviewer",
+      "agent": "codex",
+      "model": "gpt-6.1-sol",
+      "startedAt": "2026-12-15T21:30:42.725Z",
+      "durationMs": 34892,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 34751,
+          "cacheRead": 115553,
+          "output": 698
+        }
+      }
     }
   ],
   "phase": "slices",
   "completionReuse": {
     "verdict": {
-      "fulfilled": false,
-      "gaps": [
-        "The validation summary in CONTRIBUTING.md:27 does not match package.json and scripts/validate.ts: it claims every check except mutation testing runs, although redundancy and live E2E checks are also excluded."
-      ]
+      "fulfilled": true,
+      "gaps": []
     },
     "verification": {
       "command": "npm run validate",
       "observed": {
         "before": {
           "host": {
-            "commit": "6f9fac237272adfb4d7ce10d26ef716644658cde",
-            "tree": "7e4179cadf8533d82fdb7ba8f4b40f141c65ab9b",
+            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
             "clean": true
           },
           "sandbox": {
-            "commit": "6f9fac237272adfb4d7ce10d26ef716644658cde",
-            "tree": "7e4179cadf8533d82fdb7ba8f4b40f141c65ab9b",
+            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
             "clean": true
           }
         },
         "after": {
           "host": {
-            "commit": "6f9fac237272adfb4d7ce10d26ef716644658cde",
-            "tree": "7e4179cadf8533d82fdb7ba8f4b40f141c65ab9b",
+            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
             "clean": true
           },
           "sandbox": {
-            "commit": "6f9fac237272adfb4d7ce10d26ef716644658cde",
-            "tree": "7e4179cadf8533d82fdb7ba8f4b40f141c65ab9b",
+            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
             "clean": true
           }
         }
@@ -313,31 +323,31 @@
     },
     "settingsIdentity": "441f48db6167547a1c3bcf2cc12b9a9ea2f5cefba0446213c7a10c7ada627a10",
     "checked": {
-      "commit": "6f9fac237272adfb4d7ce10d26ef716644658cde",
-      "tree": "7e4179cadf8533d82fdb7ba8f4b40f141c65ab9b"
+      "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+      "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c"
     },
     "observed": {
       "before": {
         "host": {
-          "commit": "6f9fac237272adfb4d7ce10d26ef716644658cde",
-          "tree": "7e4179cadf8533d82fdb7ba8f4b40f141c65ab9b",
+          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
           "clean": true
         },
         "sandbox": {
-          "commit": "6f9fac237272adfb4d7ce10d26ef716644658cde",
-          "tree": "7e4179cadf8533d82fdb7ba8f4b40f141c65ab9b",
+          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
           "clean": true
         }
       },
       "after": {
         "host": {
-          "commit": "6f9fac237272adfb4d7ce10d26ef716644658cde",
-          "tree": "7e4179cadf8533d82fdb7ba8f4b40f141c65ab9b",
+          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
           "clean": true
         },
         "sandbox": {
-          "commit": "6f9fac237272adfb4d7ce10d26ef716644658cde",
-          "tree": "7e4179cadf8533d82fdb7ba8f4b40f141c65ab9b",
+          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
           "clean": true
         }
       }
@@ -347,7 +357,7 @@
       "plan": "eac95a27f7d39ea85c0252b37802dfd2837d7f1f9086e36864342e36e327b7e8",
       "range": {
         "start": "9a39ab12c36c70dff5332f9e923eacf00dd352a6",
-        "end": "6f9fac237272adfb4d7ce10d26ef716644658cde"
+        "end": "7856990dfbaf9dfce42e0184453555a3164cbaf0"
       }
     }
   },
