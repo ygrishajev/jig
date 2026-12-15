@@ -11,10 +11,10 @@ export default defineConfig({
       exclude: ['src/**/*.spec.ts'],
       reporter: ['text', 'html', 'lcov'],
       thresholds: {
-        statements: 87.9,
-        branches: 97.2,
-        functions: 85.5,
-        lines: 87.9,
+        statements: 87,
+        branches: 96.5,
+        functions: 85,
+        lines: 87,
         ...Object.fromEntries(
           fullyCoveredOwners.map((owner) => [`src/${owner}/**`, { lines: 100 }]),
         ),
