@@ -5,9 +5,10 @@ import { describeIssues } from './describe-issues.js';
 import { ConfigInvalid } from './errors.js';
 
 /**
- * The process environment as jig reads it, parsed once by the CLI. Nothing else reads a variable
- * by name. The OpenTelemetry exporters still read their own `OTEL_*` settings from the process;
- * this decides only whether telemetry starts and whether jig's logs are exported with it.
+ * The process environment as jig reads it, parsed once by the code that prepares a repository.
+ * Nothing else reads a variable by name. The OpenTelemetry exporters still read their own `OTEL_*`
+ * settings from the process; this decides only whether telemetry starts and whether jig's logs are
+ * exported with it.
  */
 export interface JigEnvironment {
   imageCache?: 'gha';

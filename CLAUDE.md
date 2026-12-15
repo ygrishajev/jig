@@ -34,11 +34,10 @@ and environment variables, defaults, prerequisites, outputs, and recovery behavi
 affects that interface, inspect every affected existing reference, including guides outside the
 edited files, and update it in the same slice. Internal-only work needs no public documentation edit.
 
-Every document, public or internal, describes current behavior in the present tense. Replace
-obsolete instructions and values in place, and check related links and examples. Implementation
-history and rationale belong in the issue alone; link the issue rather than restating it. Preserve
-the short architecture description and `docs/architecture.html`; update them when an architectural
-change makes them inaccurate. Do not add a guide or changelog entry just to describe a change.
+How every document is written follows
+[`docs-describe-current-behavior.md`](.claude/rules/docs-describe-current-behavior.md). Keep the
+short architecture description and `docs/architecture.html` accurate when an architectural change
+affects them. Do not add a guide or changelog entry just to describe a change.
 
 ## Use the library, don't rebuild it
 

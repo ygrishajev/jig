@@ -12,8 +12,8 @@ export function isTransient(error: { kind: FailureKind }): boolean {
 }
 
 /**
- * The planner's slices do not cover its plan. Distinct from AgentOutputInvalid so the slicing
- * step can retry exactly this failure once, with the check's diagnostics as correction feedback.
+ * The planner's slices do not cover its plan. Its message carries the check's diagnostics, which
+ * say what the plan holds that no slice covers.
  */
 export class PlanNotCovered extends TaggedError('PlanNotCovered')<{ message: string }> {
   readonly kind = 'retry' as const;

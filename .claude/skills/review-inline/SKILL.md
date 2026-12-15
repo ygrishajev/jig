@@ -37,7 +37,7 @@ Read each file in scope against every rule. Use these to find candidates fast, t
   done
   ```
 - The same expression in two modules: `grep -rn "<expression>" src`.
-- Inline comments, `as unknown as`, `beforeEach`, `vi.mock`, raw strings passed below the CLI.
+- Raw strings passed below the CLI. Lint already rejects inline comments, `as unknown as`, `beforeEach` and `vi.mock`.
 
 ## 4. Verify every finding
 
@@ -70,9 +70,7 @@ and why. Then wait.
 When asked to fix it:
 
 - Make the change and its spec per `testing-conventions.md`; remove the marker.
-- Run, and report the results as they came out:
-  `npm run typecheck`, `npx eslint .`, `npx prettier --check .`, `npm run lint:duplication`,
-  `npm test`.
+- Run `npm run validate` and report its result as it came out.
 - Commit only when asked: `refactor(<scope>): <what changed>`, the body saying what changed.
 
 A finding can turn out wrong — a parse that already sits at the edge, a duplication that is two

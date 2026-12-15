@@ -1,8 +1,8 @@
 import type { Writable } from 'node:stream';
 
 /**
- * Ends the process once its output is written. A library can leave a timer running after the
- * command is done (sandcastle's idle warning once did), and that alone keeps Node alive.
+ * Ends the process once its output is written. A timer a library leaves running after the command
+ * is done would otherwise keep Node alive.
  */
 export async function exitWhenDone(
   outputs: Writable[] = [process.stdout, process.stderr],
