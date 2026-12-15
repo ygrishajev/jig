@@ -68,6 +68,10 @@
     "check-the-user-facing-guides-against-a9d0ba0c": {
       "number": 163,
       "url": "https://github.com/ygrishajev/jig/pull/163"
+    },
+    "one-way-to-handle-errors-c2b229e0": {
+      "number": 165,
+      "url": "https://github.com/ygrishajev/jig/pull/165"
     }
   },
   "comments": {
