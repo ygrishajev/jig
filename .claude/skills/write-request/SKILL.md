@@ -45,7 +45,7 @@ against the same text — so each constraint has to earn its place.
 
 ### Good — behaviour change
 
-````markdown
+```markdown
 ## What
 
 When the sandbox image fails to build, the run stops and shows the last 50 lines of the
@@ -63,11 +63,11 @@ every time.
 
 - [ ] a run against a Dockerfile with a misspelled package stops and prints the builder's error
 - [ ] `docs/sandbox.md` describes the message an operator now sees
-````
+```
 
 ### Good — mechanical work
 
-````markdown
+```markdown
 One slice of the mutation-testing cleanup tracked in #3. **Treat this request as
 self-contained** — everything needed is below; don't assume access to #3 or its siblings.
 
@@ -84,7 +84,7 @@ mutant can mean dead code, and a test for it pins nothing.
 ## Done when
 
 - [ ] `npx stryker run --mutate "src/flow/engine.ts"` reports no surviving mutant
-````
+```
 
 ### Bad — fenced
 
