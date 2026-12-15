@@ -1,8 +1,8 @@
 {
   "runId": "one-way-to-handle-errors-c2b229e0",
-  "revision": 9,
+  "revision": 10,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T21:11:19.544Z",
+  "savedAt": "2026-12-15T21:12:17.380Z",
   "baseBranch": "main",
   "request": "# One way to handle errors\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nWhere jig does the same thing in more than one place, it does it one way. An agent that copies existing code then copies the right pattern. This applies to three things:\n\n- **Reading a file from the operator's repository.** A file that is not there is \"nothing there\". A file that is there but cannot be read is a failure, not \"nothing there\". The failure names the path and the cause. Lack of permission is one example of a cause.\n- **Reading the metrics log.** The code wraps a line that is not valid JSON the house way, instead of catching it and turning it into nothing. jig still reports the log as corrupt, and the message still names the line number. The rest of the message text may change.\n- **A step or a run that crashes.** The run and each step record a crash the same way, as today:\n  1. Find the root cause.\n  2. Publish the failure event.\n  3. Stop the process as a bug.\n\n  One piece of code does this for both. The published events do not change.\n\nAn operator sees one change, for a pull request template that exists but cannot be read. In that case the run stops at the describing step and says which file and why. jig no longer quietly uses its default template in that case. The operator fixes the file and resumes the run with its id. A template that is missing keeps today's behaviour: jig tries the next location, then uses its default. A describer agent that fails keeps today's behaviour too: the run still gets a description.\n\nIn its pull request description section, `docs/operations.md` says two things:\n\n- a template that exists but cannot be read stops the run at the describing step\n- the operator fixes the file and resumes with `--id`\n\n## Why\n\nAgents treat existing code as the pattern to follow. Two adapters swallow every error and return nothing, instead of using `Result.try`. The run engine contains the crash handling twice.\n\nReading an unreadable template as \"no template\" hides the operator's broken file. jig then publishes the pull request with its default template, and nobody learns why. Stopping costs one resume. Skipping to the next template location or to the default would hide the same mistake.\n\nOne test checks the unreadable-file case by removing read permission. That test fails when the tests run as root, because root reads any file. So that test skips itself under root.\n\n## Done when\n\n- [ ] a run whose pull request template exists but cannot be read stops at the describing step. The message names the file. The run resumes with `--id` once the file is readable.\n- [ ] a run with no pull request template still gets one built from jig's default\n- [ ] a metrics log with an invalid line is still reported as corrupt, naming the line\n- [ ] `grep -nE '\\} catch' src/adapters/local-store/metrics-log.ts` finds nothing, and `grep -c 'catch (error)' src/flow/engine.ts` prints 1\n- [ ] `docs/operations.md` states that an unreadable pull request template stops the run at the describing step\n\n\nSource: https://github.com/ygrishajev/jig/issues/122\n",
   "merge": false,
@@ -44,42 +44,20 @@
       "title": "fix(steps): stop and resume runs on template read failures",
       "description": "Implements plan steps 1 and 4. Deliver template-read failure handling end to end: add fatal RepoFileReadFailed to the workspace Result contract and WorkspaceFailure, verify derived failure types without unnecessary widening, and update the Git adapter, finishing flow, implementations, and doubles. Use Result.tryPromise for reads, treat only ENOENT as absence, include the resolved path and cause for other failures, and propagate through findTemplate and describePullRequest with Result.gen. Preserve template precedence, trimming, defaults, and independent describer fallback. Cover successful and missing reads, unreadable candidates stopping before later candidates or agent calls, and a persisted run stopping at describing without merging, then completing after repair and resume. Inspect existing --id loading coverage and extend only if that connection is untested. Add real permission-based integration coverage with cleanup, skip under root, and run as non-root where available; record skips and verify fake-port recovery. Read asd-ste100 before updating docs/operations.md in place, qualify description-output claims, document file-and-cause diagnostics and jig run --id <run-id> recovery, and inspect affected public references. Run focused finishing, run-flow, and Git integration specs plus applicable repository checks.",
       "order": 0,
-      "status": "in_review",
+      "status": "pending",
       "reviewCycles": 0,
       "hookFailures": 0,
       "verificationFailures": 0,
       "emptyAttempts": 0,
-      "ruleFixCycles": 0,
-      "feedbackHistory": [],
+      "ruleFixCycles": 1,
+      "feedbackHistory": [
+        "1. src/app/run-flow.spec.ts:436–440: Follow testing-conventions.md's “Start from the state under test” rule. Seed a persisted describing state with an approved slice and matching fake workspace commit, instead of running implementation, review and final-check first. Retain the assertions for the fatal failure, saved describing phase, no describer call or merge, and successful resume. All five protected-file changes are required and preserve existing checks. Recorded validation passed; the focused permission test also passed as non-root without skipping."
+      ],
       "commit": "3afed529c5bedd5a916c590b6c2fe6a078e46b82",
-      "verification": {
-        "command": "npm run validate",
-        "observed": {
-          "before": {
-            "host": {
-              "commit": "3afed529c5bedd5a916c590b6c2fe6a078e46b82",
-              "tree": "594a19a012de998cf2c86f75d9a3e8cc46b521a5",
-              "clean": true
-            },
-            "sandbox": {
-              "commit": "3afed529c5bedd5a916c590b6c2fe6a078e46b82",
-              "tree": "594a19a012de998cf2c86f75d9a3e8cc46b521a5",
-              "clean": true
-            }
-          },
-          "after": {
-            "host": {
-              "commit": "3afed529c5bedd5a916c590b6c2fe6a078e46b82",
-              "tree": "594a19a012de998cf2c86f75d9a3e8cc46b521a5",
-              "clean": true
-            },
-            "sandbox": {
-              "commit": "3afed529c5bedd5a916c590b6c2fe6a078e46b82",
-              "tree": "594a19a012de998cf2c86f75d9a3e8cc46b521a5",
-              "clean": true
-            }
-          }
-        }
+      "lastFeedback": "1. src/app/run-flow.spec.ts:436–440: Follow testing-conventions.md's “Start from the state under test” rule. Seed a persisted describing state with an approved slice and matching fake workspace commit, instead of running implementation, review and final-check first. Retain the assertions for the fatal failure, saved describing phase, no describer call or merge, and successful resume. All five protected-file changes are required and preserve existing checks. Recorded validation passed; the focused permission test also passed as non-root without skipping.",
+      "rejectedReview": {
+        "feedback": "1. src/app/run-flow.spec.ts:436–440: Follow testing-conventions.md's “Start from the state under test” rule. Seed a persisted describing state with an approved slice and matching fake workspace commit, instead of running implementation, review and final-check first. Retain the assertions for the fatal failure, saved describing phase, no describer call or merge, and successful resume. All five protected-file changes are required and preserve existing checks. Recorded validation passed; the focused permission test also passed as non-root without skipping.",
+        "at": 1
       }
     },
     {
@@ -109,7 +87,7 @@
       "feedbackHistory": []
     }
   ],
-  "diagnosticSequence": 0,
+  "diagnosticSequence": 1,
   "agentCalls": [
     {
       "id": "138d8a76-c888-4357-9cc1-ebe06162e45e",
@@ -223,6 +201,22 @@
           "cacheRead": 3655080,
           "cacheWrite": 110682,
           "reasoning": 5294
+        }
+      }
+    },
+    {
+      "id": "1e2897cf-c018-4e33-9fda-d798c9545f75",
+      "role": "reviewer",
+      "agent": "codex",
+      "model": "gpt-6.1-sol",
+      "startedAt": "2026-12-15T21:11:22.633Z",
+      "durationMs": 54703,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 47690,
+          "cacheRead": 317603,
+          "output": 1512
         }
       }
     }
