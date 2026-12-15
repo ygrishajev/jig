@@ -1,7 +1,7 @@
 import { confirm, input, password, select } from '@inquirer/prompts';
 
 import type { EnteredCredential, MissingCredential } from '../../config/agent-policy.js';
-import { CREDENTIALS_FILE } from '../local-store/credentials-file.js';
+import { CREDENTIALS_FILE } from '../local-store/credentials-content.js';
 import { AGENTS } from '../sandcastle/agents.js';
 import { askInTerminal, PROCESS_TERMINAL, type Terminal } from './terminal.js';
 
