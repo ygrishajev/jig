@@ -1,8 +1,8 @@
 {
   "runId": "check-the-user-facing-guides-against-a9d0ba0c",
-  "revision": 2,
+  "revision": 3,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:44:05.255Z",
+  "savedAt": "2026-12-15T18:44:34.110Z",
   "baseBranch": "main",
   "request": "# Check the user-facing guides against Simplified Technical English sentence rules\n\n## What\n\n`npm run validate` checks the user-facing guides against the sentence rules of ASD-STE100 Simplified Technical English (STE), and fails when a guide breaks one. The user-facing guides are `README.md`, `docs/README.md` and the guides that `docs/README.md` lists. Only these files are checked.\n\nThe check uses the linter that ships with the repository's `asd-ste100` skill: `.claude/skills/asd-ste100/scripts/ste-lint.py`. It runs with no baseline and with the `synonym-rotation` rule turned off. Its other hard rules (semicolons, long sentences, soft phrasal verbs, nominalizations, marketing adjectives) fail the check. Its advisory findings (passive voice, present perfect) do not fail the check.\n\nThe guides are rewritten to pass. On 2026-12-15 the linter reported 63 hard findings in these files with `synonym-rotation` off: 43 semicolons and 20 long sentences.\n\nA rewrite keeps every fact, condition, default, number and hedge of the original. \"May fail\" stays \"may fail\". Code blocks, commands, flag names, configuration keys and link targets do not change. A heading that a link points to keeps its text.\n\n`CONTRIBUTING.md` describes the new check where it describes the other checks, and lists `python3` as a prerequisite for `npm run validate`.\n\n## Why\n\nPeople who do not speak English as a first language read the guides. Agents that run jig in other repositories read them too. Neither reader can ask the author what a sentence means. Every pull request and every jig run on this repository runs `npm run validate`. A check there keeps the guides in this form after the first rewrite.\n\nNo baseline: with a baseline, a new finding can replace a fixed one, and the count never goes down.\n\n`synonym-rotation` is off because the guides use the skill's STE-flavored mode, in which word choice is advisory. The rule also flags jig's own names: \"check\" and \"verify\" in `docs/operations.md` are the final check and `verifyCommand`. An operator types these names and finds them in jig's output, so a guide cannot rename them.\n\nThe skill's files are a vendored copy of upstream version 0.4.1. They stay byte-identical to upstream, so the check reads the linter where the skill keeps it and does not copy or change it.\n\nThe jig sandbox image already has `python3`. It needs no change.\n\n## Done when\n\n- [ ] `npm run validate -- --help` lists the new check, and `npm run validate` runs it by default\n- [ ] the linter reports 0 hard findings on the user-facing guides, with no `--baseline`\n- [ ] a semicolon added to a sentence in `docs/commands.md` makes `npm run validate` fail\n- [ ] `diff -r` between `.claude/skills/asd-ste100` and upstream commit `c5026c9e262e62bf8c500a46a195a92b2469765f` shows no difference\n\n\nSource: https://github.com/ygrishajev/jig/issues/153\n",
   "merge": false,
@@ -11,6 +11,26 @@
   "context": {
     "classification": "feature",
     "repoSummary": "Validation is implemented in scripts/validate.ts, invoked by package.json. Its defaultChecks array also supplies Commander help choices and Zod validation. Each check runs an npm script; any failed check makes validation fail. Add the STE npm script and register it here. scripts/validate.integration.spec.ts tests default checks, selection, skipping and failure propagation using temporary npm-script fixtures; both fixture and expected check lists need updating. The exact guide scope is README.md, docs/README.md, and docs/{installation,commands,authentication,configuration,presets,sandbox,operations}.md. Other documents, including CONTRIBUTING.md, docs/testing.md and docs/ownership.md, are outside this check. Running the vendored linter with --disable synonym-rotation and no --baseline currently produces 63 hard findings and 30 advisories. The Python standard-library-only linter already returns failure for hard findings and ignores advisories when deciding exit status. Use .claude/skills/asd-ste100/scripts/ste-lint.py directly; preserve the entire vendored version 0.4.1 directory unchanged and verify it against the requested upstream commit. Guide edits follow the skill's STE-flavored mode and .claude/rules/docs-describe-current-behavior.md, preserving meaning, modality, code, identifiers, links and linked headings. CONTRIBUTING.md's Validation section documents default checks and individual commands; add the check and python3 prerequisite there. CI and publishing already invoke validation, and jig.config.json uses it as verifyCommand, so registration propagates automatically. Process-based regression coverage belongs in integration specs. No production architecture or sandbox image change is needed."
+  },
+  "plan": {
+    "summary": "Add a default STE guide check to validation, rewrite the nine scoped guides to eliminate hard findings without changing meaning, and document the check and Python prerequisite.",
+    "approach": "Add a lint:ste npm script that invokes python3 .claude/skills/asd-ste100/scripts/ste-lint.py directly with --disable synonym-rotation, no --baseline, and the nine explicit guide paths. Register lint:ste in scripts/validate.ts defaultChecks so default execution, help, selection and skipping use the existing mechanism. Preserve the linter's exit-status policy: hard findings fail validation; advisories do not. Rewrite flagged prose using the skill's STE-flavored mode and documentation rules, preserving every fact, condition, default, number and hedge, plus code blocks, commands, identifiers, link targets and linked heading text. Update CONTRIBUTING.md's Validation section with the check, individual command and python3 prerequisite. Extend the existing integration fixtures and expected default checks, covering selection, skipping and failure propagation. Add process-based regression coverage using temporary guide fixtures and the real npm script/linter to show that a semicolon in docs/commands.md fails validation, advisory-only findings pass, and documents outside the scope are excluded. Verify help output, zero hard findings and full validation. Compare the entire vendored skill directory with upstream commit c5026c9e262e62bf8c500a46a195a92b2469765f using diff -r. No architectural mismatch is identified: npm owns check invocation and scope, scripts/validate.ts owns orchestration, and the vendored linter owns sentence rules and severity. This is repository tooling outside the twelve production source owners; no production modules, architecture documentation, sandbox image or CI wiring need changes.",
+    "affectedAreas": [
+      "package.json: lint:ste script with explicit guide scope",
+      "scripts/validate.ts: default check registration",
+      "scripts/validate.integration.spec.ts: fixtures, expected checks and process-based regression coverage",
+      "README.md",
+      "docs/README.md",
+      "docs/installation.md",
+      "docs/commands.md",
+      "docs/authentication.md",
+      "docs/configuration.md",
+      "docs/presets.md",
+      "docs/sandbox.md",
+      "docs/operations.md",
+      "CONTRIBUTING.md: Validation section and python3 prerequisite",
+      ".claude/skills/asd-ste100/: read-only linter dependency and upstream integrity verification"
+    ]
   },
   "slices": [],
   "diagnosticSequence": 0,
@@ -26,12 +46,28 @@
       "usage": {
         "tokens": {
           "input": 18453,
-          "cacheRead": 67008,
-          "output": 703
+          "output": 703,
+          "cacheRead": 67008
+        }
+      }
+    },
+    {
+      "id": "7a82c514-df7b-44ef-9b7e-d0b78020a1df",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-15T18:44:08.571Z",
+      "durationMs": 25495,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 18188,
+          "cacheRead": 76343,
+          "output": 901
         }
       }
     }
   ],
-  "phase": "planning",
+  "phase": "designing",
   "codeRevision": "2272f129caf68802c5bdf91aff73ab21a955eb0d"
 }
