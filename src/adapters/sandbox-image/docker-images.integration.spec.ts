@@ -6,9 +6,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { anImageBuildSpec } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { ImageBuildFailed } from '../../ports/sandbox-images.js';
-import { DockerImages } from './docker-images.js';
+import { DockerCommandImages } from './docker-command-images.js';
+import { dockerExecutable } from './docker-images.js';
 
-describe('DockerImages against a docker executable', () => {
+describe('DockerCommandImages against a docker executable', () => {
   it('reads labels from what docker printed for the arguments it was given', async () => {
     const image = faker.word.noun();
     const { images } = await setup({ script: `printf '{"args":"%s"}' "$*"` });
@@ -57,7 +58,9 @@ describe('DockerImages against a docker executable', () => {
       vi.stubEnv('PATH', `${directory}${path.delimiter}${process.env.PATH}`);
     }
     const output: string[] = [];
-    const images = new DockerImages({ onOutput: (chunk) => output.push(chunk) });
+    const images = new DockerCommandImages(dockerExecutable, {
+      onOutput: (chunk) => output.push(chunk),
+    });
     return { images, output };
   }
 });
