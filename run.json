@@ -1,0 +1,16 @@
+{
+  "runId": "test-answer-surviving-mutants-in-ba2827c9",
+  "request": "# test: answer surviving mutants in observers, composition, logging and telemetry\n\nThis issue is one slice of a mutation-testing cleanup. **Treat this request as self-contained**: everything that you need is below. Do not assume access to any other issue.\n\n## What\n\nThis slice covers the observers, logging, telemetry and composition code. The files:\n\n- `src/observers/logging-observer.ts`\n- `src/observers/tracing-observer.ts`\n- `src/observers/metrics.ts`\n- `src/composition/run-runtime.ts`\n- `src/composition/runtime-wiring.ts`\n- `src/composition/observed-events.ts`\n- `src/adapters/logging/create-logger.ts`\n- `src/adapters/telemetry/log-destination.ts`\n- `src/adapters/telemetry/open-telemetry.ts`\n\nAnswer every surviving or uncovered mutant in these files with one of these:\n\n- a test that kills the mutant\n- simpler code, where the mutant can no longer exist\n- for an equivalent mutant on code that cannot get simpler, a `// Stryker disable next-line <Mutator>: <reason>` line\n\nCode that only binds the real process (`process.stdin`, `process.stdout`, `process.exit`) may stay uncovered. The PR names those lines. If a surviving mutant only changes message text, leave it as it is. If a message-text mutant has no coverage, still write a test that reaches its line, or delete its code.\n\nDelete redundant code in preference to a test that pins it. Examples of redundant code:\n\n- an optional chain on a value that is always set\n- a fallback that never applies\n- a guard that the types already guarantee\n\n## Why\n\nA surviving mutant is a broken version of the code that passes the tests. An answer to each surviving mutant adds tests that pin real behaviour. It also deletes code that nothing depends on. A test that pins redundant code makes that code harder to delete later.\n\nSibling slices of this cleanup run at the same time. They would conflict in shared test support. So build each builder that this slice needs inside the spec that uses it.\n\n## Done when\n\n- [ ] `npx stryker run --mutate \"src/observers/logging-observer.ts,src/observers/tracing-observer.ts,src/observers/metrics.ts,src/composition/run-runtime.ts,src/composition/runtime-wiring.ts,src/composition/observed-events.ts,src/adapters/logging/create-logger.ts,src/adapters/telemetry/log-destination.ts,src/adapters/telemetry/open-telemetry.ts\"` leaves only message-text surviving mutants and lines disabled with a reason. The run reports 0 runtime errors. `stryker.conf.json` stays unchanged. The `--mutate` option replaces the config's `mutate` list, including its spec exclusions. So the command names only source files.\n- [ ] Tests cover every mutant in those files, except on process-binding lines that the PR names.\n- [ ] `npm run test:redundancy` lists none of the tests that this branch added or changed.\n\n\nSource: https://github.com/ygrishajev/jig/issues/132\n",
+  "merge": false,
+  "codePublication": "deferred",
+  "baseBranch": "main",
+  "startingCommit": "d2cb20f84d79f249b4228a9221fcc836ff96ddd7",
+  "jigVersion": "1.12.9",
+  "revision": 1,
+  "savedAt": "2026-12-15T20:59:57.049Z",
+  "diagnosticSequence": 0,
+  "phase": "context",
+  "slices": [],
+  "agentCalls": [],
+  "codeRevision": "d2cb20f84d79f249b4228a9221fcc836ff96ddd7"
+}
