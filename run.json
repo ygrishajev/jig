@@ -1,8 +1,8 @@
 {
   "runId": "tell-the-reviewer-when-a-slice-switches-396ba4b2",
-  "revision": 9,
+  "revision": 10,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:11:43.438Z",
+  "savedAt": "2026-12-15T18:12:26.738Z",
   "baseBranch": "main",
   "request": "# Tell the reviewer when a slice switches off a check in code\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nA slice can add a line that switches off a check. The reviewer then sees that line with its file and line number. The reviewer sees it in two reviews: the slice review, and the combined review that a single-slice run gets. The multi-slice final check stays as it is. The reviewer treats the line like a change to a protected file. It accepts the line only when the slice's description requires that line. Otherwise, it rejects the slice with feedback that names the file and line.\n\nThese count as switching off a check: `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `Stryker disable`, and a skipped or focused test (`.skip(`, `.only(`, `xit(`, `xdescribe(`, `fit(`). Only lines that the slice adds count. They count in any file, new files included. `xit(`, `xdescribe(` and `fit(` count only when the character before them is not a letter, digit, `_`, `$` or `.`. So `process.exit(`, `benefit(` and `obj.fit(` are not hits.\n\nFlagging informs the reviewer. It does not refuse the slice.\n\n## Why\n\njig already points the reviewer at changes to test files and check configuration. So an agent cannot quietly weaken a check to make its work pass. That protection goes by file path. So today, a check switched off inside an ordinary source or spec file passes unnoticed.\n\nThe flag informs and does not refuse, because some requests legitimately need one of these lines. The reviewer can tell from the description whether this request does. A false hit costs the reviewer a look. A refusal on a false hit would stop the run.\n\n## Done when\n\n- [ ] a slice that adds `// eslint-disable-next-line` or `it.skip(` shows that line, with file and line number, in the reviewer's prompt for both review kinds\n- [ ] a slice that adds `process.exit(` shows no hit\n\n\nSource: https://github.com/ygrishajev/jig/issues/117\n",
   "merge": false,
@@ -44,7 +44,7 @@
       "title": "feat(review): deliver added-line findings through both review routes",
       "description": "Implements plan steps 1-2. Deliver destination-path, one-based line-number and exact-text evidence for added lines containing disabling markers through ordinary and combined review. Keep the typed reviewChangesSince report, parser selection and thin adapter, snapshot-based fake, pure marker classification, shared prompt evidence and consumer migration together. Use one resolved end commit and consistent rename detection; propagate Git and invalid-parser failures without calling a reviewer. Preserve identifier boundaries, one finding per added line, no path exemptions, and the narrow description-required exception for protected files. Findings remain review evidence: approval stays possible and rejection feedback passes through unchanged. Cover the specified marker cases, real-Git patch edge cases, both reviewer routes and review boundaries, including eslint-disable-next-line and it.skip with destination coordinates and process.exit as a non-hit. Inspect existing public, ownership and architecture references and correct affected statements in place. Run focused specs, Git integration coverage and required repository validation without mutation testing. Verify that reviewer schemas, verdict handling, final-check and publication policies, and target-repository write behavior remain unchanged.",
       "order": 0,
-      "status": "verifying",
+      "status": "in_review",
       "reviewCycles": 0,
       "hookFailures": 1,
       "verificationFailures": 0,
@@ -53,7 +53,35 @@
       "feedbackHistory": [
         "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nfeat(review): show reviewers each added line that disables a check\n\nA slice can quietly switch off a check by adding an eslint-disable, a @ts-expect-error,\nan it.skip or a similar marker to any file, and the reviewer only saw it if it read the\nwhole diff closely. Both the ordinary and the combined review now list every added line\nthat carries such a marker, by destination path, one-based line number and exact text,\nand ask the reviewer to confirm each one or reject the slice naming that line. The\nfindings are evidence only: approval stays possible and rejection feedback passes\nthrough unchanged.\n\nThe workspace's reviewChangesSince replaces changedFilesSince and reports the changed\nfiles and every added line from one resolved end commit, with the same rename detection\nfor both diffs. The patch is parsed with jsdiff (the diff package), which handles quoted\npaths, renames and lines that look like file headers. A patch it cannot read is a\nGitCommandFailed, so the review stops before a reviewer is called, as on any Git\nfailure. Marker classification is a pure domain rule in review-evidence.ts: markers\nmatch only as whole names, so process.exit is not an excluded test. Each line gives\none finding, and no path is exempt. The protected-files check, with its requirement\nthat the description asks for the change, is unchanged.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)"
       ],
-      "lastFeedback": "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nfeat(review): show reviewers each added line that disables a check\n\nA slice can quietly switch off a check by adding an eslint-disable, a @ts-expect-error,\nan it.skip or a similar marker to any file, and the reviewer only saw it if it read the\nwhole diff closely. Both the ordinary and the combined review now list every added line\nthat carries such a marker, by destination path, one-based line number and exact text,\nand ask the reviewer to confirm each one or reject the slice naming that line. The\nfindings are evidence only: approval stays possible and rejection feedback passes\nthrough unchanged.\n\nThe workspace's reviewChangesSince replaces changedFilesSince and reports the changed\nfiles and every added line from one resolved end commit, with the same rename detection\nfor both diffs. The patch is parsed with jsdiff (the diff package), which handles quoted\npaths, renames and lines that look like file headers. A patch it cannot read is a\nGitCommandFailed, so the review stops before a reviewer is called, as on any Git\nfailure. Marker classification is a pure domain rule in review-evidence.ts: markers\nmatch only as whole names, so process.exit is not an excluded test. Each line gives\none finding, and no path is exempt. The protected-files check, with its requirement\nthat the description asks for the change, is unchanged.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)",
+      "verification": {
+        "command": "npm run validate",
+        "observed": {
+          "before": {
+            "host": {
+              "commit": "13c993e846d034e0a2896eb0aadc2c6cfeb3b119",
+              "tree": "faa7e5c197cb59c1f21e3187676e3d0b570d71d9",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "13c993e846d034e0a2896eb0aadc2c6cfeb3b119",
+              "tree": "faa7e5c197cb59c1f21e3187676e3d0b570d71d9",
+              "clean": true
+            }
+          },
+          "after": {
+            "host": {
+              "commit": "13c993e846d034e0a2896eb0aadc2c6cfeb3b119",
+              "tree": "faa7e5c197cb59c1f21e3187676e3d0b570d71d9",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "13c993e846d034e0a2896eb0aadc2c6cfeb3b119",
+              "tree": "faa7e5c197cb59c1f21e3187676e3d0b570d71d9",
+              "clean": true
+            }
+          }
+        }
+      },
       "commit": "13c993e846d034e0a2896eb0aadc2c6cfeb3b119"
     }
   ],
