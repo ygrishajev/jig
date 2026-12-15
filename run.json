@@ -1,8 +1,8 @@
 {
   "runId": "tell-the-reviewer-when-a-slice-switches-396ba4b2",
-  "revision": 5,
+  "revision": 6,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:02:38.339Z",
+  "savedAt": "2026-12-15T18:03:12.641Z",
   "baseBranch": "main",
   "request": "# Tell the reviewer when a slice switches off a check in code\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nA slice can add a line that switches off a check. The reviewer then sees that line with its file and line number. The reviewer sees it in two reviews: the slice review, and the combined review that a single-slice run gets. The multi-slice final check stays as it is. The reviewer treats the line like a change to a protected file. It accepts the line only when the slice's description requires that line. Otherwise, it rejects the slice with feedback that names the file and line.\n\nThese count as switching off a check: `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `Stryker disable`, and a skipped or focused test (`.skip(`, `.only(`, `xit(`, `xdescribe(`, `fit(`). Only lines that the slice adds count. They count in any file, new files included. `xit(`, `xdescribe(` and `fit(` count only when the character before them is not a letter, digit, `_`, `$` or `.`. So `process.exit(`, `benefit(` and `obj.fit(` are not hits.\n\nFlagging informs the reviewer. It does not refuse the slice.\n\n## Why\n\njig already points the reviewer at changes to test files and check configuration. So an agent cannot quietly weaken a check to make its work pass. That protection goes by file path. So today, a check switched off inside an ordinary source or spec file passes unnoticed.\n\nThe flag informs and does not refuse, because some requests legitimately need one of these lines. The reviewer can tell from the description whether this request does. A false hit costs the reviewer a look. A refusal on a false hit would stop the run.\n\n## Done when\n\n- [ ] a slice that adds `// eslint-disable-next-line` or `it.skip(` shows that line, with file and line number, in the reviewer's prompt for both review kinds\n- [ ] a slice that adds `process.exit(` shows no hit\n\n\nSource: https://github.com/ygrishajev/jig/issues/117\n",
   "merge": false,
@@ -38,7 +38,21 @@
       }
     ]
   },
-  "slices": [],
+  "slices": [
+    {
+      "id": "added-line-review-findings",
+      "title": "feat(review): deliver added-line findings through both review routes",
+      "description": "Implements plan steps 1-2. Deliver destination-path, one-based line-number and exact-text evidence for added lines containing disabling markers through ordinary and combined review. Keep the typed reviewChangesSince report, parser selection and thin adapter, snapshot-based fake, pure marker classification, shared prompt evidence and consumer migration together. Use one resolved end commit and consistent rename detection; propagate Git and invalid-parser failures without calling a reviewer. Preserve identifier boundaries, one finding per added line, no path exemptions, and the narrow description-required exception for protected files. Findings remain review evidence: approval stays possible and rejection feedback passes through unchanged. Cover the specified marker cases, real-Git patch edge cases, both reviewer routes and review boundaries, including eslint-disable-next-line and it.skip with destination coordinates and process.exit as a non-hit. Inspect existing public, ownership and architecture references and correct affected statements in place. Run focused specs, Git integration coverage and required repository validation without mutation testing. Verify that reviewer schemas, verdict handling, final-check and publication policies, and target-repository write behavior remain unchanged.",
+      "order": 0,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    }
+  ],
   "diagnosticSequence": 0,
   "agentCalls": [
     {
@@ -100,12 +114,44 @@
       "usage": {
         "tokens": {
           "input": 34076,
-          "cacheRead": 101981,
-          "output": 412
+          "output": 412,
+          "cacheRead": 101981
+        }
+      }
+    },
+    {
+      "id": "1b91985d-e9c1-49c5-a0ff-b4d8fc91b2b5",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-15T18:02:41.693Z",
+      "durationMs": 20831,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 9303,
+          "cacheRead": 44873,
+          "output": 480
+        }
+      }
+    },
+    {
+      "id": "c8bd1e0f-b2b4-4529-bdb4-1198defc2eb9",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-15T18:03:02.525Z",
+      "durationMs": 10075,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 406,
+          "cacheRead": 19534,
+          "output": 255
         }
       }
     }
   ],
-  "phase": "slicing",
+  "phase": "gate",
   "codeRevision": "16329d1f8cd8b6c4f4c05301cc8c1ac1f007268e"
 }
