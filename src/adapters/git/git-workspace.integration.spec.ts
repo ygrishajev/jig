@@ -4,7 +4,7 @@ import { execa } from 'execa';
 import { existsSync } from 'node:fs';
 import { chmod, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { runId } from '../../../tests/support/builders.js';
@@ -12,7 +12,12 @@ import { createRunWorktree } from '../../../tests/support/run-worktree.js';
 import { SandboxUnavailable } from '../../ports/agent-session.js';
 import { GitCommandFailed } from '../../ports/git-failures.js';
 import type { SandboxGit } from '../../ports/sandbox-git.js';
-import { CommitImportRefused, CommitRejected, MergeFailed } from '../../ports/workspace.js';
+import {
+  CommitImportRefused,
+  CommitRejected,
+  MergeFailed,
+  RepoFileReadFailed,
+} from '../../ports/workspace.js';
 import { type CommitSigning, GitWorkspace } from './git-workspace.js';
 import { isWorkingTreeClean, openRepo } from './repository.js';
 
@@ -329,9 +334,26 @@ describe('GitWorkspace', () => {
     const contents = faker.lorem.paragraph();
     await writeFile(path.join(repo, 'NOTES.md'), contents);
 
-    expect(await workspace.readRepoFile('NOTES.md')).toBe(contents);
-    expect(await workspace.readRepoFile(`${faker.string.uuid()}.md`)).toBeUndefined();
+    expect((await workspace.readRepoFile('NOTES.md')).unwrap()).toBe(contents);
+    expect((await workspace.readRepoFile(`${faker.string.uuid()}.md`)).unwrap()).toBeUndefined();
   });
+
+  it.skipIf(runsAsRoot)(
+    'fails to read a file that is there but unreadable, naming the file and why',
+    async () => {
+      const { workspace, repo } = await setup();
+      const unreadable = path.join(repo, 'NOTES.md');
+      await writeFile(unreadable, faker.lorem.paragraph());
+      await chmod(unreadable, 0o000);
+      onTestFinished(() => chmod(unreadable, 0o644));
+
+      const read = await workspace.readRepoFile('NOTES.md');
+
+      expect(read.isErr() && read.error).toBeInstanceOf(RepoFileReadFailed);
+      expect(read.isErr() && read.error.message).toContain(unreadable);
+      expect(read.isErr() && read.error.cause).toMatchObject({ code: 'EACCES' });
+    },
+  );
 
   it('aborts a conflicting merge and reports it as a failed merge', async () => {
     const { workspace, repo, git, writeInSandbox: writeInWorktree, save } = await setup();
@@ -609,3 +631,6 @@ async function writeFakeSigner(repo: string) {
 async function setSigner(repo: string, program: string) {
   await execa('git', ['config', 'gpg.program', program], { cwd: repo });
 }
+
+/** Root reads a file whatever its permissions, so an unreadable file cannot be made. */
+const runsAsRoot = process.getuid?.() === 0;

@@ -6,6 +6,7 @@ import type { Outcome } from '../domain/outcome.js';
 import { runMerges, type RunStateIn } from '../domain/run-state.js';
 import { slicesInOrder } from '../domain/slice.js';
 import type { RunStep, StepPorts } from '../flow/define-flow.js';
+import type { RepoFileReadFailed } from '../ports/workspace.js';
 import { pullRequestPrompt } from '../prompts/pull-request.js';
 import { completionInvalidated } from './completion-reuse.js';
 import { DEFAULT_PR_TEMPLATE, renderPullRequest } from './pull-request-description.js';
@@ -21,7 +22,7 @@ export const describePullRequest: RunStep<'describing'> = (context) =>
       return Result.ok<Outcome>({ type: 'completionInvalidated' });
     }
     const { state, ports, settings } = context;
-    const template = await findTemplate(ports);
+    const template = yield* Result.await(findTemplate(ports));
     const filled = await fillTemplate(
       state,
       ports,
@@ -34,12 +35,15 @@ export const describePullRequest: RunStep<'describing'> = (context) =>
     });
   });
 
-async function findTemplate(ports: StepPorts): Promise<string | undefined> {
-  for (const relativePath of TEMPLATE_PATHS) {
-    const template = await ports.workspace.readRepoFile(relativePath);
-    if (template !== undefined) return template.trim();
-  }
-  return undefined;
+/** The first template that is there wins; one that is there but unreadable stops the search. */
+function findTemplate(ports: StepPorts): Promise<Result<string | undefined, RepoFileReadFailed>> {
+  return Result.gen(async function* () {
+    for (const relativePath of TEMPLATE_PATHS) {
+      const template = yield* Result.await(ports.workspace.readRepoFile(relativePath));
+      if (template !== undefined) return Result.ok(template.trim());
+    }
+    return Result.ok(undefined);
+  });
 }
 
 const TEMPLATE_PATHS = [

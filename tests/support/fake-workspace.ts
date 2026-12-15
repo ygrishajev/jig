@@ -14,6 +14,7 @@ import {
   CommitImportRefused,
   CommitRejected,
   MergeFailed,
+  type RepoFileReadFailed,
   type ReviewChanges,
   type Workspace,
 } from '../../src/ports/workspace.js';
@@ -40,6 +41,7 @@ export class FakeWorkspace implements Workspace {
   private readonly rejections: string[] = [];
   private mergeRefusals = 0;
   private readonly reviewDiffFailures: GitCommandFailed[] = [];
+  private readonly repoFileReadFailures: RepoFileReadFailed[] = [];
 
   constructor(private readonly sandbox: Pick<FakeAgentSession, 'sandboxPath' | 'sandboxDown'>) {}
 
@@ -65,6 +67,11 @@ export class FakeWorkspace implements Workspace {
 
   failNextReviewDiff(failure: GitCommandFailed) {
     this.reviewDiffFailures.push(failure);
+  }
+
+  /** The next repository file read finds the file there but cannot read it. */
+  failNextRepoFileRead(failure: RepoFileReadFailed) {
+    this.repoFileReadFailures.push(failure);
   }
 
   /** A person merges the run branch, outside jig. */
@@ -131,8 +138,9 @@ export class FakeWorkspace implements Workspace {
     });
   }
 
-  async readRepoFile(): Promise<string | undefined> {
-    return undefined;
+  async readRepoFile(): Promise<Result<string | undefined, RepoFileReadFailed>> {
+    const failure = this.repoFileReadFailures.shift();
+    return failure ? Result.err(failure) : Result.ok(undefined);
   }
 
   async mergeRunBranch({ approved }: { approved: string | undefined }) {
