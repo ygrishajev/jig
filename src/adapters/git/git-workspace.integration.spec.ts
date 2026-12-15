@@ -119,6 +119,8 @@ describe('GitWorkspace', () => {
     const start = (await workspace.headCommit()).unwrap();
     const moved = `${faker.lorem.slug()}-moved.ts`;
     const oddlyNamed = `ü "${faker.lorem.word()}".ts`;
+    const trailingSpace = `${faker.lorem.word()} ${faker.lorem.slug()}.ts `;
+    const trailingSpaceLine = faker.lorem.sentence();
     const suppression = '// eslint-disable-next-line no-console';
     const lookalikeHeader = `++ ${faker.lorem.word()}`;
     const unterminated = "it.skip('reads the file', () => {});";
@@ -138,6 +140,7 @@ describe('GitWorkspace', () => {
     ];
     await writeInSandbox(edited, `${editedLines.join('\n')}\n`);
     await writeInSandbox(oddlyNamed, `${lookalikeHeader}\n${unterminated}`);
+    await writeInSandbox(trailingSpace, `${trailingSpaceLine}\n`);
     await writeInSandbox(`${faker.lorem.slug()}.bin`, '\0binary');
     await inSandbox.rm(doomed);
     (await saveAfter(start)).unwrap();
@@ -153,9 +156,10 @@ describe('GitWorkspace', () => {
         { path: edited, line: 8, text: inserted },
         { path: oddlyNamed, line: 1, text: lookalikeHeader },
         { path: oddlyNamed, line: 2, text: unterminated },
+        { path: trailingSpace, line: 1, text: trailingSpaceLine },
       ]),
     );
-    expect(addedLines).toHaveLength(5);
+    expect(addedLines).toHaveLength(6);
   });
 
   it('reports no changes when the point is the head itself', async () => {

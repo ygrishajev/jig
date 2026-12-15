@@ -1,6 +1,7 @@
 import { type Result, TaggedError } from 'better-result';
 
-import type { ReviewChanges } from '../domain/review-evidence.js';
+import type { ChangedFile } from '../domain/protected-paths.js';
+import type { AddedLine } from '../domain/review-evidence.js';
 import type { CommitSummary } from '../domain/usage.js';
 import type { WorkFacts } from '../domain/work-facts.js';
 import type { SandboxUnavailable } from './agent-session.js';
@@ -45,6 +46,12 @@ export type SaveWorkFailure =
   | CommitRejected
   | SandboxUnavailable
   | LocalStateUnwritable;
+
+export interface ReviewChanges {
+  end: string;
+  changedFiles: ChangedFile[];
+  addedLines: AddedLine[];
+}
 
 /** Every failure a workspace method returns. */
 export type WorkspaceFailure =

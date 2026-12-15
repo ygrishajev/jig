@@ -1,9 +1,8 @@
 import { type ChangedFile, protectedChanges } from './protected-paths.js';
 
-export interface ReviewChanges {
-  end: string;
-  changedFiles: ChangedFile[];
-  addedLines: AddedLine[];
+export interface ReviewEvidence {
+  protectedChanges: ChangedFile[];
+  disablingLines: AddedLine[];
 }
 
 export interface AddedLine {
@@ -12,15 +11,13 @@ export interface AddedLine {
   text: string;
 }
 
-export interface ReviewEvidence {
-  protectedChanges: ChangedFile[];
-  disablingLines: AddedLine[];
-}
-
 export function reviewEvidenceOf({
   changedFiles,
   addedLines,
-}: Omit<ReviewChanges, 'end'>): ReviewEvidence {
+}: {
+  changedFiles: readonly ChangedFile[];
+  addedLines: readonly AddedLine[];
+}): ReviewEvidence {
   return {
     protectedChanges: protectedChanges(changedFiles),
     disablingLines: addedLines.filter(({ text }) => DISABLING_MARKER.test(text)),

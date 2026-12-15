@@ -6,7 +6,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { ChangedFile } from '../../src/domain/protected-paths.js';
-import type { AddedLine, ReviewChanges } from '../../src/domain/review-evidence.js';
+import type { AddedLine } from '../../src/domain/review-evidence.js';
 import type { GitFacts, WorkFacts } from '../../src/domain/work-facts.js';
 import type { SandboxUnavailable } from '../../src/ports/agent-session.js';
 import type { GitCommandFailed } from '../../src/ports/git-failures.js';
@@ -14,6 +14,7 @@ import {
   CommitImportRefused,
   CommitRejected,
   MergeFailed,
+  type ReviewChanges,
   type Workspace,
 } from '../../src/ports/workspace.js';
 import type { FakeAgentSession } from './fakes.js';
