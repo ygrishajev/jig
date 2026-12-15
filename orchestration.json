@@ -66,7 +66,8 @@
     "findings:ygrishajev/jig#143:refactor-leave-integration-only-code-out-b3ec57e4:stuck:69d49f73306dd1f57c20606c9b0a8ab2f1a2054e": "https://github.com/ygrishajev/jig/pull/143#issuecomment-7711243495",
     "findings:ygrishajev/jig#144:test-prompts-stop-mutating-prompt-86245cf0:stuck:962e0ebe36a71bd769cb8d0cb682b5cf03f0e50f": "https://github.com/ygrishajev/jig/pull/144#issuecomment-7711432546",
     "findings:ygrishajev/jig#146:turn-house-rules-that-today-s-code-93db4dac:stuck:556d9e9e836ea9a626b5dc7a13b05bdbbace5557": "https://github.com/ygrishajev/jig/pull/146#issuecomment-7712552824",
-    "findings:ygrishajev/jig#150:add-property-based-tests-where-past-bugs-566edeec:stuck:a5b2c8c900a53fb3566f8067a5b8202cb6a1f555": "https://github.com/ygrishajev/jig/pull/150#issuecomment-7738806912"
+    "findings:ygrishajev/jig#150:add-property-based-tests-where-past-bugs-566edeec:stuck:a5b2c8c900a53fb3566f8067a5b8202cb6a1f555": "https://github.com/ygrishajev/jig/pull/150#issuecomment-7738806912",
+    "findings:ygrishajev/jig#151:tell-the-reviewer-when-a-slice-switches-9f14fbb4:stuck:e87ee2a545000c93c3bcfb1c79dfaa5930679227": "https://github.com/ygrishajev/jig/pull/151#issuecomment-7738862646"
   },
   "owners": {
     "tell-the-reviewer-when-a-slice-switches-9f14fbb4": {
