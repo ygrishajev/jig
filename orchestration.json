@@ -86,5 +86,10 @@
     "findings:ygrishajev/jig#150:add-property-based-tests-where-past-bugs-566edeec:stuck:a5b2c8c900a53fb3566f8067a5b8202cb6a1f555": "https://github.com/ygrishajev/jig/pull/150#issuecomment-7738806912",
     "findings:ygrishajev/jig#151:tell-the-reviewer-when-a-slice-switches-9f14fbb4:stuck:e87ee2a545000c93c3bcfb1c79dfaa5930679227": "https://github.com/ygrishajev/jig/pull/151#issuecomment-7738862646"
   },
-  "owners": {}
+  "owners": {
+    "one-way-to-handle-errors-c2b229e0": {
+      "token": "bea7cdb6-a376-466e-8ef8-4ef0eeee7fd0",
+      "expiresAt": 1797370483088
+    }
+  }
 }
