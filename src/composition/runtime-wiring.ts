@@ -2,9 +2,12 @@ import { Result } from 'better-result';
 import type { Logger } from 'pino';
 
 import { throwawayBranches } from '../adapters/git/throwaway-branches.js';
-import { createConsoleLogger, createRunLogger } from '../adapters/logging/create-logger.js';
-import { DockerCommandImages } from '../adapters/sandbox-image/docker-command-images.js';
-import { dockerExecutable } from '../adapters/sandbox-image/docker-images.js';
+import {
+  createConsoleLogger,
+  createRunLogger,
+  type LogStreams,
+} from '../adapters/logging/create-logger.js';
+import { dockerImages } from '../adapters/sandbox-image/docker-images.js';
 import { latestAgentVersions } from '../adapters/sandbox-image/latest-agent-versions.js';
 import {
   RepositoryImageRecipe,
@@ -15,7 +18,6 @@ import {
   type OpenSessionInput,
   type SandcastleContext,
 } from '../adapters/sandcastle/open-session.js';
-import type { LogDestination } from '../adapters/telemetry/log-destination.js';
 import { startTelemetry, type Telemetry } from '../adapters/telemetry/open-telemetry.js';
 import type {
   EnsureImageDependencies,
@@ -37,10 +39,10 @@ import { observedEvents } from './observed-events.js';
 export interface ConsoleWiring {
   /** The level the console and every run's log write at, exported records included. */
   readonly logLevel: string;
-  /** `exported` also hears every record, when the invocation's logs are exported. */
-  consoleLog(format: LogFormat, level: string, exported?: LogDestination): Logger;
-  /** A run's log: the console, its log file and `exported`, when given. */
-  runLog(format: LogFormat, logFile: string, level: string, exported?: LogDestination): Logger;
+  /** `streams.exported` also hears every record, when the invocation's logs are exported. */
+  consoleLog(format: LogFormat, level: string, streams?: LogStreams): Logger;
+  /** A run's log: the console, its log file and `streams.exported`, when given. */
+  runLog(format: LogFormat, logFile: string, level: string, streams?: LogStreams): Logger;
 }
 
 /** How an invocation's telemetry starts: `undefined` when none is configured. */
@@ -90,9 +92,8 @@ export const systemClock: Clock = { now: () => Date.now() };
 
 export const productionConsole: ConsoleWiring = {
   logLevel: 'info',
-  consoleLog: (format, level, exported) => createConsoleLogger(format, level, { exported }),
-  runLog: (format, logFile, level, exported) =>
-    createRunLogger(format, logFile, level, { exported }),
+  consoleLog: createConsoleLogger,
+  runLog: createRunLogger,
 };
 
 /** The tracing observer is loaded only once telemetry starts, so OpenTelemetry is never loaded without it. */
@@ -120,7 +121,9 @@ export async function openInvocation<R>(
   };
   return releasingOnPanic(
     async () => {
-      const log = wiring.consoleLog(logFormat, wiring.logLevel, telemetry?.logDestination);
+      const log = wiring.consoleLog(logFormat, wiring.logLevel, {
+        exported: telemetry?.logDestination,
+      });
       return { ...build({ log, telemetry }), dispose: shutdown };
     },
     [
@@ -142,11 +145,7 @@ function consoleWarnings(wiring: ConsoleWiring, logFormat: LogFormat): WarningLo
 }
 
 export const productionImages: ImageWiring = {
-  images: (log, environment) =>
-    new DockerCommandImages(dockerExecutable, {
-      cache: environment.imageCache,
-      onOutput: (line) => log.debug(line.trimEnd()),
-    }),
+  images: dockerImages,
   latestVersions: latestAgentVersions,
 };
 

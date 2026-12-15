@@ -34,10 +34,9 @@ export function exportedLogDestination(logger: Logger, context: CurrentLogContex
 
 /** jig's own logger wrote the line, so one that does not parse is a bug, not a failure. */
 function parsedLine(line: string): z.infer<typeof logLineSchema> {
-  const parsed = Result.try(() => JSON.parse(line) as unknown);
-  if (parsed.isErr()) return panic('A log line is not JSON', parsed.error);
-  const record = logLineSchema.safeParse(parsed.value);
-  if (!record.success) return panic('A log line has no time or level', record.error);
+  const json = Result.try(() => JSON.parse(line) as unknown).unwrapOr(undefined);
+  const record = logLineSchema.safeParse(json);
+  if (!record.success) return panic('A log line is not JSON with a time and level', record.error);
   return record.data;
 }
 

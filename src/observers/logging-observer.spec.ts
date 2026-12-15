@@ -3,101 +3,92 @@ import { Writable } from 'node:stream';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 
-import { aFeaturePlan, aSliceStepLocation, runId } from '../../tests/support/builders.js';
+import { aFeaturePlan, aSliceStepLocation, runId, sliceId } from '../../tests/support/builders.js';
 import type { RunEvent } from '../domain/events.js';
 import { LoggingObserver } from './logging-observer.js';
 
+const PINO_LEVEL = { debug: 20, info: 30, warn: 40, error: 50 } as const;
+
 describe('LoggingObserver', () => {
-  it.each(['runResumed', 'runHalted', 'runFinished'] as const)(
-    'logs %s at info with the run and phase',
-    (type) => {
-      const { observe, lines } = setup();
-      const id = runId();
-      observe({ type, runId: id, phase: 'planning' });
-      expect(lines()).toEqual([
-        expect.objectContaining({ level: 30, event: type, runId: id, phase: 'planning' }),
-      ]);
-    },
-  );
-
-  it('logs a finished step at info, keeping the event as fields', () => {
-    const id = runId();
-    const durationMs = faker.number.int({ min: 1, max: 60_000 });
+  it.each<[keyof typeof PINO_LEVEL, () => RunEvent[]]>([
+    [
+      'info',
+      () => [
+        { type: 'stepStarted', runId: runId(), at: aSliceStepLocation() },
+        {
+          type: 'stepFinished',
+          runId: runId(),
+          at: { phase: 'planning' },
+          outcome: { type: 'featurePlanned', plan: aFeaturePlan() },
+          durationMs: durationMs(),
+        },
+        {
+          type: 'sliceStatusChanged',
+          runId: runId(),
+          sliceId: sliceId(),
+          from: 'pending',
+          to: 'in_review',
+        },
+        {
+          type: 'agentToolCall',
+          runId: runId(),
+          role: role(),
+          tool: faker.word.verb(),
+          args: faker.lorem.words(),
+        },
+        { type: 'runResumed', runId: runId(), phase: 'planning' },
+        { type: 'runHalted', runId: runId(), phase: 'gate' },
+        { type: 'runFinished', runId: runId(), phase: 'done' },
+      ],
+    ],
+    [
+      'debug',
+      () => [
+        {
+          type: 'stepFailed',
+          runId: runId(),
+          at: aSliceStepLocation({ sliceStatus: 'in_review' }),
+          reason: faker.lorem.sentence(),
+          durationMs: durationMs(),
+        },
+        { type: 'phaseChanged', runId: runId(), from: 'planning', to: 'designing' },
+        { type: 'agentMessage', runId: runId(), role: role(), text: faker.lorem.sentence() },
+      ],
+    ],
+    [
+      'warn',
+      () => [
+        {
+          type: 'stepRetried',
+          runId: runId(),
+          at: { phase: 'context' },
+          attempt: faker.number.int({ min: 1, max: 5 }),
+          reason: faker.lorem.sentence(),
+        },
+      ],
+    ],
+    [
+      'error',
+      () => [
+        { type: 'runBlocked', runId: runId(), phase: 'merging', reason: faker.lorem.sentence() },
+        { type: 'runFailed', runId: runId(), phase: 'slices', reason: faker.lorem.sentence() },
+      ],
+    ],
+  ])('logs each of its events once at %s, keeping the event as fields', (level, eventsOf) => {
+    const events = eventsOf();
     const { observe, lines } = setup();
 
-    observe({
-      type: 'stepFinished',
-      runId: id,
-      at: { phase: 'planning' },
-      outcome: { type: 'featurePlanned', plan: aFeaturePlan() },
-      durationMs,
-    });
+    events.forEach(observe);
 
-    expect(lines()[0]).toMatchObject({
-      level: 30,
-      event: 'stepFinished',
-      runId: id,
-      at: { phase: 'planning' },
-      outcome: { type: 'featurePlanned' },
-      durationMs,
-    });
-  });
-
-  it('keeps the slice a step works on as fields', () => {
-    const at = aSliceStepLocation({ sliceStatus: 'in_review' });
-    const { observe, lines } = setup();
-
-    observe({ type: 'stepStarted', runId: runId(), at });
-
-    expect(lines()[0]).toMatchObject({ level: 30, event: 'stepStarted', at });
-  });
-
-  it('logs a failed attempt at debug, since the retry or block that follows says what matters', () => {
-    const reason = faker.lorem.sentence();
-    const { observe, lines } = setup();
-
-    observe({
-      type: 'stepFailed',
-      runId: runId(),
-      at: { phase: 'context' },
-      reason,
-      durationMs: 1,
-    });
-
-    expect(lines()[0]).toMatchObject({ level: 20, event: 'stepFailed', reason });
-  });
-
-  it('logs a blocked run as an error with the reason', () => {
-    const reason = faker.lorem.sentence();
-    const { observe, lines } = setup();
-
-    observe({ type: 'runBlocked', runId: runId(), phase: 'merging', reason });
-
-    expect(lines()[0]).toMatchObject({ level: 50, event: 'runBlocked', reason });
-  });
-
-  it('logs a fatally failed run as an error with the reason', () => {
-    const reason = faker.lorem.sentence();
-    const id = runId();
-    const { observe, lines } = setup();
-
-    observe({ type: 'runFailed', runId: id, phase: 'slices', reason });
-
-    expect(lines()[0]).toMatchObject({ level: 50, event: 'runFailed', runId: id, reason });
-  });
-
-  it('logs a retry as a warning', () => {
-    const { observe, lines } = setup();
-
-    observe({
-      type: 'stepRetried',
-      runId: runId(),
-      at: { phase: 'context' },
-      attempt: 1,
-      reason: faker.lorem.sentence(),
-    });
-
-    expect(lines()[0].level).toBe(40);
+    expect(lines()).toEqual(
+      events.map(({ type, ...fields }) =>
+        expect.objectContaining({
+          level: PINO_LEVEL[level],
+          event: type,
+          ...JSON.parse(JSON.stringify(fields)),
+        }),
+      ),
+    );
   });
 
   function setup() {
@@ -114,3 +105,11 @@ describe('LoggingObserver', () => {
     return { observe, lines };
   }
 });
+
+function role() {
+  return faker.helpers.arrayElement(['planner', 'implementer', 'reviewer'] as const);
+}
+
+function durationMs() {
+  return faker.number.int({ min: 1, max: 60_000 });
+}

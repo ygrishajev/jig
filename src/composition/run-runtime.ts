@@ -1,8 +1,5 @@
-import { Result } from 'better-result';
-
-import { getCurrentBranch } from '../adapters/git/branch.js';
 import { GitWorkspace } from '../adapters/git/git-workspace.js';
-import { exactHead } from '../adapters/git/run-history.js';
+import { runStartingPoint } from '../adapters/git/run-starting-point.js';
 import { LocalRunRecords } from '../adapters/local-store/local-run-records.js';
 import { MetricsLog } from '../adapters/local-store/metrics-log.js';
 import { lockRun } from '../adapters/local-store/run-lock.js';
@@ -11,13 +8,12 @@ import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pendi
 import { RepositoryRunStores } from '../adapters/run-store/repository-run-stores.js';
 import { stepCredentials } from '../adapters/sandcastle/open-session.js';
 import type { LogDestination } from '../adapters/telemetry/log-destination.js';
-import type { RunRuntime, RunSandbox, RuntimeRequest, StartingPoint } from '../app/api.js';
+import type { RunRuntime, RunSandbox, RuntimeRequest } from '../app/api.js';
 import { acquireRunScope, type RunReporting, type RunScopeParts } from '../app/run-scope.js';
 import { ensureSandboxImage } from '../app/sandbox-image.js';
 import type { RunIdentity } from '../domain/run-state.js';
 import { LoggingObserver } from '../observers/logging-observer.js';
 import { MetricsObserver } from '../observers/metrics.js';
-import type { GitCommandFailed, RepositoryInvalid } from '../ports/git-failures.js';
 import type { LogFormat, RunTracing } from '../ports/observability.js';
 import { observedEvents } from './observed-events.js';
 import {
@@ -93,21 +89,11 @@ function runCapabilitiesOver(
       log,
       lockRun: (runId) => lockRun(repoRoot, runId),
       runStores: new RepositoryRunStores(repoRoot, { jigVersion, clock: systemClock }),
-      startingPoint: () => startingPointOf(repoRoot),
+      ...runStartingPoint(repoRoot),
       records: new LocalRunRecords(repoRoot),
       sandbox: runSandbox(wiring, setting, { logFormat, telemetry }),
     },
   };
-}
-
-async function startingPointOf(
-  repoRoot: string,
-): Promise<Result<StartingPoint, RepositoryInvalid | GitCommandFailed>> {
-  const baseBranch = await getCurrentBranch(repoRoot);
-  if (baseBranch.isErr()) return Result.err(baseBranch.error);
-  const startingCommit = await exactHead(repoRoot, 'HEAD');
-  if (startingCommit.isErr()) return Result.err(startingCommit.error);
-  return Result.ok({ baseBranch: baseBranch.value, startingCommit: startingCommit.value });
 }
 
 function runSandbox(
@@ -175,7 +161,7 @@ function runReporting(
   { runId }: RunIdentity,
   { tracing, exported }: { tracing?: RunTracing; exported?: LogDestination },
 ): RunReporting {
-  const runLogger = runLog(logFormat, runLogFile(repoRoot, runId), logLevel, exported).child({
+  const runLogger = runLog(logFormat, runLogFile(repoRoot, runId), logLevel, { exported }).child({
     runId,
   });
   const metricsLog = new MetricsLog(repoRoot, runId);

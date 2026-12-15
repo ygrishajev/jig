@@ -64,13 +64,14 @@ export async function startTelemetry<Observer extends CurrentLogContext>(
 /**
  * The Node SDK with an OTLP/HTTP trace exporter. It registers its providers globally, and the
  * API keeps the first registration, so shutdown also removes them: the next command's SDK then
- * registers its own, and its tracer and logger reach a live provider.
+ * registers its own, and its tracer and logger reach a live provider. The tracer comes from the
+ * API the SDK itself registers with: a second copy of the API, loaded as the other module format,
+ * hands out a tracer that never reaches the SDK's provider.
  */
 async function nodeTelemetrySdk(options: TelemetrySdkOptions): Promise<TelemetrySdk> {
-  const [{ NodeSDK }, { OTLPTraceExporter }, api, { logs }] = await Promise.all([
+  const [{ NodeSDK, api }, { OTLPTraceExporter }, { logs }] = await Promise.all([
     import('@opentelemetry/sdk-node'),
     import('@opentelemetry/exporter-trace-otlp-http'),
-    import('@opentelemetry/api'),
     import('@opentelemetry/api-logs'),
   ]);
   const sdk = new NodeSDK({

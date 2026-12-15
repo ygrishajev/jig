@@ -1,6 +1,7 @@
 import { faker } from '@faker-js/faker';
 import { type Context, ROOT_CONTEXT, trace } from '@opentelemetry/api';
 import { type Logger, type LogRecord, SeverityNumber } from '@opentelemetry/api-logs';
+import { Panic } from 'better-result';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 
@@ -28,20 +29,41 @@ describe('exportedLogDestination', () => {
     expect(record.attributes).not.toHaveProperty('hostname');
   });
 
-  it('maps every Pino level to its severity', () => {
-    const { logger, emitted } = setup({ context: ROOT_CONTEXT });
+  it('maps every Pino level to its severity, and a level of its own to an unspecified one', () => {
+    const { logger, emitted, destination } = setup({ context: ROOT_CONTEXT });
 
     for (const level of ['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const) {
       logger[level](faker.lorem.sentence());
     }
+    destination.write(JSON.stringify({ time: Date.now(), level: 35, msg: faker.lorem.word() }));
 
-    expect(emitted.map((record) => record.severityNumber)).toEqual([
-      SeverityNumber.TRACE,
-      SeverityNumber.DEBUG,
-      SeverityNumber.INFO,
-      SeverityNumber.WARN,
-      SeverityNumber.ERROR,
-      SeverityNumber.FATAL,
+    expect(
+      emitted.map(({ severityNumber, severityText }) => ({ severityNumber, severityText })),
+    ).toStrictEqual([
+      { severityNumber: SeverityNumber.TRACE, severityText: 'TRACE' },
+      { severityNumber: SeverityNumber.DEBUG, severityText: 'DEBUG' },
+      { severityNumber: SeverityNumber.INFO, severityText: 'INFO' },
+      { severityNumber: SeverityNumber.WARN, severityText: 'WARN' },
+      { severityNumber: SeverityNumber.ERROR, severityText: 'ERROR' },
+      { severityNumber: SeverityNumber.FATAL, severityText: 'FATAL' },
+      { severityNumber: SeverityNumber.UNSPECIFIED, severityText: undefined },
+    ]);
+  });
+
+  it('emits a line holding only its time and level with no body, and treats a line without either, or not JSON, as a bug in its own logger', () => {
+    const { destination, emitted } = setup({ context: ROOT_CONTEXT });
+    const time = Date.now();
+
+    destination.write(JSON.stringify({ time, level: 30 }));
+    const broken = [
+      faker.lorem.sentence(),
+      JSON.stringify({ level: 30, msg: faker.lorem.sentence() }),
+      JSON.stringify({ time, msg: faker.lorem.sentence() }),
+    ].map((line) => () => destination.write(line));
+
+    for (const write of broken) expect(write).toThrow(Panic);
+    expect(emitted).toEqual([
+      expect.objectContaining({ timestamp: time, body: undefined, attributes: {} }),
     ]);
   });
 
@@ -66,6 +88,7 @@ describe('exportedLogDestination', () => {
     let current = input.context;
     const destination = exportedLogDestination(recording, { currentLogContext: () => current });
     return {
+      destination,
       logger: pino({ level: 'trace' }, destination),
       emitted,
       contextNow: (context: Context) => {
