@@ -44,6 +44,10 @@
     "smoke-test-the-jig-command-line-in-a-29405879": {
       "number": 149,
       "url": "https://github.com/ygrishajev/jig/pull/149"
+    },
+    "add-property-based-tests-where-past-bugs-566edeec": {
+      "number": 150,
+      "url": "https://github.com/ygrishajev/jig/pull/150"
     }
   },
   "comments": {
