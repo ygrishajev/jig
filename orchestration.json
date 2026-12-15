@@ -56,7 +56,8 @@
   },
   "comments": {
     "stop-a-run-cleanly-when-its-run-lock-is-89ef94c5:blocked:fb04f36b5b125ab680ba5e8717b72d8e46056e04": "https://github.com/ygrishajev/jig/issues/116#issuecomment-7705757416",
-    "test-answer-surviving-mutants-in-run-f19a2823:blocked:7cbf990a4e88430f6f19870a1fb2745780d77f48": "https://github.com/ygrishajev/jig/issues/129#issuecomment-7712400130"
+    "test-answer-surviving-mutants-in-run-f19a2823:blocked:7cbf990a4e88430f6f19870a1fb2745780d77f48": "https://github.com/ygrishajev/jig/issues/129#issuecomment-7712400130",
+    "add-property-based-tests-where-past-bugs-23a9c3ef:blocked:16329d1f8cd8b6c4f4c05301cc8c1ac1f007268e": "https://github.com/ygrishajev/jig/issues/119#issuecomment-7744971936"
   },
   "refusals": {},
   "refusalComments": {},
