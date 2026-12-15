@@ -8,7 +8,8 @@ import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { createTempRepo } from '../../../tests/support/temp-repo.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import { LocalPreparationFailed } from '../../ports/local-state.js';
-import { CREDENTIALS_FILE, readCredentialsFile, saveCredential } from './credentials-file.js';
+import { CREDENTIALS_FILE } from './credentials-content.js';
+import { readCredentialsFile, saveCredential } from './credentials-file.js';
 
 describe('credentials file', () => {
   it('reads nothing when the repository has no file', async () => {

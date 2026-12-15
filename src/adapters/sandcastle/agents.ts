@@ -9,7 +9,7 @@ import {
 import { ConfigInvalid } from '../../config/errors.js';
 import type { AgentName } from '../../domain/agent-name.js';
 import { SandboxCredentialsInvalid } from '../../ports/agent-session.js';
-import { CREDENTIALS_FILE } from '../local-store/credentials-file.js';
+import { CREDENTIALS_FILE } from '../local-store/credentials-content.js';
 import { codexLoginProblem } from './codex-auth.js';
 
 export interface AgentDefinition {

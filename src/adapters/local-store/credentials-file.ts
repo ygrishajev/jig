@@ -57,5 +57,3 @@ export async function saveCredential(
     await writeFileAtomic(file, withCredential(current, name, value), { mode: 0o600 });
   });
 }
-
-export { CREDENTIALS_FILE };
