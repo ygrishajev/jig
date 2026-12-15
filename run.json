@@ -1,8 +1,8 @@
 {
   "runId": "refactor-drop-the-docker-image-subclass-1995ea12",
-  "revision": 14,
+  "revision": 15,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:38:23.660Z",
+  "savedAt": "2026-12-15T18:38:37.551Z",
   "baseBranch": "main",
   "request": "# refactor: drop the Docker image subclass and the credentials file re-export\n\n**Treat this request as self-contained.** Everything that you need is below.\n\n## What\n\nTwo leftovers from the move of the Docker image logic and the credentials file come out of the code. jig behaves the same afterwards.\n\n- **The Docker image subclass goes.** `DockerImages` in `src/adapters/sandbox-image/docker-images.ts` only passes the real `docker` command to `DockerCommandImages`. The production wiring builds `DockerCommandImages` with the real `docker` command directly. Delete the subclass.\n- **The credentials file name has one home.** `src/adapters/local-store/credentials-content.ts` defines `CREDENTIALS_FILE`. `src/adapters/local-store/credentials-file.ts` re-exports it, and two modules import it from there. Every module imports it from `credentials-content.ts`. Delete the re-export.\n- **`parseCredentials` keeps its `parse` parameter.** It stays as it is.\n\n## Why\n\nA subclass that only fixes one constructor argument, and a re-export kept for an old import path, are indirections with no behaviour. Each one gives the next agent a second pattern to copy.\n\nThe `parse` parameter of `parseCredentials` looks like a test-only hook, but it is an injected whole dependency: the parser. The repository owner wants it kept as dependency injection, so a cleanup must not delete it.\n\n## Done when\n\n- [ ] `grep -rn \"DockerImages\\b\" src` finds no class named `DockerImages` and no use of it\n- [ ] `grep -rn \"from '.*credentials-file.js'\" src` finds no import of `CREDENTIALS_FILE`, and `credentials-file.ts` exports no `CREDENTIALS_FILE`\n- [ ] `parseCredentials` still takes its `parse` parameter\n\n\nSource: https://github.com/ygrishajev/jig/issues/159\n",
   "merge": false,
@@ -118,7 +118,7 @@
       "title": "refactor(local-store): remove credentials constant re-export",
       "description": "Implements plan steps 1, 3 and 4. Treat this slice as self-contained. Land separately because credential constant ownership is independent of Docker construction and can be reviewed and reverted independently. Read applicable house rules and inspect all CREDENTIALS_FILE imports and exports. Update sandcastle/agents.ts, terminal/ask-for-credential.ts, credentials-file.integration.spec.ts and any other consumers to import the constant directly from credentials-content.ts. Keep file-operation imports sourced from credentials-file.ts, remove its constant re-export and retain its local constant import where used. Record and preserve parseCredentials(text, parse = parseEnv), its implementation and dependency-injection coverage. Run relevant credential unit and integration specs, then the relevant Docker checks and npm run typecheck and npm run validate to verify the complete cleanup. Confirm no imports from credentials-file.js request CREDENTIALS_FILE and that credentials-file.ts does not export it. Reconfirm zero DockerImages references in src and the corrected architecture reference. Review the cumulative diff for unchanged credential and Docker behavior, preserved parser injection, and documentation changes limited to the architecture reference. Report any blocked checks and their concrete blockers.",
       "order": 1,
-      "status": "pending",
+      "status": "verifying",
       "reviewCycles": 0,
       "hookFailures": 1,
       "verificationFailures": 0,
@@ -127,7 +127,8 @@
       "feedbackHistory": [
         "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nrefactor(local-store): remove credentials constant re-export\n\nCREDENTIALS_FILE is defined in credentials-content.ts, but credentials-file.ts\nalso re-exported it, so the constant had two import paths. The sandcastle agent\ndefinitions, the terminal credential prompt and the credentials-file integration\nspec now import it from credentials-content.ts directly. credentials-file.ts\nkeeps its own import of the constant and no longer exports it. Credential\nbehavior and parseCredentials' injectable parser are unchanged.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)"
       ],
-      "lastFeedback": "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nrefactor(local-store): remove credentials constant re-export\n\nCREDENTIALS_FILE is defined in credentials-content.ts, but credentials-file.ts\nalso re-exported it, so the constant had two import paths. The sandcastle agent\ndefinitions, the terminal credential prompt and the credentials-file integration\nspec now import it from credentials-content.ts directly. credentials-file.ts\nkeeps its own import of the constant and no longer exports it. Credential\nbehavior and parseCredentials' injectable parser are unchanged.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)"
+      "lastFeedback": "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nrefactor(local-store): remove credentials constant re-export\n\nCREDENTIALS_FILE is defined in credentials-content.ts, but credentials-file.ts\nalso re-exported it, so the constant had two import paths. The sandcastle agent\ndefinitions, the terminal credential prompt and the credentials-file integration\nspec now import it from credentials-content.ts directly. credentials-file.ts\nkeeps its own import of the constant and no longer exports it. Credential\nbehavior and parseCredentials' injectable parser are unchanged.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)",
+      "commit": "9853fb564525ed10838970349ec5054f553c760b"
     }
   ],
   "diagnosticSequence": 2,
@@ -332,8 +333,27 @@
           "reasoning": 214
         }
       }
+    },
+    {
+      "id": "905e5dd4-8ab6-4884-8293-6bb98a0c3daa",
+      "role": "implementer",
+      "agent": "claude",
+      "model": "opus",
+      "startedAt": "2026-12-15T18:38:26.787Z",
+      "durationMs": 9658,
+      "ending": "completed",
+      "usage": {
+        "costUsd": 0.112012,
+        "tokens": {
+          "input": 6,
+          "output": 810,
+          "cacheRead": 60100,
+          "cacheWrite": 10471,
+          "reasoning": 140
+        }
+      }
     }
   ],
   "phase": "slices",
-  "codeRevision": "2f8c5cd0f55a470d6b4937b1c7af8a20ac71925b"
+  "codeRevision": "9853fb564525ed10838970349ec5054f553c760b"
 }
