@@ -1,8 +1,8 @@
 {
   "runId": "test-answer-surviving-mutants-in-ba2827c9",
-  "revision": 9,
+  "revision": 10,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T21:34:35.988Z",
+  "savedAt": "2026-12-15T21:35:55.982Z",
   "baseBranch": "main",
   "request": "# test: answer surviving mutants in observers, composition, logging and telemetry\n\nThis issue is one slice of a mutation-testing cleanup. **Treat this request as self-contained**: everything that you need is below. Do not assume access to any other issue.\n\n## What\n\nThis slice covers the observers, logging, telemetry and composition code. The files:\n\n- `src/observers/logging-observer.ts`\n- `src/observers/tracing-observer.ts`\n- `src/observers/metrics.ts`\n- `src/composition/run-runtime.ts`\n- `src/composition/runtime-wiring.ts`\n- `src/composition/observed-events.ts`\n- `src/adapters/logging/create-logger.ts`\n- `src/adapters/telemetry/log-destination.ts`\n- `src/adapters/telemetry/open-telemetry.ts`\n\nAnswer every surviving or uncovered mutant in these files with one of these:\n\n- a test that kills the mutant\n- simpler code, where the mutant can no longer exist\n- for an equivalent mutant on code that cannot get simpler, a `// Stryker disable next-line <Mutator>: <reason>` line\n\nCode that only binds the real process (`process.stdin`, `process.stdout`, `process.exit`) may stay uncovered. The PR names those lines. If a surviving mutant only changes message text, leave it as it is. If a message-text mutant has no coverage, still write a test that reaches its line, or delete its code.\n\nDelete redundant code in preference to a test that pins it. Examples of redundant code:\n\n- an optional chain on a value that is always set\n- a fallback that never applies\n- a guard that the types already guarantee\n\n## Why\n\nA surviving mutant is a broken version of the code that passes the tests. An answer to each surviving mutant adds tests that pin real behaviour. It also deletes code that nothing depends on. A test that pins redundant code makes that code harder to delete later.\n\nSibling slices of this cleanup run at the same time. They would conflict in shared test support. So build each builder that this slice needs inside the spec that uses it.\n\n## Done when\n\n- [ ] `npx stryker run --mutate \"src/observers/logging-observer.ts,src/observers/tracing-observer.ts,src/observers/metrics.ts,src/composition/run-runtime.ts,src/composition/runtime-wiring.ts,src/composition/observed-events.ts,src/adapters/logging/create-logger.ts,src/adapters/telemetry/log-destination.ts,src/adapters/telemetry/open-telemetry.ts\"` leaves only message-text surviving mutants and lines disabled with a reason. The run reports 0 runtime errors. `stryker.conf.json` stays unchanged. The `--mutate` option replaces the config's `mutate` list, including its spec exclusions. So the command names only source files.\n- [ ] Tests cover every mutant in those files, except on process-binding lines that the PR names.\n- [ ] `npm run test:redundancy` lists none of the tests that this branch added or changed.\n\n\nSource: https://github.com/ygrishajev/jig/issues/132\n",
   "merge": false,
@@ -43,7 +43,7 @@
       "title": "test(telemetry): close observability mutation coverage gaps",
       "description": "Implements plan steps 1-7. Treat this request as self-contained. Deliver behavioral coverage and justified simplifications across logging, metrics, tracing, telemetry adapters and runtime composition so meaningful observability regressions fail tests. Read applicable rules and existing specs before editing. Establish the baseline with npx stryker run --mutate \"src/observers/logging-observer.ts,src/observers/tracing-observer.ts,src/observers/metrics.ts,src/composition/run-runtime.ts,src/composition/runtime-wiring.ts,src/composition/observed-events.ts,src/adapters/logging/create-logger.ts,src/adapters/telemetry/log-destination.ts,src/adapters/telemetry/open-telemetry.ts\". Inventory surviving and uncovered mutants by file, location, mutator and behavior; investigate runtime errors separately. Distinguish behavioral gaps, redundant code, covered message-only changes, demonstrated equivalents and real-process bindings rather than classifying every string mutation as message-only. Pair each simplification with owning behavioral tests. Cover logging and metrics event paths, structured fields, severity, clock-derived timestamps, retries and implemented commit outcomes without pinning fixed messages. Extend valid tracing scenarios for lifecycle transitions, parentage, attributes, status, end order, retries, omitted versus zero usage, context precedence, traceparent availability and forgetRun. Verify logger configuration, destinations, file creation and output selection; exercise exported log-destination parsing and panic behavior, optional message data, severity fallback, preserved attributes and context at write time. Verify telemetry startup, export eligibility, SDK options, environment forwarding, awaited shutdown, registration cleanup and sequential public invocations, including rejection cleanup where findings require it. Use boundary seams instead of module mocks, restore resources and global registrations, and keep real-process tests in the integration project while checking whether mutation execution reaches their source lines. Cover runtime wiring through public factories: lazy capabilities, forwarding, per-run isolation, tracing before logging, session context, metrics delivery, reporting disposal, telemetry-before-console ordering, build failures, awaited disposal and lazy cleanup warnings. Verify observed-events warning details and continued delivery without duplicating event-bus policy tests; keep application lifecycle policy tests with their owner. Use generated builders with deliberately distinguishing values, extend useful existing scenarios and avoid a full event-state grid or private-helper exports. Run affected specs and focused source-only mutation checks throughout. Resolve every remaining meaningful mutant, leave covered message-only survivors untouched, and permit mutator-specific next-line directives only for demonstrated equivalents that cannot be simplified. Run npm run test:redundancy against main, inspect both reported groups and consolidate, strengthen or remove every listed added or changed test until none remain, preserving necessary coverage in useful owning scenarios. Run npm run validate and relevant integration checks, then rerun affected tests and the exact nine-source mutation command after final revisions. Completion requires zero runtime errors and no uncovered mutants except precisely identified real-process bindings. Keep stryker.conf.json and shared test support unchanged. Supply final command results, mutant dispositions, equivalent-directive reasons and exact final file and line locations of uncovered process bindings. Update existing public references only if an actual interface change makes them inaccurate. Baseline discovery, owner-level fixes and final mutation and redundancy checks stay together because they establish one reviewable coverage guarantee across the specified scope.",
       "order": 0,
-      "status": "in_review",
+      "status": "approved",
       "reviewCycles": 0,
       "hookFailures": 0,
       "verificationFailures": 0,
@@ -198,8 +198,98 @@
           "reasoning": 71631
         }
       }
+    },
+    {
+      "id": "8edb3c2e-41f7-4891-88a4-cdccaeafb3b9",
+      "role": "reviewer",
+      "agent": "codex",
+      "model": "gpt-6.1-sol",
+      "startedAt": "2026-12-15T21:34:40.020Z",
+      "durationMs": 75674,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 70532,
+          "cacheRead": 582690,
+          "output": 1997
+        }
+      }
     }
   ],
   "phase": "slices",
+  "completionReuse": {
+    "verdict": {
+      "fulfilled": true,
+      "gaps": []
+    },
+    "verification": {
+      "command": "npm run validate",
+      "observed": {
+        "before": {
+          "host": {
+            "commit": "dfaa659f2619d8d43d81332af4e85316cf73ec5a",
+            "tree": "3117e685a3084b47e53aa92b9e9bc18686a9a4fe",
+            "clean": true
+          },
+          "sandbox": {
+            "commit": "dfaa659f2619d8d43d81332af4e85316cf73ec5a",
+            "tree": "3117e685a3084b47e53aa92b9e9bc18686a9a4fe",
+            "clean": true
+          }
+        },
+        "after": {
+          "host": {
+            "commit": "dfaa659f2619d8d43d81332af4e85316cf73ec5a",
+            "tree": "3117e685a3084b47e53aa92b9e9bc18686a9a4fe",
+            "clean": true
+          },
+          "sandbox": {
+            "commit": "dfaa659f2619d8d43d81332af4e85316cf73ec5a",
+            "tree": "3117e685a3084b47e53aa92b9e9bc18686a9a4fe",
+            "clean": true
+          }
+        }
+      }
+    },
+    "settingsIdentity": "441f48db6167547a1c3bcf2cc12b9a9ea2f5cefba0446213c7a10c7ada627a10",
+    "checked": {
+      "commit": "dfaa659f2619d8d43d81332af4e85316cf73ec5a",
+      "tree": "3117e685a3084b47e53aa92b9e9bc18686a9a4fe"
+    },
+    "observed": {
+      "before": {
+        "host": {
+          "commit": "dfaa659f2619d8d43d81332af4e85316cf73ec5a",
+          "tree": "3117e685a3084b47e53aa92b9e9bc18686a9a4fe",
+          "clean": true
+        },
+        "sandbox": {
+          "commit": "dfaa659f2619d8d43d81332af4e85316cf73ec5a",
+          "tree": "3117e685a3084b47e53aa92b9e9bc18686a9a4fe",
+          "clean": true
+        }
+      },
+      "after": {
+        "host": {
+          "commit": "dfaa659f2619d8d43d81332af4e85316cf73ec5a",
+          "tree": "3117e685a3084b47e53aa92b9e9bc18686a9a4fe",
+          "clean": true
+        },
+        "sandbox": {
+          "commit": "dfaa659f2619d8d43d81332af4e85316cf73ec5a",
+          "tree": "3117e685a3084b47e53aa92b9e9bc18686a9a4fe",
+          "clean": true
+        }
+      }
+    },
+    "scope": {
+      "request": "c1d5125d7352ae1b46bbdc4106ccfbce2acb8dfa3a94f0bb629c61c1b60a6721",
+      "plan": "036edf876602609f2f0e58db373c3bd1422b0ec7066659a5d4c144101544a5fe",
+      "range": {
+        "start": "d2cb20f84d79f249b4228a9221fcc836ff96ddd7",
+        "end": "dfaa659f2619d8d43d81332af4e85316cf73ec5a"
+      }
+    }
+  },
   "codeRevision": "dfaa659f2619d8d43d81332af4e85316cf73ec5a"
 }
