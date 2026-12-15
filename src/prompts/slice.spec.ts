@@ -168,14 +168,25 @@ describe('reviewPrompt', () => {
     }
   });
 
-  it('lists each added line that switches a check off at its file and line, with its exact text', () => {
-    const evidence = someEvidence();
+  it('lists each added line that switches a check off at its file and line, also when no protected file changed', () => {
+    const disablingLines = [
+      aDisablingLine('// eslint-disable-next-line'),
+      aDisablingLine('it.skip('),
+    ];
 
-    const lines = reviewPrompt(aSlice(), range(), evidence).split('\n');
+    const lines = reviewPrompt(aSlice(), range(), { protectedChanges: [], disablingLines }).split(
+      '\n',
+    );
 
-    for (const { path, line, text } of evidence.disablingLines) {
-      expect(lines).toContain(`- ${path}:${line}: ${text}`);
-    }
+    expect(lines.filter(isListItem)).toEqual(
+      disablingLines.map(({ path, line, text }) => `- ${path}:${line}: ${text}`),
+    );
+  });
+
+  it('lists nothing when the commits changed no protected file and added no line that switches a check off', () => {
+    const lines = reviewPrompt(aSlice(), range(), noEvidence()).split('\n');
+
+    expect(lines.filter(isListItem)).toEqual([]);
   });
 
   it('states the verify command recorded for the range it reviews', () => {
@@ -189,7 +200,7 @@ describe('reviewPrompt', () => {
   });
 
   function range() {
-    return `${faker.git.commitSha()}..HEAD`;
+    return `${faker.git.commitSha()}..${faker.git.commitSha()}`;
   }
 });
 
@@ -197,7 +208,7 @@ describe('combinedReviewPrompt', () => {
   it('carries the slice, its recorded verification and review evidence beside the request and its plan', () => {
     const command = `npm run ${faker.lorem.slug()}`;
     const slice = aSlice({ verification: aVerification({ command }) });
-    const reviewedRange = `${faker.git.commitSha()}..HEAD`;
+    const reviewedRange = `${faker.git.commitSha()}..${faker.git.commitSha()}`;
     const evidence = someEvidence();
     const request = `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}`;
     const plan = `# Plan\n\n## Step 1 — ${faker.lorem.sentence()}\n`;
@@ -214,10 +225,16 @@ describe('combinedReviewPrompt', () => {
       expect(prompt).toContain(value);
     }
     for (const { path } of evidence.protectedChanges) expect(prompt).toContain(path);
-    for (const { text } of evidence.disablingLines) expect(prompt).toContain(text);
+    for (const { path, line, text } of evidence.disablingLines) {
+      expect(prompt.split('\n')).toContain(`- ${path}:${line}: ${text}`);
+    }
     expect(prompt.indexOf(request)).toBeLessThan(prompt.indexOf(plan));
   });
 });
+
+function isListItem(line: string): boolean {
+  return line.startsWith('- ');
+}
 
 function noEvidence(): ReviewEvidence {
   return { protectedChanges: [], disablingLines: [] };

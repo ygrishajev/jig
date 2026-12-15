@@ -62,7 +62,6 @@ export class FakeWorkspace implements Workspace {
     this.mergeRefusals += 1;
   }
 
-  /** The next read of what a review covers fails, as git does on a missing commit. */
   failNextReviewDiff(failure: GitCommandFailed) {
     this.reviewDiffFailures.push(failure);
   }
@@ -114,6 +113,7 @@ export class FakeWorkspace implements Workspace {
     const before = this.filesAt(start);
     const after = this.tip.files;
     return Result.ok({
+      end: this.tip.sha,
       changedFiles: this.changesSince(start),
       addedLines: Object.keys(after).flatMap((file) =>
         addedLinesOf(file, before[file] ?? '', after[file]),
@@ -191,7 +191,6 @@ function aCommitOf(files: Files, message: string): FakeCommit {
   return { sha: faker.git.commitSha(), message, files };
 }
 
-/** The lines `after` adds to `before`, numbered from one as they stand in `after`. */
 function addedLinesOf(path: string, before: string, after: string): AddedLine[] {
   const added: AddedLine[] = [];
   let line = 1;

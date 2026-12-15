@@ -91,8 +91,9 @@ describe('GitWorkspace', () => {
     await inSandbox.mv(original, moved);
     await save();
 
-    const { changedFiles } = (await workspace.reviewChangesSince(start)).unwrap();
+    const { changedFiles, addedLines } = (await workspace.reviewChangesSince(start)).unwrap();
 
+    expect(addedLines.filter(({ path: file }) => file === moved)).toEqual([]);
     expect(changedFiles).toHaveLength(4);
     expect(changedFiles).toEqual(
       expect.arrayContaining([
@@ -109,8 +110,10 @@ describe('GitWorkspace', () => {
     await git.addConfig('diff.noprefix', 'true');
     const lines = Array.from({ length: 10 }, () => faker.lorem.sentence());
     const original = `${faker.lorem.slug()}.ts`;
+    const edited = `${faker.lorem.slug()}-edited.ts`;
     const doomed = `${faker.lorem.slug()}.ts`;
     await writeInSandbox(original, `${lines.join('\n')}\n`);
+    await writeInSandbox(edited, `${lines.join('\n')}\n`);
     await writeInSandbox(doomed, `${faker.lorem.sentence()}\n`);
     (await save()).unwrap();
     const start = (await workspace.headCommit()).unwrap();
@@ -124,22 +127,35 @@ describe('GitWorkspace', () => {
       moved,
       `${[...lines.slice(0, 3), suppression, ...lines.slice(3)].join('\n')}\n`,
     );
+    const [replacement, inserted] = [faker.lorem.sentence(), faker.lorem.sentence()];
+    const editedLines = [
+      lines[0],
+      replacement,
+      ...lines.slice(2, 5),
+      ...lines.slice(6, 8),
+      inserted,
+      ...lines.slice(8),
+    ];
+    await writeInSandbox(edited, `${editedLines.join('\n')}\n`);
     await writeInSandbox(oddlyNamed, `${lookalikeHeader}\n${unterminated}`);
     await writeInSandbox(`${faker.lorem.slug()}.bin`, '\0binary');
     await inSandbox.rm(doomed);
     (await saveAfter(start)).unwrap();
 
-    const { changedFiles, addedLines } = (await workspace.reviewChangesSince(start)).unwrap();
+    const { end, changedFiles, addedLines } = (await workspace.reviewChangesSince(start)).unwrap();
 
+    expect(end).toBe((await workspace.headCommit()).unwrap());
     expect(changedFiles).toEqual(expect.arrayContaining([{ path: moved, kind: 'renamed' }]));
     expect(addedLines).toEqual(
       expect.arrayContaining([
         { path: moved, line: 4, text: suppression },
+        { path: edited, line: 2, text: replacement },
+        { path: edited, line: 8, text: inserted },
         { path: oddlyNamed, line: 1, text: lookalikeHeader },
         { path: oddlyNamed, line: 2, text: unterminated },
       ]),
     );
-    expect(addedLines).toHaveLength(3);
+    expect(addedLines).toHaveLength(5);
   });
 
   it('reports no changes when the point is the head itself', async () => {
@@ -148,7 +164,7 @@ describe('GitWorkspace', () => {
 
     const changes = (await workspace.reviewChangesSince(head)).unwrap();
 
-    expect(changes).toEqual({ changedFiles: [], addedLines: [] });
+    expect(changes).toEqual({ end: head, changedFiles: [], addedLines: [] });
   });
 
   it('fails when the point is not a commit', async () => {

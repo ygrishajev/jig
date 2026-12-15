@@ -5,7 +5,6 @@ import type { AddedLine } from '../../domain/review-evidence.js';
 import { messageOf } from '../../failures/messages.js';
 import { GitCommandFailed } from '../../ports/git-failures.js';
 
-/** The lines a `git diff` patch printed in `PATCH_FORMAT` adds, each at its destination path and one-based line number. */
 export function addedLinesIn(patch: string): Result<AddedLine[], GitCommandFailed> {
   return Result.try({
     try: () => parsePatch(patch),

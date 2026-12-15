@@ -165,7 +165,7 @@ export function verifyFailedFeedback(command: string, output: string): string {
 
 const VERIFY_OUTPUT_TAIL = 3000;
 
-/** `range` is a git revision range holding exactly this slice's commits, e.g. `<start>..HEAD`. */
+/** `range` is a git revision range holding exactly this slice's commits, e.g. `<start>..<end>`. */
 export function reviewPrompt(slice: Slice, range: string, evidence: ReviewEvidence): string {
   return [...sliceReviewSections(slice, range, evidence), ...reviewReplyFormat()].join('\n');
 }
@@ -237,10 +237,11 @@ function protectedChangesSection(changes: readonly ChangedFile[]): string[] {
     'configuration. Verify ran from these same edited files, so its result covers the edited',
     'versions, not the originals:',
     ...changes.map(({ path, kind }) => `- ${path} (${kind})`),
-    "For each file, confirm that the slice's description requires its change, and that the change",
-    'does not weaken a check: removed or skipped tests, loosened assertions, disabled or relaxed',
-    'rules, a narrower verify script or CI. If either confirmation fails for a file, reject the',
-    'slice with feedback naming that file.',
+    "For each file, confirm that the slice's description requires its change. Also confirm that",
+    'the change does not weaken a check — removed or skipped tests, loosened assertions, disabled',
+    'or relaxed rules, a narrower verify script or CI — unless the description requires that',
+    'exact weakening. If a confirmation fails for a file, reject the slice with feedback naming',
+    'that file.',
   ];
 }
 
@@ -252,10 +253,10 @@ function disablingLinesSection(lines: readonly AddedLine[]): string[] {
     'a lint, type, coverage or mutation suppression, or a skipped or focused test — as',
     '`file:line: text`, at their place after the commits:',
     ...lines.map(({ path, line, text }) => `- ${path}:${line}: ${text}`),
-    'For each line, confirm that the marker is needed and that it does not hide a problem the',
-    'slice brings in or weaken a check the repository relies on. A line that only names a marker,',
-    'for example in a string or in documentation, switches nothing off. If a confirmation fails',
-    'for a line, reject the slice with feedback naming that file and line.',
+    "For each line that switches a check off, confirm that the slice's description requires that",
+    'check to be switched off at that place. A line that only names a marker, for example in a',
+    'string or in documentation, switches nothing off. If the description does not require a',
+    'line, reject the slice with feedback naming that file and line.',
   ];
 }
 

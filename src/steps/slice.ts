@@ -30,6 +30,7 @@ import {
 
 interface ReviewedRange {
   start: string;
+  end: string;
   evidence: ReviewEvidence;
 }
 
@@ -103,7 +104,7 @@ export const reviewSlice: SliceStep = (context) =>
     const { slice, ports, state } = context;
     const start = yield* Result.await(sliceStart(state, slice, ports));
     const changes = yield* Result.await(ports.workspace.reviewChangesSince(start));
-    const reviewed = { start, evidence: reviewEvidenceOf(changes) };
+    const reviewed = { start, end: changes.end, evidence: reviewEvidenceOf(changes) };
     const whole = wholeRequestOf(state);
     const outcome = whole
       ? yield* Result.await(reviewTheWholeRequest(context, whole, reviewed))
@@ -119,7 +120,7 @@ export const reviewSlice: SliceStep = (context) =>
 async function reviewTheWholeRequest(
   { slice, ports, settings }: SliceStepContext,
   whole: WholeRequest,
-  { start, evidence }: ReviewedRange,
+  { start, end, evidence }: ReviewedRange,
 ): Promise<
   Result<Outcome, AgentRunFailed | AgentOutputInvalid | GitCommandFailed | SandboxUnavailable>
 > {
@@ -130,7 +131,7 @@ async function reviewTheWholeRequest(
         role: 'reviewer',
         prompt: combinedReviewPrompt({
           slice,
-          range: `${start}..HEAD`,
+          range: `${start}..${end}`,
           evidence,
           request: whole.request,
           plan: whole.plan,
@@ -178,11 +179,11 @@ function outcomeOfReview(verdict: z.infer<typeof reviewVerdictSchema>): ReviewOu
  */
 async function reviewTheSlice(
   { slice, ports }: SliceStepContext,
-  { start, evidence }: ReviewedRange,
+  { start, end, evidence }: ReviewedRange,
 ): Promise<Result<Outcome, AgentRunFailed | AgentOutputInvalid>> {
   const verdict = await ports.agent.runForOutput({
     role: 'reviewer',
-    prompt: reviewPrompt(slice, `${start}..HEAD`, evidence),
+    prompt: reviewPrompt(slice, `${start}..${end}`, evidence),
     schema: reviewVerdictSchema,
   });
   return verdict.map(outcomeOfReview);
