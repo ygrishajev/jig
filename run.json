@@ -1,8 +1,8 @@
 {
   "runId": "keep-each-document-to-what-its-reader-f0902803",
-  "revision": 16,
+  "revision": 17,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T21:31:18.134Z",
+  "savedAt": "2026-12-15T21:31:21.654Z",
   "baseBranch": "main",
   "request": "# Keep each document to what its reader needs\n\nTreat this request as self-contained. Everything that you need is below.\n\n**Order:** This request lands before the request that rewrites jig's prompts in Simplified Technical English. That request works on top of this one.\n\n## What\n\nEach document in the repository says only what its reader must know or do. A detail that the reader does not need stays out. Examples are how a check works inside, which rules a tool turns off, and why a design is as it is. A link to the file that holds the detail does not make the detail acceptable. The detail stays out.\n\nThe reviewer of each slice applies the same rule inside each document edit. A document edit can be necessary and still contain sentences that its reader does not need. The reviewer reports those sentences as a finding, as for a wrong sentence.\n\nThe contributor guide follows the rule after this change. For each check, it keeps what a contributor must do: the command, any prerequisite, and any action that makes the check pass. It removes the explanation of how the check works.\n\n## Why\n\nAgents add too much detail to documents again and again. One example was a paragraph in the contributor guide about the STE check. It told which files the check reads, which findings fail it, and which rule it turns off. A contributor needs only the command and `python3`. A person removed that paragraph by hand.\n\nThe house rules tell agents to update each affected document. The reviewer already reports a document edit that the slice does not need. But no rule tells an agent to leave a detail out of a necessary edit, and no reviewer reports that detail. Thus the habit of an agent to explain always wins.\n\nA rule alone is advice. The reviewer must apply it, or the detail comes back in the next slice. Also, existing paragraphs in the contributor guide show the long style, and agents copy the text near the place that they edit.\n\nThe reason for a design goes in the issue, not in a document. The docs rule already says so.\n\n## Scope\n\nThe rule applies to each Markdown and HTML document that the docs rule covers, including the architecture map. It does not apply to these:\n\n- specs under `docs/specs/`, which are temporary\n- the vendored `asd-ste100` skill, which changes only from upstream\n- PR descriptions and issues\n\nThis change trims only `CONTRIBUTING.md`. Other documents follow the rule when a later change edits them.\n\n## Done when\n\n- [ ] `.claude/rules/docs-describe-current-behavior.md` says that a document contains only what its reader must know or do. It also says that a link does not make an unneeded detail acceptable.\n- [ ] The slice reviewer's prompt tells the reviewer to report unneeded sentences in a document edit. This applies also when the edit itself is necessary.\n- [ ] Each check in `CONTRIBUTING.md` has its command, its prerequisite and the actions that make it pass. No paragraph explains how the check works.\n\n\nSource: https://github.com/ygrishajev/jig/issues/164\n",
   "merge": false,
@@ -83,6 +83,80 @@
     }
   ],
   "diagnosticSequence": 2,
+  "completionReuse": {
+    "verdict": {
+      "fulfilled": true,
+      "gaps": []
+    },
+    "verification": {
+      "command": "npm run validate",
+      "observed": {
+        "before": {
+          "host": {
+            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
+            "clean": true
+          },
+          "sandbox": {
+            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
+            "clean": true
+          }
+        },
+        "after": {
+          "host": {
+            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
+            "clean": true
+          },
+          "sandbox": {
+            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
+            "clean": true
+          }
+        }
+      }
+    },
+    "settingsIdentity": "441f48db6167547a1c3bcf2cc12b9a9ea2f5cefba0446213c7a10c7ada627a10",
+    "checked": {
+      "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+      "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c"
+    },
+    "observed": {
+      "before": {
+        "host": {
+          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
+          "clean": true
+        },
+        "sandbox": {
+          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
+          "clean": true
+        }
+      },
+      "after": {
+        "host": {
+          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
+          "clean": true
+        },
+        "sandbox": {
+          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
+          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
+          "clean": true
+        }
+      }
+    },
+    "scope": {
+      "request": "77ac4012ec1b5aaa8ca08494b50762a661b2850f9f4c80ae3c1b087f23c6d587",
+      "plan": "eac95a27f7d39ea85c0252b37802dfd2837d7f1f9086e36864342e36e327b7e8",
+      "range": {
+        "start": "9a39ab12c36c70dff5332f9e923eacf00dd352a6",
+        "end": "7856990dfbaf9dfce42e0184453555a3164cbaf0"
+      }
+    }
+  },
   "agentCalls": [
     {
       "id": "85b684e0-3823-4216-80d2-03d87e73903c",
@@ -210,8 +284,8 @@
       "usage": {
         "tokens": {
           "input": 30166,
-          "cacheRead": 90558,
-          "output": 877
+          "output": 877,
+          "cacheRead": 90558
         }
       }
     },
@@ -245,8 +319,8 @@
       "usage": {
         "tokens": {
           "input": 35585,
-          "cacheRead": 120133,
-          "output": 929
+          "output": 929,
+          "cacheRead": 120133
         }
       }
     },
@@ -280,86 +354,12 @@
       "usage": {
         "tokens": {
           "input": 34751,
-          "cacheRead": 115553,
-          "output": 698
+          "output": 698,
+          "cacheRead": 115553
         }
       }
     }
   ],
-  "phase": "slices",
-  "completionReuse": {
-    "verdict": {
-      "fulfilled": true,
-      "gaps": []
-    },
-    "verification": {
-      "command": "npm run validate",
-      "observed": {
-        "before": {
-          "host": {
-            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
-            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
-            "clean": true
-          },
-          "sandbox": {
-            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
-            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
-            "clean": true
-          }
-        },
-        "after": {
-          "host": {
-            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
-            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
-            "clean": true
-          },
-          "sandbox": {
-            "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
-            "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
-            "clean": true
-          }
-        }
-      }
-    },
-    "settingsIdentity": "441f48db6167547a1c3bcf2cc12b9a9ea2f5cefba0446213c7a10c7ada627a10",
-    "checked": {
-      "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
-      "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c"
-    },
-    "observed": {
-      "before": {
-        "host": {
-          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
-          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
-          "clean": true
-        },
-        "sandbox": {
-          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
-          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
-          "clean": true
-        }
-      },
-      "after": {
-        "host": {
-          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
-          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
-          "clean": true
-        },
-        "sandbox": {
-          "commit": "7856990dfbaf9dfce42e0184453555a3164cbaf0",
-          "tree": "f0443abe4d8d5be07f4b383cf4474e7111736b4c",
-          "clean": true
-        }
-      }
-    },
-    "scope": {
-      "request": "77ac4012ec1b5aaa8ca08494b50762a661b2850f9f4c80ae3c1b087f23c6d587",
-      "plan": "eac95a27f7d39ea85c0252b37802dfd2837d7f1f9086e36864342e36e327b7e8",
-      "range": {
-        "start": "9a39ab12c36c70dff5332f9e923eacf00dd352a6",
-        "end": "7856990dfbaf9dfce42e0184453555a3164cbaf0"
-      }
-    }
-  },
+  "phase": "checkingReuse",
   "codeRevision": "7856990dfbaf9dfce42e0184453555a3164cbaf0"
 }
