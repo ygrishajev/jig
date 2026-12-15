@@ -1,8 +1,8 @@
 {
   "runId": "refactor-drop-the-docker-image-subclass-1995ea12",
-  "revision": 2,
+  "revision": 3,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:32:28.213Z",
+  "savedAt": "2026-12-15T18:32:46.002Z",
   "baseBranch": "main",
   "request": "# refactor: drop the Docker image subclass and the credentials file re-export\n\n**Treat this request as self-contained.** Everything that you need is below.\n\n## What\n\nTwo leftovers from the move of the Docker image logic and the credentials file come out of the code. jig behaves the same afterwards.\n\n- **The Docker image subclass goes.** `DockerImages` in `src/adapters/sandbox-image/docker-images.ts` only passes the real `docker` command to `DockerCommandImages`. The production wiring builds `DockerCommandImages` with the real `docker` command directly. Delete the subclass.\n- **The credentials file name has one home.** `src/adapters/local-store/credentials-content.ts` defines `CREDENTIALS_FILE`. `src/adapters/local-store/credentials-file.ts` re-exports it, and two modules import it from there. Every module imports it from `credentials-content.ts`. Delete the re-export.\n- **`parseCredentials` keeps its `parse` parameter.** It stays as it is.\n\n## Why\n\nA subclass that only fixes one constructor argument, and a re-export kept for an old import path, are indirections with no behaviour. Each one gives the next agent a second pattern to copy.\n\nThe `parse` parameter of `parseCredentials` looks like a test-only hook, but it is an injected whole dependency: the parser. The repository owner wants it kept as dependency injection, so a cleanup must not delete it.\n\n## Done when\n\n- [ ] `grep -rn \"DockerImages\\b\" src` finds no class named `DockerImages` and no use of it\n- [ ] `grep -rn \"from '.*credentials-file.js'\" src` finds no import of `CREDENTIALS_FILE`, and `credentials-file.ts` exports no `CREDENTIALS_FILE`\n- [ ] `parseCredentials` still takes its `parse` parameter\n\n\nSource: https://github.com/ygrishajev/jig/issues/159\n",
   "merge": false,
@@ -11,6 +11,20 @@
   "context": {
     "classification": "refactor",
     "repoSummary": "jig is a TypeScript ESM CLI with explicit dependency wiring in src/composition/. src/adapters/sandbox-image/docker-images.ts contains DockerImages, a constructor-only subclass of DockerCommandImages, and the real DockerCommand implementation using execa('docker', args, { input, all: true, reject: false }) with streamed output. productionImages in src/composition/runtime-wiring.ts currently constructs the subclass with environment.imageCache and debug logging; it must construct DockerCommandImages with the real command directly. docker-images.integration.spec.ts also uses the subclass and tests executable arguments, stdin, streaming, failed builds, and missing executables; docker-command-images.spec.ts tests the injected-command adapter. src/adapters/local-store/credentials-content.ts owns CREDENTIALS_FILE (.jig/.env). credentials-file.ts imports and re-exports it; consumers of that re-export are sandcastle/agents.ts, terminal/ask-for-credential.ts, and credentials-file.integration.spec.ts. These imports must point directly to credentials-content.ts while file-operation imports stay in credentials-file.ts. parseCredentials(text, parse = parseEnv) validates parser output with Zod and returns sanitized failures through better-result; credentials-content.spec.ts exercises injected parser failures and invalid output. Preserve this dependency injection unchanged. This is internal cleanup with no intended public behavior change. Relevant checks include unit and integration specs, typecheck, and repository validation."
+  },
+  "plan": {
+    "summary": "Remove the constructor-only DockerImages subclass and the CREDENTIALS_FILE re-export without changing runtime behavior. Preserve parseCredentials(text, parse = parseEnv) unchanged.",
+    "approach": "Construct DockerCommandImages directly in productionImages, passing the existing real DockerCommand implementation, environment.imageCache, and debug logging. Keep execa invocation and streamed-output behavior in the sandbox-image adapter; composition owns dependency assembly. Update integration specs to construct the adapter directly while retaining coverage of executable arguments, stdin, streaming, failed builds, and missing executables. Import CREDENTIALS_FILE directly from credentials-content.ts in all consumers, including the credentials-file integration spec, while keeping file-operation imports in credentials-file.ts. Remove only the constant re-export. This matches the existing boundaries: composition wires dependencies, the sandbox-image adapter implements Docker execution, credentials-content.ts owns credential content and its path constant, and credentials-file.ts owns file operations. No ownership mismatch is evident from the supplied context. The design must distinguish deleting the subclass from deleting docker-images.ts, which also contains the real command implementation; moving that implementation into composition would cross the existing boundary. Run relevant unit and integration specs, typecheck, and repository validation; confirm no DockerImages references or CREDENTIALS_FILE imports through credentials-file.ts remain and that parser injection is unchanged. No public documentation change is expected for this internal cleanup.",
+    "affectedAreas": [
+      "src/adapters/sandbox-image/docker-images.ts: remove DockerImages and retain the real DockerCommand implementation.",
+      "src/composition/runtime-wiring.ts: construct DockerCommandImages with the real command directly.",
+      "src/adapters/sandbox-image/docker-images.integration.spec.ts: replace subclass construction and preserve existing behavior coverage.",
+      "src/adapters/sandbox-image/docker-command-images.spec.ts: verify injected-command adapter coverage remains valid.",
+      "src/adapters/local-store/credentials-file.ts: remove the CREDENTIALS_FILE re-export while retaining its direct import for file operations.",
+      "src/adapters/sandcastle/agents.ts and src/adapters/terminal/ask-for-credential.ts: import CREDENTIALS_FILE from credentials-content.ts.",
+      "src/adapters/local-store/credentials-file.integration.spec.ts: import the constant from its owning module.",
+      "src/adapters/local-store/credentials-content.ts and credentials-content.spec.ts: preserve parseCredentials parser injection and its failure-validation coverage."
+    ]
   },
   "slices": [],
   "diagnosticSequence": 0,
@@ -26,12 +40,28 @@
       "usage": {
         "tokens": {
           "input": 11319,
-          "cacheRead": 39352,
-          "output": 462
+          "output": 462,
+          "cacheRead": 39352
+        }
+      }
+    },
+    {
+      "id": "3cc4ce2e-01de-4904-bb32-c3d14441fe91",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-15T18:32:31.367Z",
+      "durationMs": 14592,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 6475,
+          "cacheRead": 10240,
+          "output": 495
         }
       }
     }
   ],
-  "phase": "planning",
+  "phase": "designing",
   "codeRevision": "2272f129caf68802c5bdf91aff73ab21a955eb0d"
 }
