@@ -27,7 +27,7 @@ jig can propose and check the toolchain, setup command, and verification command
 Review and commit the generated files before starting a run.
 
 With `--no-agent`, jig writes missing starter files and checks configured commands without
-asking an agent to propose them. Set all four agent roles yourself; without a
+asking an agent to propose them. Set all four agent roles yourself. Without a
 `verifyCommand`, it writes the files but cannot report a verified setup.
 
 `jig build` builds when the Dockerfile or agent layer changes. `jig run` also builds
@@ -56,7 +56,7 @@ Ids may contain lowercase letters, digits, and hyphens.
 Use the same `--config` and `--preset` when resuming.
 
 A run that finishes its work ends `done`. Under the default `mergeMode: "manual"`, jig
-describes the run and leaves its branch `jig/run/<id>` for you to review and merge; there
+describes the run and leaves its branch `jig/run/<id>` for you to review and merge. There
 is nothing to resume. Under `mergeMode: "auto"`, jig merges the branch before the run
 ends `done`.
 
@@ -64,9 +64,10 @@ ends `done`.
 merging and leaves its branch for you. The choice is saved with the run, so a resumed
 run keeps it and the flag is ignored on resume.
 
-Only one process can run a given id at a time. A run that loses its lock, because it
-could not refresh it in time or its lock file went away, saves nothing more and fails with a message saying so;
-the step or save already under way finishes first. Check that no other process is running
+Only one process can run a given id at a time. A run loses its lock if it could
+not refresh the lock in time or if its lock file went away. Such a run saves
+nothing more and fails with a message that says so. The step or save already under way
+finishes first. Check that no other process is running
 that id, then resume it. With `designGate: "checkpoint"`, read
 the design and plan when the run pauses, then resume with `jig run --id <id>`.
 
@@ -84,20 +85,20 @@ Command errors, such as invalid configuration, exit nonzero.
 | `stuck`   | A slice hit a cap or the final check still failed after repair.                      | Finish by hand on `jig/run/<id>`, or start a new run. Resuming does no further work. |
 
 Before upgrading jig, finish or discard open runs. jig loads a saved run only in the
-format of [`runStateSchema`](../src/domain/run-state.ts): it refuses a run saved in an
-`awaitingMerge` or `completed` phase, or without the agent-call records, `jigVersion` and
-`savedAt` every run carries, as not valid and does not resume it. Finish such a run by hand
+format of [`runStateSchema`](../src/domain/run-state.ts). It refuses a run saved in an
+`awaitingMerge` or `completed` phase as not valid and does not resume it. It also refuses a
+run without the agent-call records, `jigVersion` and `savedAt` that every run carries. Finish such a run by hand
 on `jig/run/<id>`, or start a new run.
 
 A design blocked after re-review has spent its automatic revision allowance. Resuming
-alone does not grant another revision; use its findings to clarify a new request.
+alone does not grant another revision. Use its findings to clarify a new request.
 
 Git is the record of whether a run merged: jig keeps no merge history. Before merging,
-it checks whether the run branch is already in the base branch, by a plain, squash, or
-rebase merge, including one on the base branch's remote that you have not pulled, and
-then finishes `done` without merging again. Automatic merging requires a clean operator
-working tree; resolve conflicts or unrelated local changes before resuming a blocked
-merge. A blocked merge resumed under `mergeMode: "manual"` finishes `done` without
+it checks whether the run branch is already in the base branch. The check finds a plain,
+squash, or rebase merge, including one on the base branch's remote that you have not
+pulled. If the branch is already in the base branch, the run finishes `done` without
+merging again. Automatic merging requires a clean operator working tree. Resolve conflicts
+or unrelated local changes before resuming a blocked merge. A blocked merge resumed under `mergeMode: "manual"` finishes `done` without
 merging.
 
 ## Implement a GitHub issue
@@ -116,8 +117,8 @@ Each invocation fetches the issue and uses its current title and body as the req
 Without `--id`, it starts a fresh run with its own branch and pull request, and logs the run id
 and the command that resumes it. `--id <id>` resumes that run when it exists and otherwise starts
 a new run with that id. jig refuses to resume a run whose saved request differs from the issue as
-it reads now, for example after the issue was edited, and publishes nothing; omit `--id` to start
-a fresh run from the current issue. See
+it reads now, for example after someone edited the issue. It then publishes nothing. Omit `--id`
+to start a fresh run from the current issue. See
 [resuming issue runs](operations.md#github-issue-implementation) for repository requirements
 after an interruption.
 

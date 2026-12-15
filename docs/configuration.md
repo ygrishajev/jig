@@ -39,7 +39,7 @@ All four roles are required to run or build. Each specifies a `provider` and, wh
 | `describer`   | Writes the pull request description.                           |
 
 Providers are `claude`, `opencode`, and `codex`. Claude defaults to model `opus` when
-omitted. OpenCode requires a `provider/model` model name; Codex requires an explicit
+omitted. OpenCode requires a `provider/model` model name. Codex requires an explicit
 model. See [authentication](authentication.md) for their credentials.
 
 Use [agent presets](presets.md) to replace one or more roles without changing other
@@ -50,9 +50,9 @@ settings. The `agents` setting below pins CLI versions, not models.
 | Key              | Default    | Behavior                                                                                                                                                      |
 | ---------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `verifyCommand`  | Not set    | Runs the configured checks in the sandbox before review. Without it, slices can be approved on the reviewer's judgment alone.                                 |
-| `mergeMode`      | `"manual"` | `manual` finishes the run with its branch left for you to merge; `auto` merges the run branch first, except for `--no-merge` and `jig github implement` runs. |
+| `mergeMode`      | `"manual"` | `manual` finishes the run with its branch left for you to merge. `auto` merges the run branch first, except for `--no-merge` and `jig github implement` runs. |
 | `designGate`     | `"auto"`   | `checkpoint` pauses after design review and slicing, before implementation.                                                                                   |
-| `reviewCycleCap` | `3`        | Positive integer; ordinary rejections before a slice is stuck.                                                                                                |
+| `reviewCycleCap` | `3`        | Positive integer: the number of ordinary rejections before a slice is stuck.                                                                                  |
 | `commitSigning`  | `"skip"`   | `repo` re-signs the run branch during automatic merging.                                                                                                      |
 
 See [merging and signing](sandbox.md#merging-and-signing) for Git requirements.
@@ -62,11 +62,11 @@ See [merging and signing](sandbox.md#merging-and-signing) for Git requirements.
 | Key                       | Default  | Behavior                                                                                 |
 | ------------------------- | -------- | ---------------------------------------------------------------------------------------- |
 | `setupCommand`            | Not set  | Runs once in each new sandbox before any agent, for example `npm ci`.                    |
-| `setupTimeoutSeconds`     | `900`    | Positive integer; setup time limit in seconds.                                           |
+| `setupTimeoutSeconds`     | `900`    | Positive integer: the setup time limit in seconds.                                       |
 | `sandboxImage`            | Not set  | Uses the supplied image as-is instead of building one.                                   |
 | `agents`                  | `{}`     | Pins exact CLI versions by provider, for example `{ "claude": "2.1.312" }`.              |
-| `agentUpdates`            | `"auto"` | `auto` rebuilds for new unpinned releases; `warn` only reports them; `off` skips checks. |
-| `agentIdleTimeoutSeconds` | `600`    | Positive integer; stops an agent after this many seconds without output.                 |
+| `agentUpdates`            | `"auto"` | `auto` rebuilds for new unpinned releases. `warn` only reports them. `off` skips checks. |
+| `agentIdleTimeoutSeconds` | `600`    | Positive integer: stops an agent after this many seconds without output.                 |
 
 `jig build --pull-agents` refreshes unpinned CLIs even when updates are off.
 See [images and setup](sandbox.md#images-and-setup) for the container lifecycle.

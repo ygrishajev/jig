@@ -25,8 +25,8 @@ an optional `description` and any of the four agent roles: `planner`, `implement
 `reviewer`, and `describer`. Each supplied role replaces that role's entire config,
 including its model. Other settings keep their config values.
 
-A bare `--preset` opens a picker. Its first entry keeps the selected config's agents;
-the remaining entries show presets, their descriptions, and any custom source.
+A bare `--preset` opens a picker. Its first entry keeps the selected config's agents.
+The remaining entries show presets, their descriptions, and any custom source.
 Without a terminal, or if the prompt is cancelled, pass an explicit name. A piped request
 still leaves the picker on the controlling terminal when one is available.
 Put a bare `--preset` after the request: `jig run request.md --preset`. Otherwise,
@@ -36,13 +36,13 @@ the CLI treats the request path as the preset name. Use the same preset when res
 
 Each starter configures all four roles:
 
-- `full-power` — Claude implements and describes; Codex plans and reviews.
-- `full-power-codex` — Codex implements and describes; Claude plans and reviews.
-- `long-claude` — Claude Sonnet implements; Codex reviews.
+- `full-power` — Claude implements and describes. Codex plans and reviews.
+- `full-power-codex` — Codex implements and describes. Claude plans and reviews.
+- `long-claude` — Claude Sonnet implements. Codex reviews.
 - `codex-only` — Codex handles all roles.
 - `claude-only` — Claude handles all roles.
-- `cheap-volume` — OpenCode implements and describes; Codex plans and Claude reviews.
-- `codex-reviewed-opencode` — OpenCode implements and describes; Codex plans and reviews.
+- `cheap-volume` — OpenCode implements and describes. Codex plans and Claude reviews.
+- `codex-reviewed-opencode` — OpenCode implements and describes. Codex plans and reviews.
 - `open-weight` — OpenCode handles all roles through OpenRouter.
 
 The [starter files](../presets/) show the exact models. If a model is unavailable to your account,

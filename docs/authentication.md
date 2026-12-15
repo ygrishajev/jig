@@ -3,7 +3,7 @@
 [Documentation](README.md) · [Project home](../README.md)
 
 Configure credentials for every agent used by your config or preset before building
-or running. In a terminal, `jig init` prompts for missing credentials; other commands
+or running. In a terminal, `jig init` prompts for missing credentials. Other commands
 and noninteractive invocations stop and name the missing variables.
 
 ## Agent credentials
@@ -27,7 +27,7 @@ files ignored and credentials out of config files and Dockerfiles.
 
 Credentials enter the container as environment variables, except for the private
 Codex login copy described below. Sandcastle also injects keys listed in
-`.sandcastle/.env` if that file exists; jig warns with their names.
+`.sandcastle/.env` if that file exists. jig warns with their names.
 
 ## Codex authentication
 
