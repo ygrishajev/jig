@@ -1,16 +1,37 @@
 {
   "runId": "tell-the-reviewer-when-a-slice-switches-396ba4b2",
+  "revision": 2,
+  "jigVersion": "1.12.9",
+  "savedAt": "2026-12-15T18:00:17.451Z",
+  "baseBranch": "main",
   "request": "# Tell the reviewer when a slice switches off a check in code\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nA slice can add a line that switches off a check. The reviewer then sees that line with its file and line number. The reviewer sees it in two reviews: the slice review, and the combined review that a single-slice run gets. The multi-slice final check stays as it is. The reviewer treats the line like a change to a protected file. It accepts the line only when the slice's description requires that line. Otherwise, it rejects the slice with feedback that names the file and line.\n\nThese count as switching off a check: `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `Stryker disable`, and a skipped or focused test (`.skip(`, `.only(`, `xit(`, `xdescribe(`, `fit(`). Only lines that the slice adds count. They count in any file, new files included. `xit(`, `xdescribe(` and `fit(` count only when the character before them is not a letter, digit, `_`, `$` or `.`. So `process.exit(`, `benefit(` and `obj.fit(` are not hits.\n\nFlagging informs the reviewer. It does not refuse the slice.\n\n## Why\n\njig already points the reviewer at changes to test files and check configuration. So an agent cannot quietly weaken a check to make its work pass. That protection goes by file path. So today, a check switched off inside an ordinary source or spec file passes unnoticed.\n\nThe flag informs and does not refuse, because some requests legitimately need one of these lines. The reviewer can tell from the description whether this request does. A false hit costs the reviewer a look. A refusal on a false hit would stop the run.\n\n## Done when\n\n- [ ] a slice that adds `// eslint-disable-next-line` or `it.skip(` shows that line, with file and line number, in the reviewer's prompt for both review kinds\n- [ ] a slice that adds `process.exit(` shows no hit\n\n\nSource: https://github.com/ygrishajev/jig/issues/117\n",
   "merge": false,
   "codePublication": "deferred",
-  "baseBranch": "main",
   "startingCommit": "16329d1f8cd8b6c4f4c05301cc8c1ac1f007268e",
-  "jigVersion": "1.12.9",
-  "revision": 1,
-  "savedAt": "2026-12-15T17:58:59.248Z",
-  "diagnosticSequence": 0,
-  "phase": "context",
+  "context": {
+    "classification": "feature",
+    "repoSummary": "jig is a TypeScript CLI with domain rules, ports, Git adapters, workflow steps and prompt builders. In src/steps/slice.ts, reviewSlice derives the slice range from the previous approved slice’s commit or the branch fork point, then calls Workspace.changedFilesSince(start). It routes to ordinary reviewPrompt or single-slice combinedReviewPrompt. Both share sliceReviewSections in src/prompts/slice.ts, including protectedChangesSection, which asks reviewers to justify protected-file changes against the slice description. src/domain/protected-paths.ts currently flags paths only; newly added test files are exempt. Workspace (src/ports/workspace.ts) exposes file statuses but no added-line data. GitWorkspace in src/adapters/git/git-workspace.ts obtains those statuses through simple-git using git diff --name-status -M -z. The extension needs added-line text, destination file and line number from the same review range, detection of the requested suppression/test markers in every file including new files, and shared prompt guidance requiring description-based justification or rejection naming file and line. Detection must remain advisory, with boundary checks excluding process.exit(, benefit( and obj.fit(. The separate multi-slice final check lives in src/steps/final-check.ts and src/prompts/final-check.ts and should remain unchanged. Relevant Vitest coverage is in src/domain/protected-paths.spec.ts, src/prompts/slice.spec.ts and src/steps/slice.spec.ts; tests/support/fake-workspace.ts implements the Workspace port and will need to support any added capability. Preserve port-based access, adapter-owned Git parsing and Result-based failures; read applicable .claude/rules before implementation."
+  },
   "slices": [],
-  "agentCalls": [],
+  "diagnosticSequence": 0,
+  "agentCalls": [
+    {
+      "id": "9fb349ab-4edf-474c-8564-188dfa4bdacb",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-15T17:59:47.847Z",
+      "durationMs": 29558,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 21087,
+          "cacheRead": 94898,
+          "output": 797
+        }
+      }
+    }
+  ],
+  "phase": "planning",
   "codeRevision": "16329d1f8cd8b6c4f4c05301cc8c1ac1f007268e"
 }
