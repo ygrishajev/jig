@@ -1,8 +1,8 @@
 {
   "runId": "test-answer-surviving-mutants-in-ba2827c9",
-  "revision": 2,
+  "revision": 3,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T21:01:20.024Z",
+  "savedAt": "2026-12-15T21:01:54.683Z",
   "baseBranch": "main",
   "request": "# test: answer surviving mutants in observers, composition, logging and telemetry\n\nThis issue is one slice of a mutation-testing cleanup. **Treat this request as self-contained**: everything that you need is below. Do not assume access to any other issue.\n\n## What\n\nThis slice covers the observers, logging, telemetry and composition code. The files:\n\n- `src/observers/logging-observer.ts`\n- `src/observers/tracing-observer.ts`\n- `src/observers/metrics.ts`\n- `src/composition/run-runtime.ts`\n- `src/composition/runtime-wiring.ts`\n- `src/composition/observed-events.ts`\n- `src/adapters/logging/create-logger.ts`\n- `src/adapters/telemetry/log-destination.ts`\n- `src/adapters/telemetry/open-telemetry.ts`\n\nAnswer every surviving or uncovered mutant in these files with one of these:\n\n- a test that kills the mutant\n- simpler code, where the mutant can no longer exist\n- for an equivalent mutant on code that cannot get simpler, a `// Stryker disable next-line <Mutator>: <reason>` line\n\nCode that only binds the real process (`process.stdin`, `process.stdout`, `process.exit`) may stay uncovered. The PR names those lines. If a surviving mutant only changes message text, leave it as it is. If a message-text mutant has no coverage, still write a test that reaches its line, or delete its code.\n\nDelete redundant code in preference to a test that pins it. Examples of redundant code:\n\n- an optional chain on a value that is always set\n- a fallback that never applies\n- a guard that the types already guarantee\n\n## Why\n\nA surviving mutant is a broken version of the code that passes the tests. An answer to each surviving mutant adds tests that pin real behaviour. It also deletes code that nothing depends on. A test that pins redundant code makes that code harder to delete later.\n\nSibling slices of this cleanup run at the same time. They would conflict in shared test support. So build each builder that this slice needs inside the spec that uses it.\n\n## Done when\n\n- [ ] `npx stryker run --mutate \"src/observers/logging-observer.ts,src/observers/tracing-observer.ts,src/observers/metrics.ts,src/composition/run-runtime.ts,src/composition/runtime-wiring.ts,src/composition/observed-events.ts,src/adapters/logging/create-logger.ts,src/adapters/telemetry/log-destination.ts,src/adapters/telemetry/open-telemetry.ts\"` leaves only message-text surviving mutants and lines disabled with a reason. The run reports 0 runtime errors. `stryker.conf.json` stays unchanged. The `--mutate` option replaces the config's `mutate` list, including its spec exclusions. So the command names only source files.\n- [ ] Tests cover every mutant in those files, except on process-binding lines that the PR names.\n- [ ] `npm run test:redundancy` lists none of the tests that this branch added or changed.\n\n\nSource: https://github.com/ygrishajev/jig/issues/132\n",
   "merge": false,
@@ -11,6 +11,20 @@
   "context": {
     "classification": "test hardening",
     "repoSummary": "jig is a TypeScript ESM CLI with explicit composition factories, port-based dependencies, Vitest specs beside source, and Stryker mutation testing. LoggingObserver maps run events to structured Pino records and severity; MetricsObserver records finished steps and retries using an injected clock; TracingObserver manages run/stage/slice/step spans, usage attributes, log correlation and W3C trace propagation. run-runtime.ts assembles run capabilities and reporting, registering tracing before logging and metrics. runtime-wiring.ts supplies production adapters and manages invocation telemetry startup, disposal and panic cleanup. observed-events.ts connects observers with failure reporting. Logging adapters provide console/file/exported streams; telemetry adapters validate JSON log records, map severity, lazily start OpenTelemetry, clear global registrations on shutdown and forward sandbox telemetry settings.\nAll target modules except runtime-wiring.ts have adjacent specs; runtime wiring is exercised through run-runtime and sandbox-runtime specs. Existing tests cover event fields, span hierarchy, runtime isolation, telemetry lifecycle and log export. Use injected ports, recording fakes, setup functions, mock<T>() and faker-built data; avoid module mocks and assertions on fixed message text. Keep new builders inside their consuming specs as requested. Prefer removing redundant branches before adding tests, and justify unavoidable equivalent mutants with targeted Stryker directives. Run the exact nine-source mutation command without changing stryker.conf.json; require zero runtime errors and account for uncovered process bindings. scripts/redundant-tests.ts compares changes against main and reruns Stryker with complete kill reporting, flagging tests that kill nothing or only mutants killed by other tests. No mutation baseline was generated during this context-only inspection."
+  },
+  "plan": {
+    "summary": "Close mutation-testing gaps in the nine specified observer, composition, logging and telemetry modules through focused behavioral tests, deletion of redundant code and narrowly justified equivalent-mutant directives. Preserve existing public behavior and module ownership.",
+    "approach": "First run the exact nine-source Stryker command from the request to establish a baseline; no baseline is currently available. Classify every surviving or uncovered mutant, removing unreachable fallbacks, redundant guards and optional chains before adding tests. Extend existing specs with behavioral assertions for structured log fields and severity, metrics timestamps and conditional commit data, span lifecycle and context propagation, observer ordering and failure isolation, runtime wiring and cleanup, logger destinations, log validation and severity mapping, and telemetry startup, shutdown and global-registration cleanup. Use setup functions, injected ports, recording fakes, mock<T>() and faker-built data; keep new builders inside their consuming specs and avoid module mocks or assertions on fixed message text. Leave covered message-only survivors unchanged, but reach every uncovered message line or delete its code. Use '// Stryker disable next-line <Mutator>: <reason>' only for demonstrated equivalents that cannot be simplified. The approach matches existing ownership: observers translate events, adapters own Pino/OpenTelemetry integration and input parsing, composition selects and connects implementations, and app retains lifecycle policy. No architectural mismatch is evident; runtime-wiring.ts lacks an adjacent spec, so design should choose between extending its existing runtime consumers' specs and adding focused tests of its public factories without exposing internals or moving policy into composition. Run relevant tests and repository validation, then repeat the exact requested mutation command with stryker.conf.json unchanged until only permitted exceptions remain and runtime errors are zero. Name any uncovered real-process-binding lines precisely in the PR. Run npm run test:redundancy against main and consolidate or remove added or changed tests it flags, then revalidate affected mutation coverage. No public documentation change is expected for this internal cleanup.",
+    "affectedAreas": [
+      "src/observers/logging-observer.ts and adjacent spec: event fields, severity and coverage of message-producing paths.",
+      "src/observers/tracing-observer.ts and adjacent spec: span hierarchy, transitions, termination, usage attributes, log correlation, trace propagation and reset behavior.",
+      "src/observers/metrics.ts and adjacent spec: injected-clock timestamps, finished-step and retry records, conditional commit fields and ignored events.",
+      "src/composition/run-runtime.ts, runtime-wiring.ts and observed-events.ts; run-runtime.spec.ts, sandbox-runtime.spec.ts, observed-events.spec.ts and potentially a focused runtime-wiring.spec.ts: capability wiring, observer order, isolation, telemetry disposal and panic cleanup.",
+      "src/adapters/logging/create-logger.ts and adjacent spec: format selection, level filtering, console/file/export destinations and directory creation.",
+      "src/adapters/telemetry/log-destination.ts and adjacent spec: JSON/schema validation, severity mapping, attribute filtering and current context.",
+      "src/adapters/telemetry/open-telemetry.ts and adjacent spec: lazy startup, SDK options, optional log export, shutdown/global cleanup and sandbox environment forwarding.",
+      "Mutation and redundancy verification using the existing Stryker configuration and scripts/redundant-tests.ts without changing either tool's acceptance criteria."
+    ]
   },
   "slices": [],
   "diagnosticSequence": 0,
@@ -26,12 +40,28 @@
       "usage": {
         "tokens": {
           "input": 25187,
-          "cacheRead": 67665,
-          "output": 860
+          "output": 860,
+          "cacheRead": 67665
+        }
+      }
+    },
+    {
+      "id": "d53628ec-9e36-4765-842f-282850039fb4",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-15T21:01:23.136Z",
+      "durationMs": 31507,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 31447,
+          "cacheRead": 99683,
+          "output": 1040
         }
       }
     }
   ],
-  "phase": "planning",
+  "phase": "designing",
   "codeRevision": "d2cb20f84d79f249b4228a9221fcc836ff96ddd7"
 }
