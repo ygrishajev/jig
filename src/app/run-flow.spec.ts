@@ -427,17 +427,23 @@ describe('runFlow', () => {
     });
 
     it('stops at describing on a template it cannot read, unmerged, and finishes once repaired and resumed', async () => {
-      const { agent, workspace, attemptRun, savedRun, run, callsOf } = await setup();
+      const { agent, workspace, store, attemptRun, savedRun, run, callsOf } = await setup();
       const failure = new RepoFileReadFailed({
         message: faker.lorem.sentence(),
         cause: undefined,
       });
       workspace.failNextRepoFileRead(failure);
-      agent.script('implementer', someWork());
-      agent.script('reviewer', approval(), fulfillment());
+      workspace.commitOnHost();
+      const commit = unwrap(await workspace.headCommit());
       agent.script('describer', aDescription());
 
-      const stopped = await attemptRun(aRunStateIn('slices', { slices: [aSlice()], merge: true }));
+      const describing = aRunStateIn('describing', {
+        slices: [aSlice({ status: 'approved', commit })],
+        merge: true,
+      });
+      await store.save(describing);
+
+      const stopped = await attemptRun(describing);
       const saved = await savedRun();
 
       expect(stopped.isErr() && stopped.error).toBe(failure);
@@ -614,6 +620,7 @@ describe('runFlow', () => {
     return {
       agent,
       workspace,
+      store,
       sandboxPath,
       start,
       attemptRun,
