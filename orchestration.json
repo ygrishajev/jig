@@ -64,6 +64,10 @@
     "add-property-based-tests-where-past-bugs-d4cd01d4": {
       "number": 162,
       "url": "https://github.com/ygrishajev/jig/pull/162"
+    },
+    "check-the-user-facing-guides-against-a9d0ba0c": {
+      "number": 163,
+      "url": "https://github.com/ygrishajev/jig/pull/163"
     }
   },
   "comments": {
