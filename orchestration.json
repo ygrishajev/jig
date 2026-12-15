@@ -64,5 +64,10 @@
     "findings:ygrishajev/jig#146:turn-house-rules-that-today-s-code-93db4dac:stuck:556d9e9e836ea9a626b5dc7a13b05bdbbace5557": "https://github.com/ygrishajev/jig/pull/146#issuecomment-7712552824",
     "findings:ygrishajev/jig#150:add-property-based-tests-where-past-bugs-566edeec:stuck:a5b2c8c900a53fb3566f8067a5b8202cb6a1f555": "https://github.com/ygrishajev/jig/pull/150#issuecomment-7738806912"
   },
-  "owners": {}
+  "owners": {
+    "tell-the-reviewer-when-a-slice-switches-9f14fbb4": {
+      "token": "cd17ce6b-c0fd-4699-93ce-28cd272df71f",
+      "expiresAt": 1797346870639
+    }
+  }
 }
