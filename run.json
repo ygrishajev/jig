@@ -1,8 +1,8 @@
 {
   "runId": "check-the-user-facing-guides-against-a9d0ba0c",
-  "revision": 11,
+  "revision": 12,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:55:39.854Z",
+  "savedAt": "2026-12-15T18:56:22.882Z",
   "baseBranch": "main",
   "request": "# Check the user-facing guides against Simplified Technical English sentence rules\n\n## What\n\n`npm run validate` checks the user-facing guides against the sentence rules of ASD-STE100 Simplified Technical English (STE), and fails when a guide breaks one. The user-facing guides are `README.md`, `docs/README.md` and the guides that `docs/README.md` lists. Only these files are checked.\n\nThe check uses the linter that ships with the repository's `asd-ste100` skill: `.claude/skills/asd-ste100/scripts/ste-lint.py`. It runs with no baseline and with the `synonym-rotation` rule turned off. Its other hard rules (semicolons, long sentences, soft phrasal verbs, nominalizations, marketing adjectives) fail the check. Its advisory findings (passive voice, present perfect) do not fail the check.\n\nThe guides are rewritten to pass. On 2026-12-15 the linter reported 63 hard findings in these files with `synonym-rotation` off: 43 semicolons and 20 long sentences.\n\nA rewrite keeps every fact, condition, default, number and hedge of the original. \"May fail\" stays \"may fail\". Code blocks, commands, flag names, configuration keys and link targets do not change. A heading that a link points to keeps its text.\n\n`CONTRIBUTING.md` describes the new check where it describes the other checks, and lists `python3` as a prerequisite for `npm run validate`.\n\n## Why\n\nPeople who do not speak English as a first language read the guides. Agents that run jig in other repositories read them too. Neither reader can ask the author what a sentence means. Every pull request and every jig run on this repository runs `npm run validate`. A check there keeps the guides in this form after the first rewrite.\n\nNo baseline: with a baseline, a new finding can replace a fixed one, and the count never goes down.\n\n`synonym-rotation` is off because the guides use the skill's STE-flavored mode, in which word choice is advisory. The rule also flags jig's own names: \"check\" and \"verify\" in `docs/operations.md` are the final check and `verifyCommand`. An operator types these names and finds them in jig's output, so a guide cannot rename them.\n\nThe skill's files are a vendored copy of upstream version 0.4.1. They stay byte-identical to upstream, so the check reads the linter where the skill keeps it and does not copy or change it.\n\nThe jig sandbox image already has `python3`. It needs no change.\n\n## Done when\n\n- [ ] `npm run validate -- --help` lists the new check, and `npm run validate` runs it by default\n- [ ] the linter reports 0 hard findings on the user-facing guides, with no `--baseline`\n- [ ] a semicolon added to a sentence in `docs/commands.md` makes `npm run validate` fail\n- [ ] `diff -r` between `.claude/skills/asd-ste100` and upstream commit `c5026c9e262e62bf8c500a46a195a92b2469765f` shows no difference\n\n\nSource: https://github.com/ygrishajev/jig/issues/153\n",
   "merge": false,
@@ -49,45 +49,18 @@
       "title": "chore(dx): enforce STE validation for public guides",
       "description": "Implements plan steps 1-4. Deliver a default STE validation check together with compliant public guides and integration coverage. Read the applicable rules, the asd-ste100 skill and all nine guides before editing. Compare the complete vendored skill tree with an upstream export of commit c5026c9e262e62bf8c500a46a195a92b2469765f using diff -r with no exclusions; retrieve upstream outside the repository and leave the vendored tree unchanged. Run the existing linter against all nine explicit guide paths with --disable synonym-rotation and no baseline, using findings to locate edits rather than asserting starting counts. Add the python3-based lint:ste package script and register it in defaultChecks. Update process-based integration fixtures and expectations to cover help visibility, default execution, explicit selection, skipping and failure propagation. Isolated fixtures must reuse the real package script and vendored linter, populate all nine guide paths with compliant prose, prove that a semicolon in docs/commands.md fails validation, and prove that advisory-only prose and hard findings in excluded documents pass. Use harmless unrelated default checks; do not recurse into the integration suite or mutate repository guides during tests. Rewrite flagged guide prose in STE-flavored mode while preserving meaning, conditions, modality, facts, defaults, numbers, technical names and protected Markdown. Review prose meaning and separately verify code blocks, commands, links and linked headings. Document the default check, npm run lint:ste, scope, severity policy and python3 prerequisite in CONTRIBUTING.md, linking authoritative sources and correcting affected validation references. Complete the slice only after relevant integration specs, validation help, lint:ste and full default validation pass with zero hard STE findings, without a baseline or additional disabled rules. Repeat the complete upstream directory comparison, review the final diff for preserved content and unchanged vendored files, and report verification results and any unresolved failures.",
       "order": 0,
-      "status": "in_review",
+      "status": "pending",
       "reviewCycles": 0,
       "hookFailures": 0,
       "verificationFailures": 1,
       "emptyAttempts": 0,
-      "ruleFixCycles": 0,
+      "ruleFixCycles": 1,
       "feedbackHistory": [
-        "The verify command `npm run validate` failed in the sandbox for this slice's commits.\nFix what it reports. Its output:\n… by files and lines 622ms\n   ✓ GitWorkspace > reports how the run branch changed every file since a point 768ms\n   ✓ GitWorkspace > reports no changed files when the point is the head itself 510ms\n   ✓ GitWorkspace > commits nothing when the worktree has no changes 475ms\n   ✓ GitWorkspace > leaves the host branch alone until work is saved, then carries it over with its SHA 639ms\n   ✓ GitWorkspace > commits what an agent left uncommitted inside the sandbox 584ms\n   ✓ GitWorkspace > reports the hooks' output when the repository's commit hooks reject the commit 460ms\n   ✓ GitWorkspace > takes an amended commit when the commit it replaces was not approved yet 780ms\n   ✓ GitWorkspace > follows the sandbox back to the approved commit when an agent undoes its work 642ms\n   ✓ GitWorkspace > refuses work that rewrites an approved commit and leaves the host branch as it was 777ms\n   ✓ GitWorkspace > refuses a sandbox that reports 'not a sha' as its head 599ms\n   ✓ GitWorkspace > refuses a sandbox that reports 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…' as its head 587ms\n   ✓ GitWorkspace > reports an ancestry failure after fetching the sandbox commits without moving the branch 614ms\n   ✓ GitWorkspace > runs none of the host repository hooks while importing 632ms\n   ✓ GitWorkspace > reads a file from the operator's repository, and nothing for one that is not there 466ms\n   ✓ GitWorkspace > aborts a conflicting merge and reports it as a failed merge 713ms\n   ✓ GitWorkspace > leaves agent commits and jig's merge commit unsigned by default 726ms\n   ✓ GitWorkspace > signs the run branch with the repository setup at the merge when asked to 693ms\n   ✓ GitWorkspace > merges a signed tip again after an earlier merge attempt stopped 750ms\n   ✓ GitWorkspace > stops with a failed merge when signing fails, leaving the run branch as it was 657ms\n   ✓ GitWorkspace > reports git status failing in the sandbox without moving the host branch 459ms\n   ✓ GitWorkspace > reports git add failing in the sandbox without moving the host branch 456ms\n   ✓ GitWorkspace > reports git rev-parse failing in the sandbox without moving the host branch 463ms\n   ✓ GitWorkspace > reports git bundle failing in the sandbox without moving the host branch 481ms\n   ✓ GitWorkspace > passes on a sandbox that cannot run git at all 462ms\n   ✓ GitWorkspace > copies nothing out when the sandbox has nothing new 645ms\n   ✓ GitWorkspace > removes its copy of the bundle after importing 682ms\n   ✓ GitWorkspace > refuses to merge with no approved commit, or one the repository does not have 701ms\n   ✓ GitWorkspace > signs the merge commit too when asked to 849ms\n   ✓ GitWorkspace > can sign and merge after an earlier signing attempt failed 799ms\n   ✓ GitWorkspace > names the run and base branch when the merge is refused 690ms\n\n Test Files  32 passed (32)\n      Tests  244 passed (244)\n   Start at  18:51:42\n   Duration  21.92s (transform 1.84s, setup 0ms, collect 9.96s, tests 152.39s, environment 2ms, prepare 985ms)"
+        "The verify command `npm run validate` failed in the sandbox for this slice's commits.\nFix what it reports. Its output:\n… by files and lines 622ms\n   ✓ GitWorkspace > reports how the run branch changed every file since a point 768ms\n   ✓ GitWorkspace > reports no changed files when the point is the head itself 510ms\n   ✓ GitWorkspace > commits nothing when the worktree has no changes 475ms\n   ✓ GitWorkspace > leaves the host branch alone until work is saved, then carries it over with its SHA 639ms\n   ✓ GitWorkspace > commits what an agent left uncommitted inside the sandbox 584ms\n   ✓ GitWorkspace > reports the hooks' output when the repository's commit hooks reject the commit 460ms\n   ✓ GitWorkspace > takes an amended commit when the commit it replaces was not approved yet 780ms\n   ✓ GitWorkspace > follows the sandbox back to the approved commit when an agent undoes its work 642ms\n   ✓ GitWorkspace > refuses work that rewrites an approved commit and leaves the host branch as it was 777ms\n   ✓ GitWorkspace > refuses a sandbox that reports 'not a sha' as its head 599ms\n   ✓ GitWorkspace > refuses a sandbox that reports 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…' as its head 587ms\n   ✓ GitWorkspace > reports an ancestry failure after fetching the sandbox commits without moving the branch 614ms\n   ✓ GitWorkspace > runs none of the host repository hooks while importing 632ms\n   ✓ GitWorkspace > reads a file from the operator's repository, and nothing for one that is not there 466ms\n   ✓ GitWorkspace > aborts a conflicting merge and reports it as a failed merge 713ms\n   ✓ GitWorkspace > leaves agent commits and jig's merge commit unsigned by default 726ms\n   ✓ GitWorkspace > signs the run branch with the repository setup at the merge when asked to 693ms\n   ✓ GitWorkspace > merges a signed tip again after an earlier merge attempt stopped 750ms\n   ✓ GitWorkspace > stops with a failed merge when signing fails, leaving the run branch as it was 657ms\n   ✓ GitWorkspace > reports git status failing in the sandbox without moving the host branch 459ms\n   ✓ GitWorkspace > reports git add failing in the sandbox without moving the host branch 456ms\n   ✓ GitWorkspace > reports git rev-parse failing in the sandbox without moving the host branch 463ms\n   ✓ GitWorkspace > reports git bundle failing in the sandbox without moving the host branch 481ms\n   ✓ GitWorkspace > passes on a sandbox that cannot run git at all 462ms\n   ✓ GitWorkspace > copies nothing out when the sandbox has nothing new 645ms\n   ✓ GitWorkspace > removes its copy of the bundle after importing 682ms\n   ✓ GitWorkspace > refuses to merge with no approved commit, or one the repository does not have 701ms\n   ✓ GitWorkspace > signs the merge commit too when asked to 849ms\n   ✓ GitWorkspace > can sign and merge after an earlier signing attempt failed 799ms\n   ✓ GitWorkspace > names the run and base branch when the merge is refused 690ms\n\n Test Files  32 passed (32)\n      Tests  244 passed (244)\n   Start at  18:51:42\n   Duration  21.92s (transform 1.84s, setup 0ms, collect 9.96s, tests 152.39s, environment 2ms, prepare 985ms)",
+        "1. docs/operations.md:31–39: Split the rewritten Whole run bullet into paragraphs of at most six sentences, preserving every metric definition and condition. It currently contains ten sentences in one paragraph, contrary to the asd-ste100 skill’s structural paragraph limit, which applies in STE-flavored mode.\n\nThe package.json and scripts/validate.integration.spec.ts changes are required by the slice and do not weaken existing checks. The complete upstream diff -r returned no differences, and the vendored tree is unchanged. The recorded npm run validate pass was accepted without rerunning it."
       ],
       "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
-      "verification": {
-        "command": "npm run validate",
-        "observed": {
-          "before": {
-            "host": {
-              "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
-              "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
-              "clean": true
-            },
-            "sandbox": {
-              "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
-              "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
-              "clean": true
-            }
-          },
-          "after": {
-            "host": {
-              "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
-              "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
-              "clean": true
-            },
-            "sandbox": {
-              "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
-              "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
-              "clean": true
-            }
-          }
-        }
-      },
+      "lastFeedback": "1. docs/operations.md:31–39: Split the rewritten Whole run bullet into paragraphs of at most six sentences, preserving every metric definition and condition. It currently contains ten sentences in one paragraph, contrary to the asd-ste100 skill’s structural paragraph limit, which applies in STE-flavored mode.\n\nThe package.json and scripts/validate.integration.spec.ts changes are required by the slice and do not weaken existing checks. The complete upstream diff -r returned no differences, and the vendored tree is unchanged. The recorded npm run validate pass was accepted without rerunning it.",
       "failedVerification": {
         "command": "npm run validate",
         "observed": {
@@ -123,10 +96,14 @@
         },
         "at": 1,
         "passedSince": true
+      },
+      "rejectedReview": {
+        "feedback": "1. docs/operations.md:31–39: Split the rewritten Whole run bullet into paragraphs of at most six sentences, preserving every metric definition and condition. It currently contains ten sentences in one paragraph, contrary to the asd-ste100 skill’s structural paragraph limit, which applies in STE-flavored mode.\n\nThe package.json and scripts/validate.integration.spec.ts changes are required by the slice and do not weaken existing checks. The complete upstream diff -r returned no differences, and the vendored tree is unchanged. The recorded npm run validate pass was accepted without rerunning it.",
+        "at": 2
       }
     }
   ],
-  "diagnosticSequence": 1,
+  "diagnosticSequence": 2,
   "agentCalls": [
     {
       "id": "de47d33f-c471-45b5-b71e-b56900c74535",
@@ -261,8 +238,100 @@
           "reasoning": 3865
         }
       }
+    },
+    {
+      "id": "dc1e3e15-8f58-475a-98cc-6cbbffbcfff4",
+      "role": "reviewer",
+      "agent": "codex",
+      "model": "gpt-6.1-sol",
+      "startedAt": "2026-12-15T18:55:43.454Z",
+      "durationMs": 39141,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 49513,
+          "cacheRead": 201730,
+          "output": 1193
+        }
+      }
     }
   ],
   "phase": "slices",
+  "completionReuse": {
+    "verdict": {
+      "fulfilled": false,
+      "gaps": [
+        "The rewritten Whole run paragraph in docs/operations.md:31–39 exceeds the asd-ste100 skill’s six-sentence paragraph limit; the planned STE-flavored structural rewrite is incomplete."
+      ]
+    },
+    "verification": {
+      "command": "npm run validate",
+      "observed": {
+        "before": {
+          "host": {
+            "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
+            "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
+            "clean": true
+          },
+          "sandbox": {
+            "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
+            "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
+            "clean": true
+          }
+        },
+        "after": {
+          "host": {
+            "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
+            "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
+            "clean": true
+          },
+          "sandbox": {
+            "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
+            "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
+            "clean": true
+          }
+        }
+      }
+    },
+    "settingsIdentity": "441f48db6167547a1c3bcf2cc12b9a9ea2f5cefba0446213c7a10c7ada627a10",
+    "checked": {
+      "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
+      "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927"
+    },
+    "observed": {
+      "before": {
+        "host": {
+          "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
+          "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
+          "clean": true
+        },
+        "sandbox": {
+          "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
+          "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
+          "clean": true
+        }
+      },
+      "after": {
+        "host": {
+          "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
+          "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
+          "clean": true
+        },
+        "sandbox": {
+          "commit": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636",
+          "tree": "9f0a3787cad5fdf022b7559672ea6512037c7927",
+          "clean": true
+        }
+      }
+    },
+    "scope": {
+      "request": "5d5be2f63e746f58d0d78ab7b992f05855fa0df067092a2c25551152fd911eb7",
+      "plan": "33e7699d526de9c66d29ae15476ee4bec482f5279b8cd0234d80263d88076f27",
+      "range": {
+        "start": "2272f129caf68802c5bdf91aff73ab21a955eb0d",
+        "end": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636"
+      }
+    }
+  },
   "codeRevision": "2b5d4a8bb9970512f2268e42cd4b1b2e95d6e636"
 }
