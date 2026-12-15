@@ -31,6 +31,7 @@
     "lint": "eslint .",
     "lint:duplication": "jscpd",
     "lint:exports": "knip --production --include exports",
+    "lint:ste": "python3 .claude/skills/asd-ste100/scripts/ste-lint.py --disable synonym-rotation README.md docs/README.md docs/installation.md docs/commands.md docs/authentication.md docs/configuration.md docs/presets.md docs/sandbox.md docs/operations.md",
     "lint:docs": "git ls-files -z -- '*.md' | xargs -0 -n1 sh -c 'remark --frail --quiet --no-stdout --file-path=\"$1\" < \"./$1\"' sh",
     "lint:dependencies": "depcruise src --config .dependency-cruiser.mjs --output-type err-long && depcruise 'src/**/*.{spec,test}.?(c|m)[jt]s?(x)' --config .dependency-cruiser.specs.mjs --output-type err-long ",
     "format": "prettier --write .",

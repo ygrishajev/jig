@@ -22,12 +22,13 @@ a built package globally.
 
 ## Validation
 
-Use the development Node version pinned in `package.json` through Volta.
+Use the development Node version pinned in `package.json` through Volta. The STE check also
+needs `python3` on your `PATH`.
 
 Run routine validations concurrently, and integration specs alone after them, with each check's
 stdout and stderr printed together when it finishes. Failed checks do not cancel the others; any failure makes the command fail.
 The default includes build, typecheck, lint, duplication, dependencies, exports, document links,
-formatting, unit specs with coverage, integration specs, and secret scanning. Mutation testing is omitted and reported as such;
+STE prose in the public guides, formatting, unit specs with coverage, integration specs, and secret scanning. Mutation testing is omitted and reported as such;
 name it to run it. `--skip test:mutation` is accepted and changes nothing, since the default
 already omits mutation testing.
 
@@ -47,6 +48,7 @@ npm run lint:duplication # jscpd, production source only
 npm run lint:dependencies # dependency-cruiser, owner imports in production source and specs
 npm run lint:exports     # Knip, production value exports that only tests use
 npm run lint:docs        # remark-validate-links, relative links in tracked Markdown
+npm run lint:ste         # STE linter, structural rules in the public guides, needs python3
 npm run test:coverage    # unit specs, Vitest V8, text + HTML + LCOV, fails below the floors
 npm run format:check
 npm run test:mutation    # StrykerJS on unit specs, slow
@@ -62,6 +64,15 @@ size settings; specs are excluded. Reports go to `reports/duplication/`, and cov
 go to `coverage/`. Stryker is the mutation-testing tool.
 
 Coverage floors are the `coverage.thresholds` in [`vitest.config.ts`](vitest.config.ts).
+
+STE checks run the vendored [STE linter](.claude/skills/asd-ste100/scripts/ste-lint.py) on the
+public guides: `README.md`, `docs/README.md` and the guides it lists. The `lint:ste` script in
+[`package.json`](package.json) names each path, and other Markdown is out of scope. A hard
+finding, such as a semicolon or a sentence over the length cap, fails the check. Advisory
+findings, such as passive voice or a compound tense, are printed and never fail it. The script
+disables only the synonym-rotation rule, which the STE-flavored mode of the
+[asd-ste100 skill](.claude/skills/asd-ste100/SKILL.md) treats as advisory. It allows no baseline
+of hard findings.
 
 Export checks run Knip in production mode on [`knip.json`](knip.json). Its production entries are
 the CLI, the tooling scripts in `scripts/` and the custom ESLint rules in `scripts/eslint-rules/`,

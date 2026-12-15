@@ -14,6 +14,7 @@ const defaultChecks = [
   'lint:dependencies',
   'lint:exports',
   'lint:docs',
+  'lint:ste',
   'format:check',
   'test:coverage',
   'test:integration',

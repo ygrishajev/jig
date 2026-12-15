@@ -10,11 +10,11 @@ available on the current machine.
 
 | File                | Contents                                                                                                                                                        |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `result.json`       | Outcome fields: `status` (`done`, `halted`, `blocked`, `stuck`), `complete` (true for `done`), `blockedReason`, and `metrics`; see [run metrics](#run-metrics). |
+| `result.json`       | Outcome fields: `status` (`done`, `halted`, `blocked`, `stuck`), `complete` (true for `done`), `blockedReason`, and `metrics`. See [run metrics](#run-metrics). |
 | `design.md`         | Current design, including any revisions requested during design review.                                                                                         |
 | `plan.md`           | Current implementation plan.                                                                                                                                    |
 | `design-review.md`  | Review findings, evidence, uncertainty, planner responses, and unresolved decisions.                                                                            |
-| `PR_DESCRIPTION.md` | Generated pull request description with a metrics summary; see [pull request description](#pull-request-description).                                           |
+| `PR_DESCRIPTION.md` | Generated pull request description with a metrics summary. See [pull request description](#pull-request-description).                                           |
 | `run.log`           | Run log.                                                                                                                                                        |
 | `metrics.jsonl`     | One record per step and per step retry this machine ran, including planning and design review. It holds no agent-call records.                                  |
 
@@ -29,82 +29,103 @@ on a machine without the local report files.
 `PR_DESCRIPTION.md` report two scopes:
 
 - **Whole run** (`wholeRun`): every agent call the run saved in its state, on any machine
-  and in any invocation: `calls`, and `costUsd` and `tokens` with `costReported` and
-  `tokensReported`, the number of calls each total covers, and `tokensIncomplete`, how many of
-  the calls in `tokens` hold an incomplete subtotal. Cost and tokens are what the
-  agents reported; jig does not estimate them. A total is absent, and shown as unknown,
-  when no call reported it, so unknown usage never reads as zero; a total that only some
-  calls reported names how many of them it covers, and one that holds incomplete subtotals
-  says how many calls are incomplete. `tokens` counts cached input once, as cache reads.
+  and in any invocation. It reports `calls`, `costUsd` and `tokens`. `costReported` and
+  `tokensReported` give the number of calls that the `costUsd` and `tokens` totals cover.
+  `tokensIncomplete` gives how many of the calls in `tokens` hold an incomplete subtotal. Cost
+  and tokens are what the agents reported. jig does not estimate them. A total is absent, and
+  shown as unknown, when no call reported it, so unknown usage never reads as zero. A total
+  that only some calls reported names how many of them it covers. A total that holds
+  incomplete subtotals says how many calls are incomplete. `tokens` counts cached input once,
+  as cache reads.
 - **This machine** (`thisMachine`): `steps`, `retries`, `reviewRounds`, `slicesCommitted`,
   `linesChanged` and `durationMs`, from `metrics.jsonl` on the machine that reports them.
 
 Each agent call, a correction after unusable output and each retried attempt included, is
-one record in the run's saved state. A record names the call's role, the agent and model
-alias the config chose for it, when it started, how long it took, whether it completed, went
-idle past `agentIdleTimeoutSeconds` or failed otherwise, and the usage jig accepted for it;
-it holds no prompt or reply. The record schema is `agentCallSchema` in
+one record in the run's saved state. A record names:
+
+- the call's role
+- the agent and model alias the config chose for it
+- when it started
+- how long it took
+- whether it completed, went idle past `agentIdleTimeoutSeconds` or failed otherwise
+- the usage jig accepted for it
+
+A record holds no prompt or reply. The record schema is `agentCallSchema` in
 [`src/domain/agent-call.ts`](../src/domain/agent-call.ts).
 
 ### Codex usage
 
-Codex reports no cost, so a Codex call's cost is unknown; jig does not price it from the model
+Codex reports no cost, so a Codex call's cost is unknown. jig does not price it from the model
 or the login. Each `turn.completed` event in the stream of `codex exec --json` carries the
-running total of its Codex session, not one turn's usage, so jig records each verified increase
-of that total: uncached input (`input_tokens` minus `cached_input_tokens`) as `input`,
-`cached_input_tokens` as `cacheRead` and `output_tokens` as `output`. Cache writes and
-reasoning tokens stay unknown. A fresh call counts from zero; a correction, which resumes the
-last Codex session with `codex exec resume --last`, counts only what it adds to the total the
-call before it ended on, provided both name the same `thread.started` thread. A repeated total
-within a call counts once.
+running total of its Codex session, not one turn's usage. jig therefore records each verified
+increase of that total:
 
-A call loses its accounting at the first line that is not JSON, a completion or thread event
-without valid counts, a thread it cannot match, a total that falls, a first completion that adds
-nothing to the total it starts from, or a failure or idle timeout; a call that ends without a valid completion has none
-to lose. Its record keeps what was accepted before the gap, marked `tokensIncomplete: true`, and
-a call with nothing accepted has no usage at all. The resume after such a call cannot split the
+- uncached input (`input_tokens` minus `cached_input_tokens`) as `input`
+- `cached_input_tokens` as `cacheRead`
+- `output_tokens` as `output`
+
+Cache writes and reasoning tokens stay unknown. A fresh call counts from zero. A correction
+resumes the last Codex session with `codex exec resume --last`. The correction counts only what
+it adds to the total the call before it ended on, provided both name the same `thread.started`
+thread. A repeated total within a call counts once.
+
+A call loses its accounting at the first of these gaps:
+
+- a line that is not JSON
+- a completion or thread event without valid counts
+- a thread it cannot match
+- a total that falls
+- a first completion that adds nothing to the total it starts from
+- a failure or idle timeout
+
+A call that ends without a valid completion has no accounting to lose. When a call loses its
+accounting, its record keeps what was accepted before the gap, marked `tokensIncomplete: true`.
+A call with nothing accepted has no usage at all. The resume after such a call cannot split the
 session total between the two calls, so its usage is unknown too. A gap retracts no usage
 already reported and adds no usage event of its own. Claude and opencode report what
 each event used, so their usage events add up.
 
-Call records reach the saved state with the saves the run already makes: after each step,
-when a step blocks the run, and when a run leaves a pause. A call still running when the
-process stops, and calls finished after the last save of a process that died or of a step
-that failed fatally, are not recorded, so an interrupted run's whole-run totals are lower
-bounds.
+Call records reach the saved state with the saves the run already makes. The run saves after
+each step, when a step blocks the run, and when a run leaves a pause. These calls are not
+recorded:
+
+- a call still running when the process stops
+- calls finished after the last save of a process that died or of a step that failed fatally
+
+An interrupted run's whole-run totals are therefore lower bounds.
 
 ## Pull request description
 
 `PR_DESCRIPTION.md` is written for every run that reaches the description step, merged or not.
 A GitHub issue run uses the same text as its pull request body and adds the line that closes
-the issue; see [GitHub issue implementation](#github-issue-implementation).
+the issue. See [GitHub issue implementation](#github-issue-implementation).
 
-The description opens with the describer agent's narrative: the repository's pull request
-template, or jig's default one, filled in from the run's commits and diff, explaining what
-changed, why, where to look, and the decisions and limits behind it. When the describer fails, the repository's
-template or a short summary of the plan takes its place. jig then appends sections it builds
+The description opens with the describer agent's narrative. The describer completes the
+repository's pull request template, or jig's default one, from the run's commits and diff. The
+narrative explains what changed, why, where to look, and the decisions and limits behind it.
+When the describer fails, the repository's template or a short summary of the plan takes its place. jig then appends sections it builds
 from the recorded run state alone, which the narrative cannot replace:
 
 - **Verification by jig**: the verify command each slice passed in the sandbox, or why it was
   not verified.
 - **Whole-run final check**: what the final check decided, or the slice review evidence the run
   reused instead.
-- **Deviations by jig**, when anything did not land: every slice that was not approved, with its
-  status, its stop reason when it got stuck, and its last reviewer feedback in full, followed by
-  any unresolved final-check findings. A slice that is not stuck has no recorded stop reason, and
+- **Deviations by jig**, when anything did not land. Every slice that was not approved appears
+  with its status, its stop reason when it got stuck, and its last reviewer feedback in full.
+  Any unresolved final-check findings follow. A slice that is not stuck has no recorded stop reason, and
   the description says so.
 - **Design** and **Plan**, collapsed. Each plan step heading is marked `✅ done` when at least
-  one slice claims it and every slice that claims it is approved, and `❌ not done` otherwise,
-  with the same evidence for the unfinished slices repeated beneath it.
+  one slice claims it and every slice that claims it is approved. Otherwise the heading is
+  marked `❌ not done`, with the same evidence for the unfinished slices repeated beneath it.
 
 ## CI outcome handling
 
 `jig run` exits 0 for every reported run outcome, including `blocked` and `stuck`.
-Command errors exit nonzero; a run that loses its lock is one, and its `result.json` may
+Command errors exit nonzero. A run that loses its lock is one, and its `result.json` may
 describe an earlier invocation. Automation must inspect `result.json` as well as the
-exit code; see [outcomes and recovery](commands.md#outcomes-and-recovery) for the
+exit code. See [outcomes and recovery](commands.md#outcomes-and-recovery) for the
 meaning of each status. A run that finishes its work writes `status: "done"` and
-`complete: true`, whether jig merged its branch or left it for you; ask Git whether
+`complete: true`, whether jig merged its branch or left it for you. Ask Git whether
 `jig/run/<id>` is in the base branch when you must know.
 
 Pass an explicit run id and preset name in CI, for example:
@@ -114,7 +135,7 @@ jig run request.md --id ci-example --preset claude-only --log-format json
 ```
 
 Provision Docker and the [agent credentials](authentication.md) before invoking jig.
-Use a new id for each new request; an existing id resumes its saved run.
+Use a new id for each new request. An existing id resumes its saved run.
 Set `JIG_IMAGE_CACHE=gha` to use the GitHub Actions cache through buildx.
 
 ## Saved state and remote resume
@@ -125,8 +146,8 @@ Set `JIG_IMAGE_CACHE=gha` to use the GitHub Actions cache through buildx.
 Use the same config and preset when resuming. `jig status` reads the saved state without
 updating local branches.
 
-Every copy of a run carries its run ID, its agent-call records, and, stamped by each save,
-the save counter `revision`, the `jigVersion` that saved it and the save time `savedAt`.
+Every copy of a run carries its run ID and its agent-call records. Each save also stamps the
+copy with the save counter `revision`, the `jigVersion` that saved it and the save time `savedAt`.
 One save writes the same values to every configured store. The schema of a saved run is
 `runStateSchema` in [`src/domain/run-state.ts`](../src/domain/run-state.ts).
 
@@ -141,7 +162,7 @@ with this interface:
 
 `status` uses `peek`, falling back to `load` when it is absent. Returned state is
 validated as a run. `load` and `peek` return a run object, or `null`/`undefined` when
-absent; `save` receives the run object. Methods may be asynchronous. See the
+absent. `save` receives the run object. Methods may be asynchronous. See the
 [module store adapter](../src/adapters/run-store/repository-run-stores.ts) for the module contract.
 
 ## Logs and tracing
@@ -153,7 +174,7 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to exp
 run as an OpenTelemetry trace and enable Claude Code's telemetry in the sandbox. Telemetry covers
 the whole command, including cleanup and, for `jig github implement`, the GitHub publication.
 Each invocation's `jig.run` span contains `jig.stage planning`, `jig.stage implementing` and
-`jig.stage delivering`, with a `jig.slice <id>` span per slice inside implementing, and each step
+`jig.stage delivering`, with a `jig.slice <id>` span per slice inside implementing. Each step
 is a `jig.step <phase/action>` span beneath its stage or slice, carrying the slice's attempt.
 
 While telemetry is on, jig also exports its own log records when `OTEL_EXPORTER_OTLP_ENDPOINT` or
@@ -165,12 +186,12 @@ run, such as configuration warnings and publication progress, carry no trace con
 - `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` alone starts no telemetry: nothing is exported and no
   `OTEL_*` variable reaches the sandbox.
 - `OTEL_LOGS_EXPORTER=none` turns off log export for jig and, since it is forwarded, for the
-  agents in the sandbox; traces are still exported.
+  agents in the sandbox. Traces are still exported.
 
 Each Claude Code call's exported log records carry the trace id and span id of the jig step
 in which it runs. Every `OTEL_*` variable is forwarded to the container, including
-`OTEL_EXPORTER_OTLP_HEADERS`. The endpoint must be reachable from inside the container;
-`localhost` there refers to the container itself.
+`OTEL_EXPORTER_OTLP_HEADERS`. The endpoint must be reachable from inside the container.
+Inside the container, `localhost` refers to the container itself.
 
 ## GitHub issue implementation
 
@@ -183,6 +204,6 @@ the run branch when opening a PR.
 
 Keep `refs/jig/<id>` and `refs/jig/_orchestration` on the remote to preserve run state
 and publication records. Repeating the same outcome of a run reuses its existing PR or
-comment; separate runs of the same issue publish separately. Publication records saved by an
+comment. Separate runs of the same issue publish separately. Publication records saved by an
 earlier jig version are discarded.
 See [GitHub command outcomes](commands.md#implement-a-github-issue).
