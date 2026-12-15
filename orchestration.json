@@ -48,6 +48,10 @@
     "add-property-based-tests-where-past-bugs-566edeec": {
       "number": 150,
       "url": "https://github.com/ygrishajev/jig/pull/150"
+    },
+    "tell-the-reviewer-when-a-slice-switches-9f14fbb4": {
+      "number": 151,
+      "url": "https://github.com/ygrishajev/jig/pull/151"
     }
   },
   "comments": {
