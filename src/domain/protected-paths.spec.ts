@@ -1,10 +1,12 @@
 import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
+import { anAddedLine } from '../../tests/support/builders.js';
 import {
   type ChangedFile,
   type ChangeKind,
   protectedChanges,
+  switchedOffChecks,
   unpublishablePaths,
 } from './protected-paths.js';
 
@@ -99,5 +101,36 @@ describe('unpublishablePaths', () => {
     expect(unpublishablePaths(faker.helpers.shuffle([...workflows, ...others])).sort()).toEqual(
       [...workflows].sort(),
     );
+  });
+});
+
+describe('switchedOffChecks', () => {
+  it.each([
+    '// eslint-disable-next-line no-console',
+    '/* eslint-disable */',
+    '// @ts-ignore',
+    '// @ts-expect-error: later',
+    '// @ts-nocheck',
+    "describe.skip('suite', () => {",
+    "it.only('case', () => {",
+    '// Stryker disable all',
+    "xit('case', () => {",
+    "xdescribe('suite', () => {",
+    "fit('case', () => {",
+    "  fit ('case', () => {",
+  ])('flags the added line %s', (text) => {
+    const hit = anAddedLine({ text });
+
+    expect(switchedOffChecks([anAddedLine(), hit])).toEqual([hit]);
+  });
+
+  it.each([
+    'process.exit(1);',
+    'const fit = benefit(3);',
+    'unfit(subject);',
+    'wallet.fit(shape);',
+    "it('case', () => {",
+  ])('leaves the added line %s alone', (text) => {
+    expect(switchedOffChecks([anAddedLine({ text })])).toEqual([]);
   });
 });

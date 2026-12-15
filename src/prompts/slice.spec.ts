@@ -1,7 +1,7 @@
 import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
-import { aSlice, aVerification } from '../../tests/support/builders.js';
+import { anAddedLine, aSlice, aVerification } from '../../tests/support/builders.js';
 import type { ChangedFile } from '../domain/protected-paths.js';
 import {
   combinedReviewPrompt,
@@ -151,7 +151,7 @@ describe('reviewPrompt', () => {
     const slice = aSlice();
     const reviewedRange = range();
 
-    const prompt = reviewPrompt(slice, reviewedRange, []);
+    const prompt = reviewPrompt(slice, reviewedRange, noChanges());
 
     expect(prompt).toContain(slice.title);
     expect(prompt).toContain(slice.description);
@@ -161,11 +161,29 @@ describe('reviewPrompt', () => {
   it('lists each protected file the commits touch with how it changed', () => {
     const changes = protectedChanges();
 
-    const lines = reviewPrompt(aSlice(), range(), changes).split('\n');
+    const lines = reviewPrompt(aSlice(), range(), {
+      ...noChanges(),
+      protectedChanges: changes,
+    }).split('\n');
 
     for (const { path, kind } of changes) {
       expect(lines.find((line) => line.includes(path))).toContain(kind);
     }
+  });
+
+  it('lists each switched-off check with its file and line, and says to reject it unless the slice needs it', () => {
+    const hits = [anAddedLine({ text: '// @ts-ignore' }), anAddedLine({ text: 'it.only(x)' })];
+
+    const prompt = reviewPrompt(aSlice(), range(), { ...noChanges(), switchedOffChecks: hits });
+
+    for (const { path, line, text } of hits) expect(prompt).toContain(`- ${path}:${line}: ${text}`);
+    expect(prompt).toContain('reject the slice with feedback naming that file and line');
+  });
+
+  it('leaves out the switched-off checks section when no line switches one off', () => {
+    const prompt = reviewPrompt(aSlice(), range(), noChanges());
+
+    expect(prompt).not.toContain('switch a check off');
   });
 
   it('states the verify command recorded for the range it reviews', () => {
@@ -173,7 +191,7 @@ describe('reviewPrompt', () => {
     const command = `npm run ${faker.lorem.slug()}`;
     const slice = aSlice({ verification: aVerification({ command }) });
 
-    const lines = reviewPrompt(slice, reviewedRange, []).split('\n');
+    const lines = reviewPrompt(slice, reviewedRange, noChanges()).split('\n');
 
     expect(lines.find((line) => line.includes(command))).toContain(reviewedRange);
   });
@@ -192,10 +210,13 @@ describe('combinedReviewPrompt', () => {
     const request = `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}`;
     const plan = `# Plan\n\n## Step 1 — ${faker.lorem.sentence()}\n`;
 
+    const hit = anAddedLine({ text: '// eslint-disable-next-line' });
+
     const prompt = combinedReviewPrompt({
       slice,
       range: reviewedRange,
       protectedChanges: changes,
+      switchedOffChecks: [hit],
       request,
       plan,
     });
@@ -204,9 +225,14 @@ describe('combinedReviewPrompt', () => {
       expect(prompt).toContain(value);
     }
     for (const { path } of changes) expect(prompt).toContain(path);
+    expect(prompt).toContain(`- ${hit.path}:${hit.line}: ${hit.text}`);
     expect(prompt.indexOf(request)).toBeLessThan(prompt.indexOf(plan));
   });
 });
+
+function noChanges() {
+  return { protectedChanges: [], switchedOffChecks: [] };
+}
 
 function protectedChanges(): ChangedFile[] {
   return [

@@ -104,6 +104,49 @@ describe('GitWorkspace', () => {
     );
   });
 
+  it('reports the lines the run branch added since a point, with their line numbers', async () => {
+    const { workspace, inSandbox, writeInSandbox, save } = await setup();
+    const modified = `${faker.lorem.slug()}.txt`;
+    const deleted = `${faker.lorem.slug()}.txt`;
+    const renamed = `${faker.lorem.slug()}.txt`;
+    const moved = `${faker.lorem.slug()}.txt`;
+    const quoted = `caf\u00e9 ${faker.lorem.slug()}.txt`;
+    await writeInSandbox(modified, 'one\ntwo\nthree\n');
+    await writeInSandbox(deleted, 'gone\n');
+    await writeInSandbox(renamed, 'same\ncontent\nin\nthe\nfile\n');
+    (await save()).unwrap();
+    const start = (await workspace.headCommit()).unwrap();
+    await writeInSandbox(modified, 'one\nTWO\nthree\nfour\n');
+    await inSandbox.rm(deleted);
+    await inSandbox.mv(renamed, moved);
+    await writeInSandbox(moved, 'same\ncontent\nin\nthe\nfile\nplus\n');
+    await writeInSandbox(quoted, 'first\nsecond\n');
+    await writeInSandbox('image.bin', 'binary\0data\n');
+    await writeInSandbox('empty-line.txt', '\n');
+    await save();
+
+    const added = (await workspace.addedLinesSince(start)).unwrap();
+
+    expect(added).toHaveLength(6);
+    expect(added).toEqual(
+      expect.arrayContaining([
+        { path: modified, line: 2, text: 'TWO' },
+        { path: modified, line: 4, text: 'four' },
+        { path: moved, line: 6, text: 'plus' },
+        { path: quoted, line: 1, text: 'first' },
+        { path: quoted, line: 2, text: 'second' },
+        { path: 'empty-line.txt', line: 1, text: '' },
+      ]),
+    );
+  });
+
+  it('reports no added lines when the point is the head itself', async () => {
+    const { workspace } = await setup();
+    const head = (await workspace.headCommit()).unwrap();
+
+    expect((await workspace.addedLinesSince(head)).unwrap()).toEqual([]);
+  });
+
   it('reports no changed files when the point is the head itself', async () => {
     const { workspace } = await setup();
     const head = (await workspace.headCommit()).unwrap();

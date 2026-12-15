@@ -174,6 +174,30 @@ describe('slice steps', () => {
       expect(prompt).not.toContain(addedSpec);
     });
 
+    it('names the lines the slice added that switch a check off, and not other lines', async () => {
+      const file = `${faker.string.uuid()}.ts`;
+      const kept = faker.lorem.sentence();
+      const { run, agent, workspace } = await setup({
+        implementer: [
+          { files: { [file]: `${kept}\n` } },
+          { files: { [file]: switchedOffSource(kept) } },
+        ],
+        reviewer: [approval()],
+      });
+      await run(implementSlice, aSlice({ order: 0 }));
+      const commit = unwrap(await workspace.headCommit());
+      const earlier = [aSlice({ order: 0, status: 'approved', commit })];
+      const slice = aSlice({ order: 1 });
+      await run(implementSlice, slice, earlier);
+
+      await run(reviewSlice, slice, earlier);
+
+      const prompt = agent.calls.at(-1)?.prompt;
+      expect(prompt).toContain(`- ${file}:2: // eslint-disable-next-line no-console`);
+      expect(prompt).not.toContain(`${file}:1:`);
+      expect(prompt).not.toContain('process.exit(');
+    });
+
     it('turns the verdict into an approval, a change request or a rule fix request', async () => {
       const feedback = faker.lorem.sentence();
       const { run } = await setup({
@@ -245,6 +269,22 @@ describe('slice steps', () => {
         expect(prompt).toContain(state.request);
         expect(prompt).toContain(docs.plan);
         expect(prompt).toContain(`${start}..HEAD`);
+      });
+
+      it('names the lines the slice added that switch a check off', async () => {
+        const file = `${faker.string.uuid()}.ts`;
+        const { run, agent } = await setup({
+          implementer: [{ files: { [file]: switchedOffSource(faker.lorem.sentence()) } }],
+          reviewer: [approval()],
+          state: { phase: 'slices', docs: designDocs() },
+        });
+        await run(implementSlice, aSlice());
+
+        await run(reviewSlice, aSlice());
+
+        const prompt = agent.calls.at(-1)?.prompt;
+        expect(prompt).toContain(`- ${file}:2: // eslint-disable-next-line no-console`);
+        expect(prompt).not.toContain('process.exit(');
       });
 
       it('records the work a reviewer changed while it judged', async () => {
@@ -448,6 +488,10 @@ describe('slice steps', () => {
     return { run, attempt, agent, workspace, settings, state };
   }
 });
+
+function switchedOffSource(firstLine: string) {
+  return `${firstLine}\n// eslint-disable-next-line no-console\nprocess.exit(1);\n`;
+}
 
 function someWork() {
   return { files: { [`${faker.string.uuid()}.txt`]: faker.lorem.sentence() } };

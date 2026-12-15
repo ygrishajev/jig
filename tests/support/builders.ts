@@ -20,6 +20,7 @@ import type { StepLocation } from '../../src/domain/events.js';
 import type { InvocationStatus } from '../../src/domain/invocation-status.js';
 import type { MetricsSummary, OperationalTotals } from '../../src/domain/metrics.js';
 import type { Outcome } from '../../src/domain/outcome.js';
+import type { AddedLine } from '../../src/domain/protected-paths.js';
 import { runIdSchema } from '../../src/domain/run-id.js';
 import {
   type FeaturePlan,
@@ -92,6 +93,14 @@ export function aPlannedSlice({
 export function implementingPlanSteps(...steps: number[]): string {
   const reference = steps.length === 1 ? `step ${steps[0]}` : `steps ${steps.join(', ')}`;
   return `Implements plan ${reference}. ${faker.lorem.paragraph()}`;
+}
+
+export function anAddedLine({
+  path = `${faker.lorem.slug()}.ts`,
+  line = faker.number.int({ min: 1, max: 500 }),
+  text = faker.lorem.sentence(),
+}: Partial<AddedLine> = {}): AddedLine {
+  return { path, line, text };
 }
 
 export function aSlice({

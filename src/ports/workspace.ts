@@ -1,6 +1,6 @@
 import { type Result, TaggedError } from 'better-result';
 
-import type { ChangedFile } from '../domain/protected-paths.js';
+import type { AddedLine, ChangedFile } from '../domain/protected-paths.js';
 import type { CommitSummary } from '../domain/usage.js';
 import type { WorkFacts } from '../domain/work-facts.js';
 import type { SandboxUnavailable } from './agent-session.js';
@@ -22,6 +22,8 @@ export interface Workspace {
   summariseCommitsSince(since: string): Promise<Result<CommitSummary, GitCommandFailed>>;
   /** The files the run branch changed since `start`, and how each changed. */
   changedFilesSince(start: string): Promise<Result<ChangedFile[], GitCommandFailed>>;
+  /** The lines the run branch added since `start`, with the line each has at the branch tip. */
+  addedLinesSince(start: string): Promise<Result<AddedLine[], GitCommandFailed>>;
   /** Where the run's work stands right now: the host's run branch and the sandbox clone beside it. */
   collectFacts(): Promise<Result<WorkFacts, GitCommandFailed | SandboxUnavailable>>;
   /** Reads a file from the operator's repository, relative to its root; undefined when absent. */

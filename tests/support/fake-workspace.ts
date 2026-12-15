@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { ChangedFile } from '../../src/domain/protected-paths.js';
+import type { AddedLine, ChangedFile } from '../../src/domain/protected-paths.js';
 import type { GitFacts, WorkFacts } from '../../src/domain/work-facts.js';
 import type { SandboxUnavailable } from '../../src/ports/agent-session.js';
 import {
@@ -103,6 +103,10 @@ export class FakeWorkspace implements Workspace {
     return Result.ok(this.changesSince(start));
   }
 
+  async addedLinesSince(start: string) {
+    return Result.ok(this.addedLinesAfter(start));
+  }
+
   async collectFacts(): Promise<Result<WorkFacts, SandboxUnavailable>> {
     if (this.sandbox.sandboxDown) return Result.err(this.sandbox.sandboxDown);
     const clean = treeOf(await this.sandboxFiles()) === treeOf(this.sandboxHead.files);
@@ -146,6 +150,17 @@ export class FakeWorkspace implements Workspace {
       .map((file) => ({ path: file, kind: kindOfChange(before[file], after[file]) }));
   }
 
+  private addedLinesAfter(start: string): AddedLine[] {
+    const before = this.commits.find(({ sha }) => sha === start)?.files;
+    if (!before) panic(`The fake run branch has no commit ${start}`);
+    return Object.entries(this.tip.files).flatMap(([file, content]) => {
+      const kept = keptLineNumbers(linesOf(before[file]), linesOf(content));
+      return linesOf(content).flatMap((text, index) =>
+        kept.has(index) ? [] : [{ path: file, line: index + 1, text }],
+      );
+    });
+  }
+
   private async sandboxFiles(): Promise<Files> {
     const entries = await readdir(this.sandbox.sandboxPath, {
       recursive: true,
@@ -180,4 +195,34 @@ function factsOf({ sha, files }: FakeCommit, clean: boolean): GitFacts {
 function kindOfChange(before: string | undefined, after: string | undefined) {
   if (before === undefined) return 'added';
   return after === undefined ? 'deleted' : 'modified';
+}
+
+function linesOf(content: string | undefined): string[] {
+  if (!content) return [];
+  return content.replace(/\n$/, '').split('\n');
+}
+
+/** The indexes of `after` that a longest common subsequence with `before` keeps unchanged. */
+function keptLineNumbers(before: string[], after: string[]): Set<number> {
+  const longest = Array.from({ length: before.length + 1 }, () =>
+    new Array<number>(after.length + 1).fill(0),
+  );
+  for (let i = before.length - 1; i >= 0; i--) {
+    for (let j = after.length - 1; j >= 0; j--) {
+      longest[i][j] =
+        before[i] === after[j]
+          ? longest[i + 1][j + 1] + 1
+          : Math.max(longest[i + 1][j], longest[i][j + 1]);
+    }
+  }
+  const kept = new Set<number>();
+  for (let i = 0, j = 0; i < before.length && j < after.length;) {
+    if (before[i] === after[j]) {
+      kept.add(j);
+      i++;
+      j++;
+    } else if (longest[i + 1][j] >= longest[i][j + 1]) i++;
+    else j++;
+  }
+  return kept;
 }
