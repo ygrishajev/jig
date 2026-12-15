@@ -1,8 +1,8 @@
 {
   "runId": "tell-the-reviewer-when-a-slice-switches-396ba4b2",
-  "revision": 17,
+  "revision": 18,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:22:50.730Z",
+  "savedAt": "2026-12-15T18:23:36.467Z",
   "baseBranch": "main",
   "request": "# Tell the reviewer when a slice switches off a check in code\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nA slice can add a line that switches off a check. The reviewer then sees that line with its file and line number. The reviewer sees it in two reviews: the slice review, and the combined review that a single-slice run gets. The multi-slice final check stays as it is. The reviewer treats the line like a change to a protected file. It accepts the line only when the slice's description requires that line. Otherwise, it rejects the slice with feedback that names the file and line.\n\nThese count as switching off a check: `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `Stryker disable`, and a skipped or focused test (`.skip(`, `.only(`, `xit(`, `xdescribe(`, `fit(`). Only lines that the slice adds count. They count in any file, new files included. `xit(`, `xdescribe(` and `fit(` count only when the character before them is not a letter, digit, `_`, `$` or `.`. So `process.exit(`, `benefit(` and `obj.fit(` are not hits.\n\nFlagging informs the reviewer. It does not refuse the slice.\n\n## Why\n\njig already points the reviewer at changes to test files and check configuration. So an agent cannot quietly weaken a check to make its work pass. That protection goes by file path. So today, a check switched off inside an ordinary source or spec file passes unnoticed.\n\nThe flag informs and does not refuse, because some requests legitimately need one of these lines. The reviewer can tell from the description whether this request does. A false hit costs the reviewer a look. A refusal on a false hit would stop the run.\n\n## Done when\n\n- [ ] a slice that adds `// eslint-disable-next-line` or `it.skip(` shows that line, with file and line number, in the reviewer's prompt for both review kinds\n- [ ] a slice that adds `process.exit(` shows no hit\n\n\nSource: https://github.com/ygrishajev/jig/issues/117\n",
   "merge": false,
@@ -44,7 +44,7 @@
       "title": "feat(review): deliver added-line findings through both review routes",
       "description": "Implements plan steps 1-2. Deliver destination-path, one-based line-number and exact-text evidence for added lines containing disabling markers through ordinary and combined review. Keep the typed reviewChangesSince report, parser selection and thin adapter, snapshot-based fake, pure marker classification, shared prompt evidence and consumer migration together. Use one resolved end commit and consistent rename detection; propagate Git and invalid-parser failures without calling a reviewer. Preserve identifier boundaries, one finding per added line, no path exemptions, and the narrow description-required exception for protected files. Findings remain review evidence: approval stays possible and rejection feedback passes through unchanged. Cover the specified marker cases, real-Git patch edge cases, both reviewer routes and review boundaries, including eslint-disable-next-line and it.skip with destination coordinates and process.exit as a non-hit. Inspect existing public, ownership and architecture references and correct affected statements in place. Run focused specs, Git integration coverage and required repository validation without mutation testing. Verify that reviewer schemas, verdict handling, final-check and publication policies, and target-repository write behavior remain unchanged.",
       "order": 0,
-      "status": "pending",
+      "status": "verifying",
       "reviewCycles": 2,
       "hookFailures": 1,
       "verificationFailures": 0,
@@ -61,7 +61,7 @@
         "feedback": "1. src/adapters/git/patch.ts:10: Compute withQuotedDestinations(patch) before Result.try, then wrap only parsePatch(normalizedPatch). The errors-as-values.md rule requires try to wrap only the third-party call; the current callback also wraps jig's normalization code and would translate its bugs or panics into GitCommandFailed.",
         "at": 4
       },
-      "commit": "24641c3cffc6c4a99c2f6637727d0a88f2a293f7"
+      "commit": "81245cdb8096545ecc7ac4f2318c361323103407"
     }
   ],
   "diagnosticSequence": 4,
@@ -285,6 +285,25 @@
           "output": 1144
         }
       }
+    },
+    {
+      "id": "75ac5a18-e67a-45da-b4ac-8729b6cb84e4",
+      "role": "implementer",
+      "agent": "claude",
+      "model": "opus",
+      "startedAt": "2026-12-15T18:22:54.204Z",
+      "durationMs": 41082,
+      "ending": "completed",
+      "usage": {
+        "costUsd": 0.22130460000000002,
+        "tokens": {
+          "input": 8,
+          "output": 868,
+          "cacheRead": 67203,
+          "cacheWrite": 23809,
+          "reasoning": 63
+        }
+      }
     }
   ],
   "phase": "slices",
@@ -362,5 +381,5 @@
       }
     }
   },
-  "codeRevision": "24641c3cffc6c4a99c2f6637727d0a88f2a293f7"
+  "codeRevision": "81245cdb8096545ecc7ac4f2318c361323103407"
 }
