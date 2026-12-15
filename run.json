@@ -1,8 +1,8 @@
 {
   "runId": "check-the-user-facing-guides-against-a9d0ba0c",
-  "revision": 6,
+  "revision": 7,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:46:26.819Z",
+  "savedAt": "2026-12-15T18:46:29.805Z",
   "baseBranch": "main",
   "request": "# Check the user-facing guides against Simplified Technical English sentence rules\n\n## What\n\n`npm run validate` checks the user-facing guides against the sentence rules of ASD-STE100 Simplified Technical English (STE), and fails when a guide breaks one. The user-facing guides are `README.md`, `docs/README.md` and the guides that `docs/README.md` lists. Only these files are checked.\n\nThe check uses the linter that ships with the repository's `asd-ste100` skill: `.claude/skills/asd-ste100/scripts/ste-lint.py`. It runs with no baseline and with the `synonym-rotation` rule turned off. Its other hard rules (semicolons, long sentences, soft phrasal verbs, nominalizations, marketing adjectives) fail the check. Its advisory findings (passive voice, present perfect) do not fail the check.\n\nThe guides are rewritten to pass. On 2026-12-15 the linter reported 63 hard findings in these files with `synonym-rotation` off: 43 semicolons and 20 long sentences.\n\nA rewrite keeps every fact, condition, default, number and hedge of the original. \"May fail\" stays \"may fail\". Code blocks, commands, flag names, configuration keys and link targets do not change. A heading that a link points to keeps its text.\n\n`CONTRIBUTING.md` describes the new check where it describes the other checks, and lists `python3` as a prerequisite for `npm run validate`.\n\n## Why\n\nPeople who do not speak English as a first language read the guides. Agents that run jig in other repositories read them too. Neither reader can ask the author what a sentence means. Every pull request and every jig run on this repository runs `npm run validate`. A check there keeps the guides in this form after the first rewrite.\n\nNo baseline: with a baseline, a new finding can replace a fixed one, and the count never goes down.\n\n`synonym-rotation` is off because the guides use the skill's STE-flavored mode, in which word choice is advisory. The rule also flags jig's own names: \"check\" and \"verify\" in `docs/operations.md` are the final check and `verifyCommand`. An operator types these names and finds them in jig's output, so a guide cannot rename them.\n\nThe skill's files are a vendored copy of upstream version 0.4.1. They stay byte-identical to upstream, so the check reads the linter where the skill keeps it and does not copy or change it.\n\nThe jig sandbox image already has `python3`. It needs no change.\n\n## Done when\n\n- [ ] `npm run validate -- --help` lists the new check, and `npm run validate` runs it by default\n- [ ] the linter reports 0 hard findings on the user-facing guides, with no `--baseline`\n- [ ] a semicolon added to a sentence in `docs/commands.md` makes `npm run validate` fail\n- [ ] `diff -r` between `.claude/skills/asd-ste100` and upstream commit `c5026c9e262e62bf8c500a46a195a92b2469765f` shows no difference\n\n\nSource: https://github.com/ygrishajev/jig/issues/153\n",
   "merge": false,
@@ -135,8 +135,8 @@
       "usage": {
         "tokens": {
           "input": 6068,
-          "cacheRead": 48205,
-          "output": 670
+          "output": 670,
+          "cacheRead": 48205
         }
       }
     },
@@ -151,12 +151,12 @@
       "usage": {
         "tokens": {
           "input": 580,
-          "cacheRead": 19883,
-          "output": 423
+          "output": 423,
+          "cacheRead": 19883
         }
       }
     }
   ],
-  "phase": "gate",
+  "phase": "slices",
   "codeRevision": "2272f129caf68802c5bdf91aff73ab21a955eb0d"
 }
