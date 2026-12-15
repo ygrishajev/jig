@@ -1,8 +1,8 @@
 {
   "runId": "add-property-based-tests-where-past-bugs-566edeec",
-  "revision": 7,
+  "revision": 8,
   "jigVersion": "1.11.2",
-  "savedAt": "2026-12-15T14:36:08.537Z",
+  "savedAt": "2026-12-15T14:36:48.553Z",
   "baseBranch": "main",
   "request": "# Add property-based tests where past bugs were input-shaped\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nThe parts of jig that read untrusted text or add numbers up are tested against generated inputs, not only hand-picked examples, so a malformed or unlucky input that breaks them is found by the test suite instead of by a run.\n\n## Why\n\nThree past fixes were bugs that generated input finds and example tests missed: the plan-coverage parser expanded unsafe ranges forever and accepted claims like `steps 1,,` (fix e713d34); `--id constructor` matched a value inherited from `Object.prototype` (fix eb32227, now `Object.hasOwn` in `src/domain/orchestration.ts:97`); Codex cumulative usage was added up wrong (fix 24d6995).\n\n## Context: read this first\n\njig is a Node CLI in TypeScript, tested with Vitest. Specs sit beside the code. Read `.claude/rules/testing-conventions.md` first: `setup` functions, not hooks; faker-built data; no module mocks.\n\n`fast-check` is not installed. Add it as a dev dependency and use it alone: `fc.assert(fc.property(...))` inside a plain `it`. Do not add `@fast-check/vitest`.\n\nInside a property, every input comes from a fast-check arbitrary, never from faker. Faker values drawn inside a property are not covered by the seed fast-check prints and do not shrink, so a failure would not reproduce. Faker builders in `tests/support/builders.ts` stay as they are for example tests. Add one bullet to `.claude/rules/testing-conventions.md`, under \"Test data\": a property test builds its inputs from fast-check arbitraries; faker builders stay the rule for example tests.\n\n## Target and properties\n\nOne line each. Write each property as a test in the existing spec of that module.\n\n- `checkPlanCoverage` (`src/domain/plan-coverage.ts:21`): for any plan text and any slice descriptions it returns Ok or `PlanNotCovered` and never throws, and the whole property finishes inside the unit project's 5 s test timeout; a claim rendered from a set of step numbers (`Implements plan steps 1, 3-5 and 7.`) parses back to that set, as `planStepOutcomes` shows by listing the slice as a claimant of exactly those steps. Build the inputs from the grammar (`## Step N` headings; `Implements plan step(s) …` claims with commas, `and`, ranges, empty items and numbers the plan lacks) mixed with arbitrary text: an arbitrary string almost never opens with the claim prefix, so it never reaches the claim parser.\n- `runIdSchema` and `newRunId` (`src/domain/run-id.ts`): for any input text and file name, `newRunId` passes `runIdSchema`; the name part (the id without its trailing `-<8 hex digits>`) is non-empty, at most 40 characters, with no leading, trailing or doubled hyphens.\n- Orchestration records (`src/domain/orchestration.ts`): for any run id that passes `runIdSchema`, including `constructor`, an empty record has no receipt, refusal or owner for it; writing a receipt for an id that has none then reading it returns what was written and leaves other ids unchanged, and a second write for the same id keeps the first. The generator must mix `constructor` in; plain random strings will not hit it. It is the only `Object.prototype` name that is a valid run id: `toString`, `__proto__` and `hasOwnProperty` fail `runIdSchema` and cannot reach these functions.\n- Publication leases (`claimPublication`, `renewPublication`, `releasePublication` in `orchestration.ts:206-238`): each property is one step over a generated state. Generate the run's current lease (absent, or any token with any `expiresAt`), a lease from `publicationLease(token, now)` and a time `now`. Read the run's lease from `state.owners` directly, not through `ownsPublication`. A claim never displaces another token's unexpired lease: when another token holds a lease with `expiresAt > now`, the run's lease is unchanged after the claim. A renewal or release never moves ownership to another token: afterwards the run's lease carries the token it had before, or is gone.\n- `addUsage` (`src/domain/usage.ts:32`): associative and commutative, with the empty usage `{ tokens: {} }` as identity (a reported zero is not absent, so a zero-filled usage is not the identity). Token counts compare exactly; `costUsd` is a float, so compare it with `toBeCloseTo`.\n- `SessionUsageAccountant` (`src/adapters/sandcastle/usage-accounting.ts:40`): for any rising sequence of Codex cumulative totals on one thread (each step raises `input` by at least as much as `cachedInput`), split across a fresh call and its successful resumes, the reported usage sums to the last total: `cacheRead` to its `cachedInput`, `input + cacheRead` to its `input`, `output` to its `output`. A fall or an invalid line ends counting: the call that saw it is marked incomplete if it had already reported usage and otherwise reports none, and the resume after it reports nothing.\n\n## When a property finds a bug\n\nFix it in this change only when the fix stays inside the module the property covers and every existing example test passes unchanged. Add the shrunk counterexample as a new example test beside the fix.\n\nWhen the fix would change another module, a saved format (the orchestration record, recorded usage) or CLI output, do not commit that property. Leave it out and put the counterexample, the seed and the failing property in the change description. `main` publishes to npm on every push, so this change must not alter shared state or output beyond a contained fix.\n\n## Don't undo these\n\n- Keep every existing example test. A property does not replace a regression case.\n- No fixed seed (`faker.seed`, `fc.configureGlobal({ seed })`) in committed specs. A failing property prints its seed; reproduce with it locally.\n- Keep the default run count; these specs run in every `npm test`.\n- `ownsPublication` compares the token and ignores `expiresAt`. That is a separate issue: do not fix it here, and do not write a lease property whose result depends on it.\n\n## How to work\n\n```sh\nnpm test -- src/domain/plan-coverage src/domain/run-id src/domain/orchestration src/domain/usage src/adapters/sandcastle/usage-accounting\nnpx stryker run --mutate \"src/domain/plan-coverage.ts,src/domain/run-id.ts,src/domain/orchestration.ts,src/domain/usage.ts,src/adapters/sandcastle/usage-accounting.ts\"\n```\n\n`--mutate` replaces the config's `mutate` array, spec exclusions included; list only production files. Use the scoped Stryker run to see whether a property kills mutants the examples left alive.\n\n## Done when\n\n- [ ] each property above exists and passes, or is left out with its counterexample and seed in the change description\n- [ ] `.claude/rules/testing-conventions.md` has the property-test bullet under \"Test data\"\n- [ ] `package.json` lists `fast-check` as a dev dependency and not `@fast-check/vitest`\n- [ ] `npm run validate` passes (mutation testing is opt-in and not required)\n\n\nSource: https://github.com/ygrishajev/jig/issues/119\n",
   "merge": false,
@@ -69,7 +69,73 @@
       ]
     }
   },
-  "slices": [],
+  "slices": [
+    {
+      "id": "plan-coverage-properties",
+      "title": "test(domain): add property tests for plan coverage claims",
+      "description": "Implements plan steps 1, 2 and 7. Adds fast-check as a dev dependency (not @fast-check/vitest). Adds the test-data bullet to `.claude/rules/testing-conventions.md`: property tests build their inputs from fast-check arbitraries, so a failure reproduces from the printed seed and shrinks, while faker builders stay the rule for example tests. Confirms `npm run lint:dependencies` accepts the spec import. In `src/domain/plan-coverage.spec.ts`, keeps every example and adds local arbitraries for headings, noise lines, plans, claim items, claims, descriptions and slice ids, plus two properties. Property A: `checkPlanCoverage` returns Ok or a `PlanNotCovered` error, never throws, and stays within the timeout. Property B: a slice whose claim is rendered by a local `claimOf(steps)` is listed in `claimants` for exactly those steps in `planStepOutcomes`. Triage any failing property as step 7 describes. A fix inside `plan-coverage.ts` that keeps every existing example passing lands with the counterexample as a new example test. Any other failing property is removed, and its counterexample, seed and text go into the PR description. Run the scoped spec several times to check each property stays under 5 s without `numRuns`, `fc.configureGlobal` or `faker.seed`, then run `npm run validate`.",
+      "order": 0,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    },
+    {
+      "id": "run-id-properties",
+      "title": "test(domain): add property tests for run id derivation",
+      "description": "Implements plan steps 3 and 7. In `src/domain/run-id.spec.ts`, keeps the existing examples and adds fast-check arbitraries. Text is `fc.string()` or prefix lines, then a `# ` title, then suffix lines. Titles include unicode graphemes, diacritics, punctuation-only and hyphen-only strings, and long word lists crossing 40 characters, including a word boundary at index 40. The file is optional, with a name from the same kinds of string plus an extension. The property: `newRunId` always passes `runIdSchema.safeParse`. Its name (the id without the `-xxxxxxxx` hex suffix) is 1 to 40 characters long, has no leading or trailing `-`, and contains no `--`. Triage a failure as step 7 describes: fix `run-id.ts` with the counterexample as a new example, or remove the property and record it for the PR description. Then run the scoped spec repeatedly and `npm run validate`. This lands separately from the plan-coverage slice because it checks a different module, and a counterexample here leads to its own fix in `run-id.ts`.",
+      "order": 1,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    },
+    {
+      "id": "orchestration-record-lease-properties",
+      "title": "test(domain): add property tests for publication record and lease",
+      "description": "Implements plan steps 4 and 7. In `src/domain/orchestration.spec.ts`, adds a run-id arbitrary that often produces `constructor` and otherwise a non-empty `[a-z0-9-]+` string, parsed through `runIdSchema`. Also adds receipt and refusal arbitraries built from fc primitives. Record properties:\n- An empty record has no receipt, no refusal and no own owner for any id.\n- `withPullRequest` followed by a read returns the written receipt and leaves another id's earlier receipt unchanged (distinct via `fc.pre`).\n- A second write for the same id keeps the first.\n- The same three properties hold for `withRefusal`/`refusalOf`.\n\nLease properties, each one step over a generated state, reading the lease with `Object.hasOwn(state.owners, id)`:\n- `claimPublication` leaves another token's unexpired lease unchanged. The other token is distinct by construction.\n- Renew and release leave the lease either gone or carrying the token it had before.\n\n`ownsPublication` is untouched. Triage a failure as step 7 describes, then run the scoped spec repeatedly and `npm run validate`. This lands separately from the earlier slices because it covers the publication record and lease rules, a separate concern whose counterexamples would lead to fixes in `orchestration.ts`.",
+      "order": 2,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    },
+    {
+      "id": "usage-monoid-properties",
+      "title": "test(domain): add property tests for usage addition laws",
+      "description": "Implements plan steps 5 and 7. In `src/domain/usage.spec.ts`, keeps the two existing examples and adds `usageArb`. Each token category is independently absent or `fc.nat()`. `costUsd` is absent or a bounded, finite, non-NaN double. Adds commutativity, associativity and identity (`{tokens: {}}` on either side) properties for `addUsage`. Token maps are compared with `toStrictEqual`, the presence of `costUsd` exactly, and its value with `toBeCloseTo(…, 2)`. A zero-filled usage is not treated as the identity. Triage a failure as step 7 describes, then run the scoped spec repeatedly and `npm run validate`. This lands separately from the earlier slices because it checks the algebraic laws of usage addition in `usage.ts`, unrelated to plans, ids or leases, and any law violation found is its own fix.",
+      "order": 3,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    },
+    {
+      "id": "codex-usage-accounting-properties",
+      "title": "test(sandbox): add property tests for Codex session usage accounting",
+      "description": "Implements plan steps 6 and 7. In `src/adapters/sandcastle/usage-accounting.spec.ts`, gives `setup().invoke` an optional `model` that defaults to the current `faker.word.noun()`, so the examples stay unchanged. Adds generators that build a session call by call:\n- `step` deltas, and `risingStep`, which is never all-zero by construction rather than by filter\n- `callSteps`: a rising first completion followed by any steps\n- `session`: one to five calls, with the first fresh and the rest `continues: true` resumes\n- cumulative totals folded from `ZERO`, `fc.uuid()` thread ids, regex models, and unrelated JSON lines interleaved after each `thread(id)`\n\nThe generators reuse `thread`, `completion`, `increase` and `ZERO`, never `aTotal`, `above` or the faker `unrelated`, and call `setup()` inside each run without setting `fails`.\n\nProperty 1: summed `cacheRead`, `input + cacheRead` and `output` match the last cumulative totals, and no call is incomplete. Property 2 inserts one break into a call that has at least one resume after it. The break kinds are a fall in `cachedInput` or `output`, offered only once a positive total exists, a not-JSON line, a usage-less `turn.completed`, or a foreign `thread(otherId)`. Earlier calls report normally. The broken call is incomplete if a completion came before the break, and otherwise reports `[]` without being incomplete. The next resume reports `[]`. Check each counterexample against the module's rules first. A leading zero increase or a call with no completions points to a generator mistake. Then triage as step 7 describes. Run all five scoped specs several times under 5 s each, and optionally the Stryker run over the five modules. Confirm that no committed spec contains `faker.seed`, `fc.configureGlobal` or `numRuns`, and run `npm run validate`. This lands separately because it is the largest generator work, in a sandbox adapter rather than the domain, and Codex accounting counterexamples lead to their own fixes in `usage-accounting.ts`.",
+      "order": 4,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    }
+  ],
   "diagnosticSequence": 0,
   "agentCalls": [
     {
@@ -185,8 +251,27 @@
           "reasoning": 868
         }
       }
+    },
+    {
+      "id": "0a5a9399-ffab-4587-af68-cec4027ca56d",
+      "role": "planner",
+      "agent": "claude",
+      "model": "opus",
+      "startedAt": "2026-12-15T14:36:11.603Z",
+      "durationMs": 36908,
+      "ending": "completed",
+      "usage": {
+        "costUsd": 0.1910612,
+        "tokens": {
+          "input": 6,
+          "output": 3641,
+          "cacheRead": 64726,
+          "cacheWrite": 13159,
+          "reasoning": 584
+        }
+      }
     }
   ],
-  "phase": "slicing",
+  "phase": "gate",
   "codeRevision": "8b79cbe0b85f78b96fbd20aeccdee550e4d37cc0"
 }
