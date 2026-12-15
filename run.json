@@ -1,8 +1,8 @@
 {
   "runId": "add-property-based-tests-where-past-bugs-23a9c3ef",
-  "revision": 2,
+  "revision": 3,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:00:17.141Z",
+  "savedAt": "2026-12-15T18:00:40.955Z",
   "baseBranch": "main",
   "request": "# Add property-based tests where past bugs were input-shaped\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nTests check the parts of jig that read untrusted text or sum numbers. These tests use generated inputs, not only hand-picked examples. Each property below is a test in the existing spec of the module it covers:\n\n- **Plan coverage.** For any plan text and slice descriptions, the check returns success or \"plan not covered\". It never throws. The whole property finishes within the unit test timeout. A claim rendered from a set of step numbers (`Implements plan steps 1, 3-5 and 7.`) parses back to that set. The inputs mix arbitrary text with text from the grammar. The grammar gives `## Step N` headings and claims. The claims contain commas, `and`, ranges, empty items and numbers that the plan lacks. Arbitrary text alone is not enough, because it almost never starts with the claim prefix. So it never reaches the claim parser.\n- **Run ids.** For any input text and file name, a new run id passes the run-id schema. Its name part is the id without its trailing `-<8 hex digits>`. The name part is non-empty and at most 40 characters long. It has no leading, trailing or doubled hyphens.\n- **Orchestration records.** For any valid run id, `constructor` included, an empty record has no receipt, refusal or owner for it. Write a receipt for an id that has none, then read that receipt. The read returns the written receipt, and the write leaves other ids unchanged. A second write for the same id keeps the first receipt. The generator mixes `constructor` into the ids, because random strings never hit it. `constructor` is the only `Object.prototype` name that is a valid run id.\n- **Publication leases.** Each property applies one claim, renewal or release to a generated state. The state holds the run's current lease, a new lease, and a time. The current lease is absent, or any token with any expiry. A claim never displaces another token's unexpired lease. A renewal or release never moves ownership to another token. Afterwards, the run's lease carries the token it had, or the lease is gone. Read the lease from the state directly, not through the ownership check. The ownership check ignores expiry. That is a separate known issue. Leave it as it is here, because a change to it changes who may publish in a running setup.\n- **Adding usage.** Adding usage is associative and commutative. The empty usage `{ tokens: {} }` is the identity. A reported zero is not absent, so a zero-filled usage is not the identity. Compare token counts exactly. Cost is a float, so compare cost approximately.\n- **Codex usage accounting.** Take any rising sequence of Codex cumulative totals on one thread. In a rising sequence, each step strictly raises the total. Each step also raises `input` by at least as much as `cachedInput`. Split the sequence across a fresh call and its successful resumes. The reported usage then sums to the last total:\n  - cache reads sum to its `cachedInput`\n  - input plus cache reads sum to its `input`\n  - output sums to its `output`\n\n  A fall or an invalid line ends counting. If the call that saw it had already reported usage, that call is marked incomplete. Otherwise, that call reports no usage. The resume after that call reports nothing.\n\n## Testing\n\nInputs inside a property come from fast-check arbitraries, never from faker. Add one bullet that says so to `.claude/rules/testing-conventions.md`, under \"Test data\". Faker builders stay the rule for example tests. fast-check is the one new dev dependency. Call it as `fc.assert(fc.property(...))` inside a plain `it`.\n\nEvery existing example test stays. Committed specs fix no seed and keep fast-check's default run count.\n\nWhen a property finds a bug, fix the bug here if both of these are true:\n\n- the fix stays inside the module the property covers\n- every existing example still passes\n\nAdd the shrunk counterexample as an example test beside the fix.\n\nLeave the property out if the fix would change any of these:\n\n- another module\n- a saved format (the orchestration record, recorded usage)\n- CLI output\n\nThen put the property, the counterexample and the seed in the PR description.\n\n## Why\n\nThree past fixes were bugs that generated input finds and examples missed:\n\n- The plan-coverage parser expanded unsafe ranges forever and accepted claims like `steps 1,,`.\n- `--id constructor` matched a value inherited from `Object.prototype`.\n- The sum of Codex cumulative usage was wrong.\n\nFaker values drawn inside a property are outside the seed fast-check prints. They also do not shrink. So a failure would not reproduce. A fixed seed would replay the same inputs forever and find nothing new. These specs run in every `npm test`, so the run count stays at the default. An example test is a regression case that a property may never regenerate. So the properties replace no example test. A bug fix that changes saved records or output reaches every user on the next publish, because every push to main publishes to npm. Such a fix needs its own reviewed change.\n\nThe change adds fast-check alone, not `@fast-check/vitest`. The plain call is enough. Each dependency is one more package to vet and update.\n\n## Done when\n\n- [ ] each property above passes, or is left out for the reason above with its counterexample and seed in the PR description\n- [ ] `.claude/rules/testing-conventions.md` has the property-test bullet under \"Test data\"\n- [ ] `package.json` lists `fast-check` as a dev dependency and not `@fast-check/vitest`\n\n\nSource: https://github.com/ygrishajev/jig/issues/119\n",
   "merge": false,
@@ -11,6 +11,21 @@
   "context": {
     "classification": "testing",
     "repoSummary": "jig is a TypeScript ESM CLI using Vitest, Zod and better-result. Relevant existing specs sit beside src/domain/plan-coverage.ts, run-id.ts, orchestration.ts, usage.ts and src/adapters/sandcastle/usage-accounting.ts. Plan coverage returns Result<void, PlanNotCovered>; its private claim parser already rejects empty items, unsafe integers and ranges wider than 1000. Claim round-trips can be observed through exported planStepOutcomes without exporting helpers. newRunId normalizes a heading or filename into a maximum-40-character slug and appends eight random hex digits; runIdSchema accepts lowercase letters, digits and hyphens. Orchestration uses own-property lookups, already tests constructor, preserves first receipts and implements claim/renew/release over state.owners; ownsPublication deliberately checks only tokens. addUsage preserves absent versus reported-zero fields and adds optional token counts and cost. SessionUsageAccountant consumes JSON lines through usage.ts, reports cumulative Codex deltas with cached input separated, and retains a resume baseline only after a successful trusted call; invalid accounting stops reports and marks previously accepted usage incomplete. Its existing async test harness uses faker internally, so property tests need a deterministic harness supplied with fast-check-generated data. Existing examples cover the historical regressions and must remain. npm test runs the unit project with a 5-second timeout. fast-check is absent from package.json; add it alone as a dev dependency and update the npm lockfile. Add the property-data exception under Test data in .claude/rules/testing-conventions.md, retaining faker builders for examples. Properties belong in the existing specs, use plain it and fc.assert with default runs and no fixed seed. Fix discovered bugs only within their owning module without changing saved formats or CLI output; otherwise omit the property and record its counterexample and seed in the PR description. No implementation changes were made during this context-building step."
+  },
+  "plan": {
+    "summary": "Add fast-check property tests to the existing plan-coverage, run-id, orchestration, usage and Codex usage-accounting specs, preserving every example test. Add fast-check as the only new direct dev dependency, update the npm lockfile, and document the property-test data exception.",
+    "approach": "Keep each property beside its owning module and exercise existing interfaces without exporting private helpers. Generate both arbitrary and grammar-shaped plan text, including malformed claims, absent step numbers and bounded range cases; verify coverage returns only success or PlanNotCovered within the unit timeout and observe claim round-trips through planStepOutcomes. Verify generated run ids satisfy the schema and slug constraints. Explicitly mix constructor into valid orchestration ids, verify empty lookups and first-receipt preservation, and check that receipt writes leave other ids unchanged. Apply individual lease operations to generated states and inspect state.owners directly to verify token-preservation rules; leave ownsPublication expiry semantics unchanged. Check usage associativity, commutativity and empty identity with exact token comparisons and approximate cost comparisons, retaining the distinction between absent fields and reported zero. Generate strictly rising, cache-consistent Codex totals and call partitions to verify fresh-call and successful-resume accounting, then generate falling totals and invalid lines to verify termination, incomplete reporting and blocked resume accounting. All property inputs must come from fast-check, with plain it and fc.assert(fc.property(...)), default runs and no committed seed. The intended architecture matches the existing ownership boundaries: tests belong to their current specs and any permitted fix remains in the covered module. One design issue needs resolution before implementation: the existing Codex harness is asynchronous and uses faker internally, whereas the requested property form is synchronous. Provide a deterministic harness driven entirely by generated data and resolve execution compatibility without silently substituting asyncProperty or changing production boundaries. Review applicable repository rules and ownership documentation before edits. Run the unit suite and required validation. For each discovered bug, retain its shrunk counterexample as an example and fix it only if the change stays within its owning module, preserves all existing examples, and changes neither saved formats nor CLI output. Otherwise omit that property and document the property, counterexample, seed and blocking boundary in the PR description.",
+    "affectedAreas": [
+      "package.json and package-lock.json: fast-check dev dependency only; no @fast-check/vitest",
+      ".claude/rules/testing-conventions.md: one Test data bullet requiring fast-check arbitraries inside properties while retaining faker builders for examples",
+      "src/domain/plan-coverage.spec.ts: coverage totality, grammar-shaped inputs and claim round-trips",
+      "src/domain/run-id.spec.ts: generated id and normalized name invariants",
+      "src/domain/orchestration.spec.ts: own-property lookups, receipt invariants and publication lease transitions",
+      "src/domain/usage.spec.ts: usage algebra and absent-versus-zero semantics",
+      "src/adapters/sandcastle/usage-accounting.spec.ts: deterministic generated-input harness, cumulative accounting and invalidation properties",
+      "Covered implementation modules only if a property reveals an eligible local bug; accompanying shrunk regression examples",
+      "PR description: any omitted property with its counterexample, seed and reason"
+    ]
   },
   "slices": [],
   "diagnosticSequence": 0,
@@ -26,12 +41,28 @@
       "usage": {
         "tokens": {
           "input": 25948,
-          "cacheRead": 72072,
-          "output": 734
+          "output": 734,
+          "cacheRead": 72072
+        }
+      }
+    },
+    {
+      "id": "4b826986-b552-4328-bbab-92ca15b76144",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-15T18:00:20.185Z",
+      "durationMs": 20732,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 5404,
+          "cacheRead": 10240,
+          "output": 744
         }
       }
     }
   ],
-  "phase": "planning",
+  "phase": "designing",
   "codeRevision": "16329d1f8cd8b6c4f4c05301cc8c1ac1f007268e"
 }
