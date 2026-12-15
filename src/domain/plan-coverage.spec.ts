@@ -1,4 +1,5 @@
 import { faker } from '@faker-js/faker';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { aPlannedSlice, aSlice, implementingPlanSteps } from '../../tests/support/builders.js';
@@ -317,3 +318,98 @@ describe('planStepOutcomes', () => {
     ]);
   });
 });
+
+describe('plan coverage properties', () => {
+  it('returns Ok or a PlanNotCovered error for any plan and slices, without throwing', () => {
+    fc.assert(
+      fc.property(planArbitrary, fc.array(slicePairArbitrary, { maxLength: 6 }), (plan, pairs) => {
+        const slices = pairs.map(({ id, description }) => aPlannedSlice({ id, description }));
+
+        const result = checkPlanCoverage(plan.text, slices);
+
+        expect(result.isOk() || result.error instanceof PlanNotCovered).toBe(true);
+      }),
+    );
+  });
+
+  it('lists a slice as claimant for exactly the steps its claim names', () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.integer({ min: 1, max: 30 }), { minLength: 1, maxLength: 8 }),
+        fc.array(claimArbitrary, { maxLength: 5 }),
+        fc.infiniteStream(noiseLineArbitrary),
+        (planSteps, claims, noise) => {
+          const noiseLines = noise[Symbol.iterator]();
+          const plan = planSteps
+            .flatMap((step) => [`## Step ${step} — title`, noiseLines.next().value as string])
+            .join('\n');
+          const slices = claims.map((steps, index) =>
+            aSlice({ id: `slice-${index}`, description: claimOf(steps) }),
+          );
+
+          const outcomes = planStepOutcomes(plan, slices);
+
+          expect(outcomes.map(({ step }) => step)).toEqual(planSteps);
+          for (const outcome of outcomes) {
+            const expected = slices.filter((_, index) => claims[index].includes(outcome.step));
+            expect(outcome.claimants.map(({ id }) => id)).toEqual(expected.map(({ id }) => id));
+          }
+        },
+      ),
+    );
+  });
+});
+
+const headingArbitrary = fc
+  .tuple(
+    fc.constantFrom('##', '###', '#', '  ##'),
+    fc.constantFrom('Step', 'step', 'STEP'),
+    fc.integer({ min: 0, max: 40 }),
+    fc.constantFrom(' — x', ': x', ' - x', 'abc', ''),
+  )
+  .map(([marker, word, step, tail]) => `${marker} ${word} ${step}${tail}`);
+
+const noiseLineArbitrary = fc.oneof(
+  fc.constant(''),
+  fc.constant('### Step 3 — nested'),
+  fc.string({ maxLength: 30 }).filter((line) => !/^\s*##\s+step/i.test(line)),
+);
+
+const planArbitrary = fc
+  .array(fc.oneof(headingArbitrary, noiseLineArbitrary), { maxLength: 12 })
+  .chain((lines) => fc.constantFrom('\n', '\r\n').map((eol) => ({ text: lines.join(eol) })));
+
+const claimItemArbitrary = fc.oneof(
+  fc.integer({ min: 0, max: 40 }).map(String),
+  fc
+    .tuple(fc.integer({ min: 0, max: 20 }), fc.integer({ min: 0, max: 20 }))
+    .map(([start, span]) => `${start}-${start + span}`),
+);
+
+const claimArbitrary = fc.uniqueArray(fc.integer({ min: 1, max: 30 }), {
+  minLength: 1,
+  maxLength: 5,
+});
+
+const descriptionArbitrary = fc.oneof(
+  fc.string({ maxLength: 60 }),
+  fc
+    .tuple(
+      fc.array(claimItemArbitrary, { minLength: 1, maxLength: 4 }),
+      fc.constantFrom('.', ':', ';', '!', '?', '—', ''),
+      fc.string({ maxLength: 30 }),
+    )
+    .map(([items, end, prose]) => `Implements plan steps ${items.join(', ')}${end} ${prose}`),
+);
+
+const sliceIdArbitrary = fc.stringMatching(/^[a-z0-9-]{1,12}$/);
+
+const slicePairArbitrary = fc.record({
+  id: sliceIdArbitrary,
+  description: descriptionArbitrary,
+});
+
+function claimOf(steps: readonly number[]): string {
+  const reference = steps.length === 1 ? `step ${steps[0]}` : `steps ${steps.join(', ')}`;
+  return `Implements plan ${reference}. Prose follows.`;
+}

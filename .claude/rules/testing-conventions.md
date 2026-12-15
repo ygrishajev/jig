@@ -51,6 +51,7 @@ paths:
     return { id, title, description, order, status, reviewCycles };
   }
   ```
+- **Property tests build their inputs from fast-check arbitraries**, not faker, so a failure reproduces from the printed seed and shrinks to a minimal counterexample. Faker builders stay the rule for example tests.
 - **A spec names what it depends on, and reads back what it did not.** `expect(meta.currentSliceId).toBe(next.id)`, never a literal that happens to match a default. An assertion that only passes because of a builder default is testing the builder.
 - **Random data is the point.** It is what stops a spec quietly depending on a value nobody chose. When it makes a test fail, the test was over-specified — fix the test, do not pin the builder.
 - **Pin what the behaviour is about.** Ordering slices means the orders are explicit. A review cap means `reviewCycles` and the cap are explicit. Everything else stays generated.
