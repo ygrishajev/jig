@@ -2,7 +2,7 @@ import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
 import { aSlice, aVerification } from '../../tests/support/builders.js';
-import type { ChangedFile } from '../domain/protected-paths.js';
+import type { AddedLine, ReviewEvidence } from '../domain/review-evidence.js';
 import {
   combinedReviewPrompt,
   commitRejectedFeedback,
@@ -151,7 +151,7 @@ describe('reviewPrompt', () => {
     const slice = aSlice();
     const reviewedRange = range();
 
-    const prompt = reviewPrompt(slice, reviewedRange, []);
+    const prompt = reviewPrompt(slice, reviewedRange, noEvidence());
 
     expect(prompt).toContain(slice.title);
     expect(prompt).toContain(slice.description);
@@ -159,12 +159,22 @@ describe('reviewPrompt', () => {
   });
 
   it('lists each protected file the commits touch with how it changed', () => {
-    const changes = protectedChanges();
+    const evidence = someEvidence();
 
-    const lines = reviewPrompt(aSlice(), range(), changes).split('\n');
+    const lines = reviewPrompt(aSlice(), range(), evidence).split('\n');
 
-    for (const { path, kind } of changes) {
+    for (const { path, kind } of evidence.protectedChanges) {
       expect(lines.find((line) => line.includes(path))).toContain(kind);
+    }
+  });
+
+  it('lists each added line that switches a check off at its file and line, with its exact text', () => {
+    const evidence = someEvidence();
+
+    const lines = reviewPrompt(aSlice(), range(), evidence).split('\n');
+
+    for (const { path, line, text } of evidence.disablingLines) {
+      expect(lines).toContain(`- ${path}:${line}: ${text}`);
     }
   });
 
@@ -173,7 +183,7 @@ describe('reviewPrompt', () => {
     const command = `npm run ${faker.lorem.slug()}`;
     const slice = aSlice({ verification: aVerification({ command }) });
 
-    const lines = reviewPrompt(slice, reviewedRange, []).split('\n');
+    const lines = reviewPrompt(slice, reviewedRange, noEvidence()).split('\n');
 
     expect(lines.find((line) => line.includes(command))).toContain(reviewedRange);
   });
@@ -184,18 +194,18 @@ describe('reviewPrompt', () => {
 });
 
 describe('combinedReviewPrompt', () => {
-  it('carries the slice, its recorded verification and protected files beside the request and its plan', () => {
+  it('carries the slice, its recorded verification and review evidence beside the request and its plan', () => {
     const command = `npm run ${faker.lorem.slug()}`;
     const slice = aSlice({ verification: aVerification({ command }) });
     const reviewedRange = `${faker.git.commitSha()}..HEAD`;
-    const changes = protectedChanges();
+    const evidence = someEvidence();
     const request = `# ${faker.lorem.sentence()}\n\n${faker.lorem.paragraph()}`;
     const plan = `# Plan\n\n## Step 1 — ${faker.lorem.sentence()}\n`;
 
     const prompt = combinedReviewPrompt({
       slice,
       range: reviewedRange,
-      protectedChanges: changes,
+      evidence,
       request,
       plan,
     });
@@ -203,16 +213,32 @@ describe('combinedReviewPrompt', () => {
     for (const value of [slice.title, slice.description, reviewedRange, command, request, plan]) {
       expect(prompt).toContain(value);
     }
-    for (const { path } of changes) expect(prompt).toContain(path);
+    for (const { path } of evidence.protectedChanges) expect(prompt).toContain(path);
+    for (const { text } of evidence.disablingLines) expect(prompt).toContain(text);
     expect(prompt.indexOf(request)).toBeLessThan(prompt.indexOf(plan));
   });
 });
 
-function protectedChanges(): ChangedFile[] {
-  return [
-    { path: `${faker.lorem.slug()}.spec.ts`, kind: 'modified' },
-    { path: `.github/workflows/${faker.lorem.slug()}.yml`, kind: 'deleted' },
-  ];
+function noEvidence(): ReviewEvidence {
+  return { protectedChanges: [], disablingLines: [] };
+}
+
+function someEvidence(): ReviewEvidence {
+  return {
+    protectedChanges: [
+      { path: `${faker.lorem.slug()}.spec.ts`, kind: 'modified' },
+      { path: `.github/workflows/${faker.lorem.slug()}.yml`, kind: 'deleted' },
+    ],
+    disablingLines: [aDisablingLine('// eslint-disable-next-line'), aDisablingLine('it.skip(')],
+  };
+}
+
+function aDisablingLine(marker: string): AddedLine {
+  return {
+    path: `src/${faker.lorem.slug()}.ts`,
+    line: faker.number.int({ min: 1, max: 500 }),
+    text: `  ${marker} ${faker.lorem.sentence()}`,
+  };
 }
 
 function failure() {

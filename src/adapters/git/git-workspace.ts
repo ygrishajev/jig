@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { ChangedFile, ChangeKind } from '../../domain/protected-paths.js';
+import type { ReviewChanges } from '../../domain/review-evidence.js';
 import type { RunId } from '../../domain/run-id.js';
 import { runBranchFor } from '../../domain/run-state.js';
 import type { CommitSummary } from '../../domain/usage.js';
@@ -21,6 +22,7 @@ import {
   type Workspace,
 } from '../../ports/workspace.js';
 import { isBranchMergedInto, mergeBranchInto } from './merge.js';
+import { addedLinesIn, PATCH_FORMAT } from './patch.js';
 import {
   gitCommand,
   isAncestor,
@@ -198,22 +200,32 @@ export class GitWorkspace implements Workspace {
     }, this);
   }
 
-  changedFilesSince(start: string): Promise<Result<ChangedFile[], GitCommandFailed>> {
+  reviewChangesSince(start: string): Promise<Result<ReviewChanges, GitCommandFailed>> {
     return Result.gen(async function* (this: GitWorkspace) {
-      const head = yield* Result.await(this.headCommit());
-      return gitCommand('diff', async () =>
-        parseChangedFiles(
-          await openRepoWithoutHooks(this.options.worktreePath).raw([
-            'diff',
-            '--name-status',
-            '-M',
-            '-z',
-            start,
-            head,
-          ]),
-        ),
-      );
+      const end = yield* Result.await(this.headCommit());
+      const nameStatus = yield* Result.await(this.diff(['--name-status', '-z'], start, end));
+      const patch = yield* Result.await(this.diff(PATCH_FORMAT, start, end));
+      return addedLinesIn(patch).map((addedLines) => ({
+        changedFiles: parseChangedFiles(nameStatus),
+        addedLines,
+      }));
     }, this);
+  }
+
+  private diff(
+    format: readonly string[],
+    start: string,
+    end: string,
+  ): Promise<Result<string, GitCommandFailed>> {
+    return gitCommand('diff', () =>
+      openRepoWithoutHooks(this.options.worktreePath).raw([
+        'diff',
+        ...REVIEW_DIFF_OPTIONS,
+        ...format,
+        start,
+        end,
+      ]),
+    );
   }
 
   async readRepoFile(relativePath: string): Promise<string | undefined> {
@@ -371,6 +383,18 @@ const KIND_OF_STATUS: Record<string, ChangeKind> = {
   R: 'renamed',
   T: 'modified',
 };
+
+/**
+ * Both diffs a review reads take these, so they agree on renames whatever the repository's own
+ * diff settings say: no external diff or text conversion, no colour, submodules as one line each.
+ */
+const REVIEW_DIFF_OPTIONS = [
+  '--no-ext-diff',
+  '--no-textconv',
+  '--no-color',
+  '--submodule=short',
+  '--find-renames',
+] as const;
 
 /** Leaves the operator's repository as it was; there is nothing to abort when git never started merging. */
 async function abortMergeInProgress(repoRoot: string): Promise<void> {

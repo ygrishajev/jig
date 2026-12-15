@@ -58,6 +58,7 @@
     "@opentelemetry/sdk-node": "^0.223.0",
     "better-result": "^3.0.1",
     "commander": "^13.0.0",
+    "diff": "^9.0.0",
     "execa": "^9.5.0",
     "latest-version": "^9.0.0",
     "p-timeout": "^6.1.4",

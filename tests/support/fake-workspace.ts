@@ -1,12 +1,15 @@
 import { faker } from '@faker-js/faker';
 import { panic, Result } from 'better-result';
+import { diffLines } from 'diff';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { ChangedFile } from '../../src/domain/protected-paths.js';
+import type { AddedLine, ReviewChanges } from '../../src/domain/review-evidence.js';
 import type { GitFacts, WorkFacts } from '../../src/domain/work-facts.js';
 import type { SandboxUnavailable } from '../../src/ports/agent-session.js';
+import type { GitCommandFailed } from '../../src/ports/git-failures.js';
 import {
   CommitImportRefused,
   CommitRejected,
@@ -35,6 +38,7 @@ export class FakeWorkspace implements Workspace {
   private base: Files = this.root.files;
   private readonly rejections: string[] = [];
   private mergeRefusals = 0;
+  private readonly reviewDiffFailures: GitCommandFailed[] = [];
 
   constructor(private readonly sandbox: Pick<FakeAgentSession, 'sandboxPath' | 'sandboxDown'>) {}
 
@@ -56,6 +60,11 @@ export class FakeWorkspace implements Workspace {
   /** The next merge fails, as one does when the base branch is dirty or conflicts. */
   refuseNextMerge() {
     this.mergeRefusals += 1;
+  }
+
+  /** The next read of what a review covers fails, as git does on a missing commit. */
+  failNextReviewDiff(failure: GitCommandFailed) {
+    this.reviewDiffFailures.push(failure);
   }
 
   /** A person merges the run branch, outside jig. */
@@ -99,8 +108,17 @@ export class FakeWorkspace implements Workspace {
     return Result.ok({ sha: this.tip.sha, filesChanged, insertions: filesChanged, deletions: 0 });
   }
 
-  async changedFilesSince(start: string) {
-    return Result.ok(this.changesSince(start));
+  async reviewChangesSince(start: string): Promise<Result<ReviewChanges, GitCommandFailed>> {
+    const failure = this.reviewDiffFailures.shift();
+    if (failure) return Result.err(failure);
+    const before = this.filesAt(start);
+    const after = this.tip.files;
+    return Result.ok({
+      changedFiles: this.changesSince(start),
+      addedLines: Object.keys(after).flatMap((file) =>
+        addedLinesOf(file, before[file] ?? '', after[file]),
+      ),
+    });
   }
 
   async collectFacts(): Promise<Result<WorkFacts, SandboxUnavailable>> {
@@ -136,9 +154,14 @@ export class FakeWorkspace implements Workspace {
     return this.commits.at(-1) ?? this.root;
   }
 
+  private filesAt(commit: string): Files {
+    const files = this.commits.find(({ sha }) => sha === commit)?.files;
+    if (!files) panic(`The fake run branch has no commit ${commit}`);
+    return files;
+  }
+
   private changesSince(start: string): ChangedFile[] {
-    const before = this.commits.find(({ sha }) => sha === start)?.files;
-    if (!before) panic(`The fake run branch has no commit ${start}`);
+    const before = this.filesAt(start);
     const after = this.tip.files;
     const touched = [...new Set([...Object.keys(before), ...Object.keys(after)])];
     return touched
@@ -166,6 +189,21 @@ export class FakeWorkspace implements Workspace {
 
 function aCommitOf(files: Files, message: string): FakeCommit {
   return { sha: faker.git.commitSha(), message, files };
+}
+
+/** The lines `after` adds to `before`, numbered from one as they stand in `after`. */
+function addedLinesOf(path: string, before: string, after: string): AddedLine[] {
+  const added: AddedLine[] = [];
+  let line = 1;
+  for (const { added: isAdded, removed, value, count } of diffLines(before, after)) {
+    if (removed) continue;
+    if (isAdded) {
+      const texts = value.split('\n').slice(0, count);
+      texts.forEach((text, offset) => added.push({ path, line: line + offset, text }));
+    }
+    line += count;
+  }
+  return added;
 }
 
 function treeOf(files: Files): string {

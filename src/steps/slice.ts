@@ -8,7 +8,7 @@ import {
 } from '../domain/completion-reuse.js';
 import { fulfillmentVerdictSchema } from '../domain/final-check.js';
 import type { Outcome } from '../domain/outcome.js';
-import { type ChangedFile, protectedChanges } from '../domain/protected-paths.js';
+import { type ReviewEvidence, reviewEvidenceOf } from '../domain/review-evidence.js';
 import type { RunState } from '../domain/run-state.js';
 import { type Slice, slicesInOrder } from '../domain/slice.js';
 import type { SliceStep, SliceStepContext, StepPorts } from '../flow/define-flow.js';
@@ -30,7 +30,7 @@ import {
 
 interface ReviewedRange {
   start: string;
-  changed: ChangedFile[];
+  evidence: ReviewEvidence;
 }
 
 type ReviewOutcome = Extract<
@@ -102,11 +102,12 @@ export const reviewSlice: SliceStep = (context) =>
   Result.gen(async function* () {
     const { slice, ports, state } = context;
     const start = yield* Result.await(sliceStart(state, slice, ports));
-    const changed = yield* Result.await(ports.workspace.changedFilesSince(start));
+    const changes = yield* Result.await(ports.workspace.reviewChangesSince(start));
+    const reviewed = { start, evidence: reviewEvidenceOf(changes) };
     const whole = wholeRequestOf(state);
     const outcome = whole
-      ? yield* Result.await(reviewTheWholeRequest(context, whole, { start, changed }))
-      : yield* Result.await(reviewTheSlice(context, { start, changed }));
+      ? yield* Result.await(reviewTheWholeRequest(context, whole, reviewed))
+      : yield* Result.await(reviewTheSlice(context, reviewed));
     return Result.ok<Outcome>(outcome);
   });
 
@@ -118,7 +119,7 @@ export const reviewSlice: SliceStep = (context) =>
 async function reviewTheWholeRequest(
   { slice, ports, settings }: SliceStepContext,
   whole: WholeRequest,
-  { start, changed }: ReviewedRange,
+  { start, evidence }: ReviewedRange,
 ): Promise<
   Result<Outcome, AgentRunFailed | AgentOutputInvalid | GitCommandFailed | SandboxUnavailable>
 > {
@@ -130,7 +131,7 @@ async function reviewTheWholeRequest(
         prompt: combinedReviewPrompt({
           slice,
           range: `${start}..HEAD`,
-          protectedChanges: protectedChanges(changed),
+          evidence,
           request: whole.request,
           plan: whole.plan,
         }),
@@ -177,11 +178,11 @@ function outcomeOfReview(verdict: z.infer<typeof reviewVerdictSchema>): ReviewOu
  */
 async function reviewTheSlice(
   { slice, ports }: SliceStepContext,
-  { start, changed }: ReviewedRange,
+  { start, evidence }: ReviewedRange,
 ): Promise<Result<Outcome, AgentRunFailed | AgentOutputInvalid>> {
   const verdict = await ports.agent.runForOutput({
     role: 'reviewer',
-    prompt: reviewPrompt(slice, `${start}..HEAD`, protectedChanges(changed)),
+    prompt: reviewPrompt(slice, `${start}..HEAD`, evidence),
     schema: reviewVerdictSchema,
   });
   return verdict.map(outcomeOfReview);

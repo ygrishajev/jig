@@ -21,6 +21,7 @@ import type { RunSettings } from '../domain/settings.js';
 import type { Slice } from '../domain/slice.js';
 import type { SliceStep } from '../flow/define-flow.js';
 import { AgentRunFailed, type ExecResult, SandboxUnavailable } from '../ports/agent-session.js';
+import { GitCommandFailed } from '../ports/git-failures.js';
 import { implementSlice, reviewSlice, verifySlice } from './slice.js';
 
 describe('slice steps', () => {
@@ -172,6 +173,82 @@ describe('slice steps', () => {
       expect(prompt).toContain(`${existingSpec} (modified)`);
       expect(prompt).toContain(`${deletedSpec} (deleted)`);
       expect(prompt).not.toContain(addedSpec);
+    });
+
+    it('shows the reviewer each added line that switches a check off, where it stands after the slice', async () => {
+      const source = `src/${faker.string.uuid()}.ts`;
+      const spec = `src/${faker.string.uuid()}.spec.ts`;
+      const [first, last] = [faker.lorem.sentence(), faker.lorem.sentence()];
+      const suppression = '  // eslint-disable-next-line no-console';
+      const skipped = `it.skip('${faker.lorem.words()}', () => {});`;
+      const { run, agent, workspace } = await setup({
+        implementer: [
+          { files: { [source]: `${first}\n${last}\n` } },
+          {
+            files: {
+              [source]: `${first}\n${suppression}\nprocess.exit(1);\n${last}\n`,
+              [spec]: `import { it } from 'vitest';\n${skipped}\n`,
+            },
+          },
+        ],
+        reviewer: [approval()],
+        state: { phase: 'slices' },
+      });
+      await run(implementSlice, aSlice({ order: 0 }));
+      const commit = unwrap(await workspace.headCommit());
+      const earlier = [aSlice({ order: 0, status: 'approved', commit })];
+      const slice = aSlice({ order: 1 });
+      await run(implementSlice, slice, earlier);
+
+      const outcome = await run(reviewSlice, slice, earlier);
+
+      const lines = agent.calls.at(-1)?.prompt.split('\n');
+      expect(lines).toContain(`- ${source}:2: ${suppression}`);
+      expect(lines).toContain(`- ${spec}:2: ${skipped}`);
+      expect(lines?.filter((line) => line.includes('process.exit'))).toEqual([]);
+      expect(outcome).toEqual({ type: 'approved' });
+    });
+
+    it('shows the combined review of a single-slice run the same added lines', async () => {
+      const source = `src/${faker.string.uuid()}.ts`;
+      const suppression = '// @ts-expect-error';
+      const { run, agent } = await setup({
+        implementer: [{ files: { [source]: `${faker.lorem.sentence()}\n${suppression}\n` } }],
+        reviewer: [approval()],
+        state: { phase: 'slices' },
+      });
+      await run(implementSlice, aSlice());
+
+      const outcome = await run(reviewSlice, aSlice());
+
+      expect(agent.calls.at(-1)?.prompt.split('\n')).toContain(`- ${source}:2: ${suppression}`);
+      expect(outcome).toMatchObject({ type: 'approved', completion: expect.any(Object) });
+    });
+
+    it("sends the slice back with the reviewer's own feedback when it rejects an added suppression", async () => {
+      const feedback = faker.lorem.paragraph();
+      const { run } = await setup({
+        implementer: [{ files: { [`${faker.string.uuid()}.ts`]: '/* eslint-disable */\n' } }],
+        reviewer: [rejection(feedback)],
+      });
+      await run(implementSlice, aSlice());
+
+      expect(await run(reviewSlice, aSlice())).toEqual({ type: 'changesRequested', feedback });
+    });
+
+    it('fails when it cannot read what the slice changed, without asking the reviewer', async () => {
+      const failure = new GitCommandFailed({
+        message: faker.lorem.sentence(),
+        command: 'git diff',
+        output: faker.lorem.sentence(),
+      });
+      const { attempt, agent, workspace } = await setup({ state: { phase: 'slices' } });
+      workspace.failNextReviewDiff(failure);
+
+      const result = await attempt(reviewSlice, aSlice());
+
+      expect(result.isErr() && result.error).toBe(failure);
+      expect(agent.calls).toHaveLength(0);
     });
 
     it('turns the verdict into an approval, a change request or a rule fix request', async () => {

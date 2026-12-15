@@ -1,12 +1,13 @@
 // Stryker disable StringLiteral: prompt wording is not under test
 import type { ChangedFile } from '../domain/protected-paths.js';
+import type { AddedLine, ReviewEvidence } from '../domain/review-evidence.js';
 import { earlierFeedback, type Slice, type VerificationRecord } from '../domain/slice.js';
 import { jigOwnsVerification } from './verify-ownership.js';
 
 export interface CombinedReviewInput {
   slice: Slice;
   range: string;
-  protectedChanges: readonly ChangedFile[];
+  evidence: ReviewEvidence;
   request: string;
   plan: string;
 }
@@ -165,22 +166,12 @@ export function verifyFailedFeedback(command: string, output: string): string {
 const VERIFY_OUTPUT_TAIL = 3000;
 
 /** `range` is a git revision range holding exactly this slice's commits, e.g. `<start>..HEAD`. */
-export function reviewPrompt(
-  slice: Slice,
-  range: string,
-  protectedChanges: readonly ChangedFile[],
-): string {
-  return [...sliceReviewSections(slice, range, protectedChanges), ...reviewReplyFormat()].join(
-    '\n',
-  );
+export function reviewPrompt(slice: Slice, range: string, evidence: ReviewEvidence): string {
+  return [...sliceReviewSections(slice, range, evidence), ...reviewReplyFormat()].join('\n');
 }
 
 /** What every slice review covers, shared by the ordinary one and the combined one. */
-function sliceReviewSections(
-  slice: Slice,
-  range: string,
-  protectedChanges: readonly ChangedFile[],
-): string[] {
+function sliceReviewSections(slice: Slice, range: string, evidence: ReviewEvidence): string[] {
   return [
     'You are the review step of an automated SDLC pipeline.',
     `This slice's change is exactly the commits in \`${range}\` — review all of them together`,
@@ -192,7 +183,8 @@ function sliceReviewSections(
     `Description: ${slice.description}`,
     '',
     ...recordedVerificationSection(slice.verification, range),
-    ...protectedChangesSection(protectedChanges),
+    ...protectedChangesSection(evidence.protectedChanges),
+    ...disablingLinesSection(evidence.disablingLines),
     '',
     'Decide whether this slice is ready to merge as-is.',
     'Reject the slice if it is not a self-explanatory, standalone deliverable — for example,',
@@ -252,6 +244,21 @@ function protectedChangesSection(changes: readonly ChangedFile[]): string[] {
   ];
 }
 
+function disablingLinesSection(lines: readonly AddedLine[]): string[] {
+  if (lines.length === 0) return [];
+  return [
+    '',
+    'The commits under review added these lines, each with a marker that can switch a check off —',
+    'a lint, type, coverage or mutation suppression, or a skipped or focused test — as',
+    '`file:line: text`, at their place after the commits:',
+    ...lines.map(({ path, line, text }) => `- ${path}:${line}: ${text}`),
+    'For each line, confirm that the marker is needed and that it does not hide a problem the',
+    'slice brings in or weaken a check the repository relies on. A line that only names a marker,',
+    'for example in a string or in documentation, switches nothing off. If a confirmation fails',
+    'for a line, reject the slice with feedback naming that file and line.',
+  ];
+}
+
 function reviewReplyFormat(): string[] {
   return [
     '',
@@ -278,7 +285,7 @@ function codeVerdictInstructions(): string[] {
  */
 export function combinedReviewPrompt(input: CombinedReviewInput): string {
   return [
-    ...sliceReviewSections(input.slice, input.range, input.protectedChanges),
+    ...sliceReviewSections(input.slice, input.range, input.evidence),
     ...wholeRequestSections(input),
     ...combinedReplyFormat(),
   ].join('\n');
