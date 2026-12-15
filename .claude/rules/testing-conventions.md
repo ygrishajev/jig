@@ -56,6 +56,7 @@ paths:
 - **Random data is the point.** It is what stops a spec quietly depending on a value nobody chose. When it makes a test fail, the test was over-specified — fix the test, do not pin the builder.
 - **Pin what the behaviour is about.** Ordering slices means the orders are explicit. A review cap means `reviewCycles` and the cap are explicit. Everything else stays generated.
 - **Generated ids must be valid and distinct.** Slice and run ids must match `^[a-z0-9-]+$`; build them with the shared `sliceId()` / `runId()` helpers rather than raw faker.
+- **A property draws every input from a fast-check arbitrary.** That includes what it hands a helper or builder, so fast-check can shrink a failure and replay its seed; faker never runs on a property path. Examples keep the faker builders.
 - **Re-run the suite a few times after touching a builder.** Random data that only passes on some seeds is a real failure, not noise.
 
 ## End-to-end

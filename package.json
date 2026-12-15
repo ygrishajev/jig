@@ -91,6 +91,7 @@
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-simple-import-sort": "^13.0.0",
     "eslint-plugin-sonarjs": "^4.2.2",
+    "fast-check": "^4.11.0",
     "husky": "^9.1.7",
     "jscpd": "^5.4.2",
     "knip": "^6.53.0",

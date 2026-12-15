@@ -1,4 +1,5 @@
 import { faker } from '@faker-js/faker';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { runId } from '../../tests/support/builders.js';
@@ -93,7 +94,53 @@ describe('newRunId', () => {
 
     expect(runIdSchema.safeParse(id).success).toBe(true);
   });
+
+  it('names every run with hyphen-joined lowercase words of at most 40 characters and an 8-hex suffix', () => {
+    fc.assert(
+      fc.property(requestText, fc.option(requestFile, { nil: undefined }), (text, file) => {
+        const id = newRunId({ text, file });
+
+        expect(runIdSchema.safeParse(id).success).toBe(true);
+        const suffixed = /^(.*)-[0-9a-f]{8}$/.exec(id);
+        expect(suffixed).not.toBeNull();
+        const name = suffixed?.[1] ?? '';
+        expect(name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+        expect(name.length).toBeLessThanOrEqual(40);
+      }),
+    );
+  });
 });
+
+const longName = fc
+  .array(
+    fc.oneof(fc.string({ unit: 'grapheme', minLength: 1 }), fc.stringMatching(/^[a-z]{1,15}$/)),
+    {
+      minLength: 5,
+      maxLength: 30,
+    },
+  )
+  .chain((words) => fc.constantFrom(' ', '-', '_', '').map((separator) => words.join(separator)));
+
+const nameText = fc.oneof(fc.string({ unit: 'grapheme' }), longName);
+
+const requestText = fc.oneof(
+  fc.string({ unit: 'grapheme' }),
+  fc
+    .tuple(
+      fc.string(),
+      fc.constantFrom('# ', '#\t', '#  '),
+      nameText,
+      fc.string({ unit: 'grapheme' }),
+    )
+    .map(([before, marker, heading, body]) => `${before}\n${marker}${heading}\n${body}`),
+);
+
+const requestFile = fc.oneof(
+  fc.string({ unit: 'grapheme' }),
+  fc
+    .tuple(fc.array(fc.stringMatching(/^[a-z0-9._-]{1,10}$/), { maxLength: 4 }), nameText)
+    .map(([directories, name]) => [...directories, `${name}.md`].join('/')),
+);
 
 function lowerWord() {
   return faker.string.alpha({ length: 6, casing: 'lower' });

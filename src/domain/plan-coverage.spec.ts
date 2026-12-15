@@ -1,9 +1,11 @@
 import { faker } from '@faker-js/faker';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { aPlannedSlice, aSlice, implementingPlanSteps } from '../../tests/support/builders.js';
 import { PlanNotCovered } from './errors.js';
 import { checkPlanCoverage, planStepOutcomes } from './plan-coverage.js';
+import { type PlannedSlice, type Slice, sliceFromPlan, sliceStatusSchema } from './slice.js';
 
 describe('checkPlanCoverage', () => {
   it('accepts slices whose references together cover every plan step', () => {
@@ -246,6 +248,16 @@ describe('checkPlanCoverage', () => {
     expect(second.isErr() ? second.error.message : '').toBe(message);
   });
 
+  it('returns success or PlanNotCovered for any plan and any slice descriptions', () => {
+    fc.assert(
+      fc.property(anyPlan, fc.array(aPlannedSliceDescribedBy(anyDescription)), (plan, slices) => {
+        const result = checkPlanCoverage(plan, slices);
+
+        expect(result.isOk() || result.error instanceof PlanNotCovered).toBe(true);
+      }),
+    );
+  });
+
   function setup(input: { steps?: number[] } = {}) {
     const steps = input.steps ?? [1];
     return { plan: planWithSteps(...steps), steps };
@@ -316,4 +328,189 @@ describe('planStepOutcomes', () => {
       { step: 2, line: 5 },
     ]);
   });
+
+  it('gives each heading exactly the slices whose references name its step', () => {
+    fc.assert(
+      fc.property(planWithClaims, ({ plan, headingSteps, claims }) => {
+        const outcomes = planStepOutcomes(
+          plan,
+          claims.map(({ slice }) => slice),
+        );
+
+        expect(outcomes.map((outcome) => outcome.step)).toEqual(headingSteps);
+        expect(outcomes.map((outcome) => outcome.claimants.map((slice) => slice.id))).toEqual(
+          headingSteps.map((step) =>
+            claims.filter(({ steps }) => steps.includes(step)).map(({ slice }) => slice.id),
+          ),
+        );
+      }),
+    );
+  });
 });
+
+/** Mostly small steps, so headings sit next to each other and a reference that reads one too many shows. */
+const stepNumber = fc.oneof(
+  { arbitrary: fc.integer({ min: 1, max: 15 }), weight: 4 },
+  { arbitrary: fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }), weight: 1 },
+);
+
+const unsafeNumber = fc
+  .bigInt({ min: BigInt(Number.MAX_SAFE_INTEGER) + 1n, max: 10n ** 25n })
+  .map(String);
+
+const sliceIdArbitrary = fc.stringMatching(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+
+const lineEnding = fc.constantFrom('\n', '\r\n');
+
+/** A plan line that is not a heading of any level, so it can never be read as a step. */
+const proseLine = fc.string().filter((line) => !line.trimStart().startsWith('#'));
+
+/** What follows a heading's step number: nothing, or a delimiter and a title. */
+const headingTitle = fc.oneof(
+  fc.constant(''),
+  fc
+    .tuple(fc.constantFrom(' — ', ': ', ' - ', ' '), fc.string())
+    .map(([delimiter, title]) => delimiter + title),
+);
+
+function stepHeading(step: fc.Arbitrary<string | number>) {
+  return fc
+    .tuple(
+      fc.constantFrom('##', '## '),
+      fc.constantFrom('Step', 'step', 'STEP'),
+      step,
+      headingTitle,
+    )
+    .map(([hashes, word, number, title]) => `${hashes} ${word} ${number}${title}`);
+}
+
+function planOf(lines: fc.Arbitrary<string[]>) {
+  return fc.tuple(lines, lineEnding).map(([parts, ending]) => parts.join(ending));
+}
+
+const anyPlan = fc.oneof(
+  fc.string({ unit: 'grapheme' }),
+  planOf(
+    fc.array(
+      fc.oneof(
+        proseLine,
+        stepHeading(fc.oneof(stepNumber, fc.constant(0), unsafeNumber)),
+        stepHeading(fc.string()),
+      ),
+    ),
+  ),
+);
+
+const referenceEnding = fc.tuple(
+  fc.constantFrom('.', ':', ';', '!', '?', ' —', ' ', ''),
+  fc.oneof(
+    fc.constant(''),
+    fc.string().map((prose) => ` ${prose}`),
+    fc.tuple(fc.string(), fc.string()).map(([first, second]) => ` ${first}\n\n${second}`),
+  ),
+);
+
+const referenceItem = fc.oneof(
+  stepNumber.map(String),
+  unsafeNumber,
+  fc.constant(''),
+  fc
+    .tuple(stepNumber, fc.integer({ min: -5, max: 2000 }))
+    .map(([start, span]) => `${start}-${start + span}`),
+  fc.tuple(unsafeNumber, stepNumber).map(([start, end]) => `${start}-${end}`),
+  fc.string(),
+);
+
+const referenceSeparator = fc.constantFrom(', ', ',', ' and ', ', and ', ' , ', 'and ');
+
+const malformedReference = fc
+  .tuple(
+    fc.constantFrom('Implements plan step ', 'Implements plan steps ', 'implements PLAN steps '),
+    fc.array(fc.tuple(referenceSeparator, referenceItem), { minLength: 1, maxLength: 6 }),
+    referenceEnding,
+  )
+  .map(
+    ([opening, items, [ending, prose]]) =>
+      `${opening}${items.map(([separator, item]) => separator + item).join('')}${ending}${prose}`,
+  );
+
+const anyDescription = fc.oneof(fc.string({ unit: 'grapheme' }), malformedReference);
+
+function aPlannedSliceDescribedBy(description: fc.Arbitrary<string>) {
+  return fc.record<PlannedSlice>({ id: sliceIdArbitrary, title: fc.string(), description });
+}
+
+/**
+ * A well-formed reference to `steps`: consecutive steps may fold into a range, items are joined by
+ * any separator the grammar allows, and any ending punctuation and prose follow.
+ */
+function referenceTo(steps: readonly number[]) {
+  const ordered = [...steps].sort((a, b) => a - b);
+  return fc
+    .tuple(
+      fc.array(fc.boolean(), { minLength: ordered.length, maxLength: ordered.length }),
+      fc.array(fc.constantFrom(', ', ',', ' and ', ', and '), {
+        minLength: ordered.length,
+        maxLength: ordered.length,
+      }),
+      fc.constantFrom('-', '–', ' - '),
+      fc.constantFrom('Implements plan step ', 'Implements plan steps ', 'IMPLEMENTS plan steps '),
+      fc.constantFrom('.', ':', ';', '!', '?', ' —'),
+      fc.oneof(
+        fc.constant(''),
+        fc.string().map((prose) => ` ${prose}`),
+      ),
+    )
+    .map(([folds, separators, dash, opening, ending, prose]) => {
+      const items = foldedRanges(ordered, folds).map(([start, end]) =>
+        start === end ? `${start}` : `${start}${dash}${end}`,
+      );
+      const list = items.map((item, index) => (index === 0 ? item : separators[index] + item));
+      return `${opening}${list.join('')}${ending}${prose}`;
+    });
+}
+
+function foldedRanges(ordered: readonly number[], folds: readonly boolean[]): [number, number][] {
+  const ranges: [number, number][] = [];
+  ordered.forEach((step, index) => {
+    const last = ranges.at(-1);
+    if (last && folds[index] && step === last[1] + 1) last[1] = step;
+    else ranges.push([step, step]);
+  });
+  return ranges;
+}
+
+/**
+ * A plan whose first heading no slice claims, so a parser that reads a step into a reference it
+ * does not name shows up as an extra claimant.
+ */
+const planWithClaims = fc
+  .uniqueArray(stepNumber, { minLength: 2, maxLength: 12 })
+  .chain((headingSteps) => {
+    const claimable = headingSteps.slice(1);
+    const claim = fc.subarray(claimable, { minLength: 1 }).chain((steps) =>
+      fc
+        .record({
+          planned: aPlannedSliceDescribedBy(referenceTo(steps)),
+          order: fc.nat(),
+          status: fc.constantFrom(...sliceStatusSchema.options),
+        })
+        .map(({ planned, order, status }) => ({
+          steps,
+          slice: { ...sliceFromPlan(planned, order), status } satisfies Slice,
+        })),
+    );
+    const sections = fc.tuple(
+      fc.array(proseLine, { maxLength: 3 }),
+      ...headingSteps.map((step) =>
+        fc
+          .tuple(stepHeading(fc.constant(step)), fc.array(proseLine, { maxLength: 2 }))
+          .map(([heading, prose]) => [heading, ...prose]),
+      ),
+    );
+    return fc.record({
+      plan: planOf(sections.map((lines) => lines.flat())),
+      headingSteps: fc.constant(headingSteps),
+      claims: fc.array(claim, { maxLength: 6 }),
+    });
+  });
