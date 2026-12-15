@@ -1,8 +1,8 @@
 {
   "runId": "tell-the-reviewer-when-a-slice-switches-396ba4b2",
-  "revision": 20,
+  "revision": 21,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:26:36.185Z",
+  "savedAt": "2026-12-15T18:27:20.122Z",
   "baseBranch": "main",
   "request": "# Tell the reviewer when a slice switches off a check in code\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nA slice can add a line that switches off a check. The reviewer then sees that line with its file and line number. The reviewer sees it in two reviews: the slice review, and the combined review that a single-slice run gets. The multi-slice final check stays as it is. The reviewer treats the line like a change to a protected file. It accepts the line only when the slice's description requires that line. Otherwise, it rejects the slice with feedback that names the file and line.\n\nThese count as switching off a check: `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `Stryker disable`, and a skipped or focused test (`.skip(`, `.only(`, `xit(`, `xdescribe(`, `fit(`). Only lines that the slice adds count. They count in any file, new files included. `xit(`, `xdescribe(` and `fit(` count only when the character before them is not a letter, digit, `_`, `$` or `.`. So `process.exit(`, `benefit(` and `obj.fit(` are not hits.\n\nFlagging informs the reviewer. It does not refuse the slice.\n\n## Why\n\njig already points the reviewer at changes to test files and check configuration. So an agent cannot quietly weaken a check to make its work pass. That protection goes by file path. So today, a check switched off inside an ordinary source or spec file passes unnoticed.\n\nThe flag informs and does not refuse, because some requests legitimately need one of these lines. The reviewer can tell from the description whether this request does. A false hit costs the reviewer a look. A refusal on a false hit would stop the run.\n\n## Done when\n\n- [ ] a slice that adds `// eslint-disable-next-line` or `it.skip(` shows that line, with file and line number, in the reviewer's prompt for both review kinds\n- [ ] a slice that adds `process.exit(` shows no hit\n\n\nSource: https://github.com/ygrishajev/jig/issues/117\n",
   "merge": false,
@@ -44,7 +44,7 @@
       "title": "feat(review): deliver added-line findings through both review routes",
       "description": "Implements plan steps 1-2. Deliver destination-path, one-based line-number and exact-text evidence for added lines containing disabling markers through ordinary and combined review. Keep the typed reviewChangesSince report, parser selection and thin adapter, snapshot-based fake, pure marker classification, shared prompt evidence and consumer migration together. Use one resolved end commit and consistent rename detection; propagate Git and invalid-parser failures without calling a reviewer. Preserve identifier boundaries, one finding per added line, no path exemptions, and the narrow description-required exception for protected files. Findings remain review evidence: approval stays possible and rejection feedback passes through unchanged. Cover the specified marker cases, real-Git patch edge cases, both reviewer routes and review boundaries, including eslint-disable-next-line and it.skip with destination coordinates and process.exit as a non-hit. Inspect existing public, ownership and architecture references and correct affected statements in place. Run focused specs, Git integration coverage and required repository validation without mutation testing. Verify that reviewer schemas, verdict handling, final-check and publication policies, and target-repository write behavior remain unchanged.",
       "order": 0,
-      "status": "verifying",
+      "status": "in_review",
       "reviewCycles": 2,
       "hookFailures": 1,
       "verificationFailures": 1,
@@ -57,7 +57,35 @@
         "1. src/adapters/git/patch.ts:10: Compute withQuotedDestinations(patch) before Result.try, then wrap only parsePatch(normalizedPatch). The errors-as-values.md rule requires try to wrap only the third-party call; the current callback also wraps jig's normalization code and would translate its bugs or panics into GitCommandFailed.",
         "The verify command `npm run validate` failed in the sandbox for this slice's commits.\nFix what it reports. Its output:\n…ation path and line, however the patch prints it 819ms\n   ✓ GitWorkspace > reports no changes when the point is the head itself 563ms\n   ✓ GitWorkspace > fails when the point is not a commit 449ms\n   ✓ GitWorkspace > commits nothing when the worktree has no changes 453ms\n   ✓ GitWorkspace > leaves the host branch alone until work is saved, then carries it over with its SHA 653ms\n   ✓ GitWorkspace > commits what an agent left uncommitted inside the sandbox 594ms\n   ✓ GitWorkspace > reports the hooks' output when the repository's commit hooks reject the commit 463ms\n   ✓ GitWorkspace > takes an amended commit when the commit it replaces was not approved yet 804ms\n   ✓ GitWorkspace > follows the sandbox back to the approved commit when an agent undoes its work 659ms\n   ✓ GitWorkspace > refuses work that rewrites an approved commit and leaves the host branch as it was 733ms\n   ✓ GitWorkspace > refuses a sandbox that reports 'not a sha' as its head 572ms\n   ✓ GitWorkspace > refuses a sandbox that reports 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…' as its head 587ms\n   ✓ GitWorkspace > reports an ancestry failure after fetching the sandbox commits without moving the branch 589ms\n   ✓ GitWorkspace > runs none of the host repository hooks while importing 647ms\n   ✓ GitWorkspace > reads a file from the operator's repository, and nothing for one that is not there 464ms\n   ✓ GitWorkspace > aborts a conflicting merge and reports it as a failed merge 720ms\n   ✓ GitWorkspace > leaves agent commits and jig's merge commit unsigned by default 710ms\n   ✓ GitWorkspace > signs the run branch with the repository setup at the merge when asked to 692ms\n   ✓ GitWorkspace > merges a signed tip again after an earlier merge attempt stopped 730ms\n   ✓ GitWorkspace > stops with a failed merge when signing fails, leaving the run branch as it was 666ms\n   ✓ GitWorkspace > reports git status failing in the sandbox without moving the host branch 462ms\n   ✓ GitWorkspace > reports git add failing in the sandbox without moving the host branch 463ms\n   ✓ GitWorkspace > reports git rev-parse failing in the sandbox without moving the host branch 462ms\n   ✓ GitWorkspace > reports git bundle failing in the sandbox without moving the host branch 477ms\n   ✓ GitWorkspace > passes on a sandbox that cannot run git at all 463ms\n   ✓ GitWorkspace > copies nothing out when the sandbox has nothing new 651ms\n   ✓ GitWorkspace > removes its copy of the bundle after importing 710ms\n   ✓ GitWorkspace > refuses to merge with no approved commit, or one the repository does not have 673ms\n   ✓ GitWorkspace > signs the merge commit too when asked to 811ms\n   ✓ GitWorkspace > can sign and merge after an earlier signing attempt failed 770ms\n   ✓ GitWorkspace > names the run and base branch when the merge is refused 630ms\n\n Test Files  32 passed (32)\n      Tests  241 passed (241)\n   Start at  18:23:55\n   Duration  22.86s (transform 1.77s, setup 0ms, collect 9.33s, tests 148.11s, environment 2ms, prepare 963ms)"
       ],
-      "lastFeedback": "The verify command `npm run validate` failed in the sandbox for this slice's commits.\nFix what it reports. Its output:\n…ation path and line, however the patch prints it 819ms\n   ✓ GitWorkspace > reports no changes when the point is the head itself 563ms\n   ✓ GitWorkspace > fails when the point is not a commit 449ms\n   ✓ GitWorkspace > commits nothing when the worktree has no changes 453ms\n   ✓ GitWorkspace > leaves the host branch alone until work is saved, then carries it over with its SHA 653ms\n   ✓ GitWorkspace > commits what an agent left uncommitted inside the sandbox 594ms\n   ✓ GitWorkspace > reports the hooks' output when the repository's commit hooks reject the commit 463ms\n   ✓ GitWorkspace > takes an amended commit when the commit it replaces was not approved yet 804ms\n   ✓ GitWorkspace > follows the sandbox back to the approved commit when an agent undoes its work 659ms\n   ✓ GitWorkspace > refuses work that rewrites an approved commit and leaves the host branch as it was 733ms\n   ✓ GitWorkspace > refuses a sandbox that reports 'not a sha' as its head 572ms\n   ✓ GitWorkspace > refuses a sandbox that reports 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…' as its head 587ms\n   ✓ GitWorkspace > reports an ancestry failure after fetching the sandbox commits without moving the branch 589ms\n   ✓ GitWorkspace > runs none of the host repository hooks while importing 647ms\n   ✓ GitWorkspace > reads a file from the operator's repository, and nothing for one that is not there 464ms\n   ✓ GitWorkspace > aborts a conflicting merge and reports it as a failed merge 720ms\n   ✓ GitWorkspace > leaves agent commits and jig's merge commit unsigned by default 710ms\n   ✓ GitWorkspace > signs the run branch with the repository setup at the merge when asked to 692ms\n   ✓ GitWorkspace > merges a signed tip again after an earlier merge attempt stopped 730ms\n   ✓ GitWorkspace > stops with a failed merge when signing fails, leaving the run branch as it was 666ms\n   ✓ GitWorkspace > reports git status failing in the sandbox without moving the host branch 462ms\n   ✓ GitWorkspace > reports git add failing in the sandbox without moving the host branch 463ms\n   ✓ GitWorkspace > reports git rev-parse failing in the sandbox without moving the host branch 462ms\n   ✓ GitWorkspace > reports git bundle failing in the sandbox without moving the host branch 477ms\n   ✓ GitWorkspace > passes on a sandbox that cannot run git at all 463ms\n   ✓ GitWorkspace > copies nothing out when the sandbox has nothing new 651ms\n   ✓ GitWorkspace > removes its copy of the bundle after importing 710ms\n   ✓ GitWorkspace > refuses to merge with no approved commit, or one the repository does not have 673ms\n   ✓ GitWorkspace > signs the merge commit too when asked to 811ms\n   ✓ GitWorkspace > can sign and merge after an earlier signing attempt failed 770ms\n   ✓ GitWorkspace > names the run and base branch when the merge is refused 630ms\n\n Test Files  32 passed (32)\n      Tests  241 passed (241)\n   Start at  18:23:55\n   Duration  22.86s (transform 1.77s, setup 0ms, collect 9.33s, tests 148.11s, environment 2ms, prepare 963ms)",
+      "verification": {
+        "command": "npm run validate",
+        "observed": {
+          "before": {
+            "host": {
+              "commit": "81245cdb8096545ecc7ac4f2318c361323103407",
+              "tree": "7f9a8377b4663e670a7788607104e2b7b4fedd76",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "81245cdb8096545ecc7ac4f2318c361323103407",
+              "tree": "7f9a8377b4663e670a7788607104e2b7b4fedd76",
+              "clean": true
+            }
+          },
+          "after": {
+            "host": {
+              "commit": "81245cdb8096545ecc7ac4f2318c361323103407",
+              "tree": "7f9a8377b4663e670a7788607104e2b7b4fedd76",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "81245cdb8096545ecc7ac4f2318c361323103407",
+              "tree": "7f9a8377b4663e670a7788607104e2b7b4fedd76",
+              "clean": true
+            }
+          }
+        }
+      },
       "failedVerification": {
         "command": "npm run validate",
         "observed": {
@@ -92,7 +120,7 @@
           "truncated": true
         },
         "at": 5,
-        "passedSince": false
+        "passedSince": true
       },
       "rejectedReview": {
         "feedback": "1. src/adapters/git/patch.ts:10: Compute withQuotedDestinations(patch) before Result.try, then wrap only parsePatch(normalizedPatch). The errors-as-values.md rule requires try to wrap only the third-party call; the current callback also wraps jig's normalization code and would translate its bugs or panics into GitCommandFailed.",
