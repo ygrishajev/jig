@@ -1,8 +1,8 @@
 {
   "runId": "one-way-to-handle-errors-c2b229e0",
-  "revision": 10,
+  "revision": 11,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T21:12:17.380Z",
+  "savedAt": "2026-12-15T21:13:04.235Z",
   "baseBranch": "main",
   "request": "# One way to handle errors\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nWhere jig does the same thing in more than one place, it does it one way. An agent that copies existing code then copies the right pattern. This applies to three things:\n\n- **Reading a file from the operator's repository.** A file that is not there is \"nothing there\". A file that is there but cannot be read is a failure, not \"nothing there\". The failure names the path and the cause. Lack of permission is one example of a cause.\n- **Reading the metrics log.** The code wraps a line that is not valid JSON the house way, instead of catching it and turning it into nothing. jig still reports the log as corrupt, and the message still names the line number. The rest of the message text may change.\n- **A step or a run that crashes.** The run and each step record a crash the same way, as today:\n  1. Find the root cause.\n  2. Publish the failure event.\n  3. Stop the process as a bug.\n\n  One piece of code does this for both. The published events do not change.\n\nAn operator sees one change, for a pull request template that exists but cannot be read. In that case the run stops at the describing step and says which file and why. jig no longer quietly uses its default template in that case. The operator fixes the file and resumes the run with its id. A template that is missing keeps today's behaviour: jig tries the next location, then uses its default. A describer agent that fails keeps today's behaviour too: the run still gets a description.\n\nIn its pull request description section, `docs/operations.md` says two things:\n\n- a template that exists but cannot be read stops the run at the describing step\n- the operator fixes the file and resumes with `--id`\n\n## Why\n\nAgents treat existing code as the pattern to follow. Two adapters swallow every error and return nothing, instead of using `Result.try`. The run engine contains the crash handling twice.\n\nReading an unreadable template as \"no template\" hides the operator's broken file. jig then publishes the pull request with its default template, and nobody learns why. Stopping costs one resume. Skipping to the next template location or to the default would hide the same mistake.\n\nOne test checks the unreadable-file case by removing read permission. That test fails when the tests run as root, because root reads any file. So that test skips itself under root.\n\n## Done when\n\n- [ ] a run whose pull request template exists but cannot be read stops at the describing step. The message names the file. The run resumes with `--id` once the file is readable.\n- [ ] a run with no pull request template still gets one built from jig's default\n- [ ] a metrics log with an invalid line is still reported as corrupt, naming the line\n- [ ] `grep -nE '\\} catch' src/adapters/local-store/metrics-log.ts` finds nothing, and `grep -c 'catch (error)' src/flow/engine.ts` prints 1\n- [ ] `docs/operations.md` states that an unreadable pull request template stops the run at the describing step\n\n\nSource: https://github.com/ygrishajev/jig/issues/122\n",
   "merge": false,
@@ -46,15 +46,16 @@
       "order": 0,
       "status": "pending",
       "reviewCycles": 0,
-      "hookFailures": 0,
+      "hookFailures": 1,
       "verificationFailures": 0,
       "emptyAttempts": 0,
       "ruleFixCycles": 1,
       "feedbackHistory": [
-        "1. src/app/run-flow.spec.ts:436–440: Follow testing-conventions.md's “Start from the state under test” rule. Seed a persisted describing state with an approved slice and matching fake workspace commit, instead of running implementation, review and final-check first. Retain the assertions for the fatal failure, saved describing phase, no describer call or merge, and successful resume. All five protected-file changes are required and preserve existing checks. Recorded validation passed; the focused permission test also passed as non-root without skipping."
+        "1. src/app/run-flow.spec.ts:436–440: Follow testing-conventions.md's “Start from the state under test” rule. Seed a persisted describing state with an approved slice and matching fake workspace commit, instead of running implementation, review and final-check first. Retain the assertions for the fatal failure, saved describing phase, no describer call or merge, and successful resume. All five protected-file changes are required and preserve existing checks. Recorded validation passed; the focused permission test also passed as non-root without skipping.",
+        "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\ntest(app): start the template read failure run from a saved describing state\n\nReview feedback on src/app/run-flow.spec.ts asked the template read\nfailure test to follow testing-conventions.md's \"Start from the state\nunder test\" rule. The test drove the run through implementation, review\nand the final check before it reached describing.\n\nThe test now saves a describing run to the in-memory store and starts\nfrom it. The run has an approved slice whose commit is the fake\nworkspace's host commit. setup returns the store so the test can save\nthat state. The test keeps its assertions: the run stops with the same\nRepoFileReadFailed, the saved run stays at describing, the describer is\nnot called and no merge is tried. After the repair, the resumed run\nfinishes as done and merges.\n\nThe host commit is needed. Without it, the fake run branch matches its\nbase, so isRunBranchMerged reports the branch as merged and the\nno-merge check would pass for the wrong reason.\n\nsrc/app/run-flow.spec.ts passes: 34 tests.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)"
       ],
       "commit": "3afed529c5bedd5a916c590b6c2fe6a078e46b82",
-      "lastFeedback": "1. src/app/run-flow.spec.ts:436–440: Follow testing-conventions.md's “Start from the state under test” rule. Seed a persisted describing state with an approved slice and matching fake workspace commit, instead of running implementation, review and final-check first. Retain the assertions for the fatal failure, saved describing phase, no describer call or merge, and successful resume. All five protected-file changes are required and preserve existing checks. Recorded validation passed; the focused permission test also passed as non-root without skipping.",
+      "lastFeedback": "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\ntest(app): start the template read failure run from a saved describing state\n\nReview feedback on src/app/run-flow.spec.ts asked the template read\nfailure test to follow testing-conventions.md's \"Start from the state\nunder test\" rule. The test drove the run through implementation, review\nand the final check before it reached describing.\n\nThe test now saves a describing run to the in-memory store and starts\nfrom it. The run has an approved slice whose commit is the fake\nworkspace's host commit. setup returns the store so the test can save\nthat state. The test keeps its assertions: the run stops with the same\nRepoFileReadFailed, the saved run stays at describing, the describer is\nnot called and no merge is tried. After the repair, the resumed run\nfinishes as done and merges.\n\nThe host commit is needed. Without it, the fake run branch matches its\nbase, so isRunBranchMerged reports the branch as merged and the\nno-merge check would pass for the wrong reason.\n\nsrc/app/run-flow.spec.ts passes: 34 tests.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)",
       "rejectedReview": {
         "feedback": "1. src/app/run-flow.spec.ts:436–440: Follow testing-conventions.md's “Start from the state under test” rule. Seed a persisted describing state with an approved slice and matching fake workspace commit, instead of running implementation, review and final-check first. Retain the assertions for the fatal failure, saved describing phase, no describer call or merge, and successful resume. All five protected-file changes are required and preserve existing checks. Recorded validation passed; the focused permission test also passed as non-root without skipping.",
         "at": 1
@@ -87,7 +88,7 @@
       "feedbackHistory": []
     }
   ],
-  "diagnosticSequence": 1,
+  "diagnosticSequence": 2,
   "agentCalls": [
     {
       "id": "138d8a76-c888-4357-9cc1-ebe06162e45e",
@@ -217,6 +218,25 @@
           "input": 47690,
           "cacheRead": 317603,
           "output": 1512
+        }
+      }
+    },
+    {
+      "id": "d595f3de-0ff9-44e2-9512-dacaa00663ff",
+      "role": "implementer",
+      "agent": "claude",
+      "model": "opus",
+      "startedAt": "2026-12-15T21:12:20.553Z",
+      "durationMs": 43125,
+      "ending": "completed",
+      "usage": {
+        "costUsd": 0.38259319999999997,
+        "tokens": {
+          "input": 20,
+          "output": 3653,
+          "cacheRead": 339866,
+          "cacheWrite": 30185,
+          "reasoning": 1016
         }
       }
     }
