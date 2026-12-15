@@ -17,6 +17,7 @@ import {
   CommitImportRefused,
   CommitRejected,
   MergeFailed,
+  RepoFileReadFailed,
   type ReviewChanges,
   type SaveWorkFailure,
   type Workspace,
@@ -229,12 +230,18 @@ export class GitWorkspace implements Workspace {
     );
   }
 
-  async readRepoFile(relativePath: string): Promise<string | undefined> {
-    try {
-      return await readFile(path.join(this.options.repoRoot, relativePath), 'utf-8');
-    } catch {
-      return undefined;
-    }
+  async readRepoFile(
+    relativePath: string,
+  ): Promise<Result<string | undefined, RepoFileReadFailed>> {
+    const filePath = path.join(this.options.repoRoot, relativePath);
+    const read = await Result.tryPromise({
+      try: () => readFile(filePath, 'utf-8'),
+      catch: (cause) =>
+        new RepoFileReadFailed({ message: `Cannot read ${filePath}: ${messageOf(cause)}`, cause }),
+    });
+    return read.tryRecover((failure) =>
+      isMissingFile(failure.cause) ? Result.ok(undefined) : Result.err(failure),
+    );
   }
 
   collectFacts(): Promise<Result<WorkFacts, GitCommandFailed | SandboxUnavailable>> {
@@ -396,6 +403,11 @@ const REVIEW_DIFF_OPTIONS = [
   '--submodule=short',
   '--find-renames',
 ] as const;
+
+/** Only a path with nothing at it is absent; anything else in the way is a failure to report. */
+function isMissingFile(cause: unknown): boolean {
+  return cause instanceof Error && 'code' in cause && cause.code === 'ENOENT';
+}
 
 /** Leaves the operator's repository as it was; there is nothing to abort when git never started merging. */
 async function abortMergeInProgress(repoRoot: string): Promise<void> {

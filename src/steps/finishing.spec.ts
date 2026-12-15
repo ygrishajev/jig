@@ -1,4 +1,5 @@
 import { faker } from '@faker-js/faker';
+import { Result } from 'better-result';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -20,20 +21,35 @@ import type { RunSettings } from '../domain/settings.js';
 import type { Slice } from '../domain/slice.js';
 import type { RunStep } from '../flow/define-flow.js';
 import { AgentRunFailed } from '../ports/agent-session.js';
-import { MergeFailed, type Workspace } from '../ports/workspace.js';
+import { MergeFailed, RepoFileReadFailed, type Workspace } from '../ports/workspace.js';
 import { describePullRequest, mergeRunBranch } from './finishing.js';
 
 describe('describePullRequest', () => {
-  it("fills the repository's own pull request template", async () => {
+  it("fills the repository's own pull request template, found past the candidates that are not there", async () => {
     const template = `## ${faker.word.noun()}\n\n<!-- ${faker.lorem.sentence()} -->`;
     const body = faker.lorem.paragraphs();
     const { run, agent, writeRepoFile } = setup({ describer: { output: { body } } });
-    writeRepoFile('.github/pull_request_template.md', template);
+    writeRepoFile('pull_request_template.md', template);
 
     const outcome = (await run(describePullRequest)).unwrap();
 
     expect(agent.calls[0].prompt).toContain(template);
     expect(outcome.type === 'described' && outcome.body.startsWith(body)).toBe(true);
+  });
+
+  it('stops on a template it cannot read, before any later candidate or the describer', async () => {
+    const failure = new RepoFileReadFailed({ message: faker.lorem.sentence(), cause: undefined });
+    const { run, agent, workspace, writeRepoFile, makeUnreadable } = setup({
+      describer: { output: { body: faker.lorem.paragraphs() } },
+    });
+    makeUnreadable('.github/pull_request_template.md', failure);
+    writeRepoFile('.github/PULL_REQUEST_TEMPLATE.md', faker.lorem.paragraph());
+
+    const described = await run(describePullRequest);
+
+    expect(described.isErr() && described.error).toBe(failure);
+    expect(workspace.readRepoFile).toHaveBeenCalledOnce();
+    expect(agent.calls).toHaveLength(0);
   });
 
   it('falls back to its own description when the describer fails', async () => {
@@ -192,12 +208,19 @@ describe('describePullRequest', () => {
     const agent = new FakeAgentSession(faker.system.directoryPath());
     if (input.describer) agent.script('describer', input.describer);
     const files = new Map<string, string>();
+    const unreadable = new Map<string, RepoFileReadFailed>();
     const workspace = mock<Workspace>({
-      readRepoFile: vi.fn(async (relativePath: string) => files.get(relativePath)),
+      readRepoFile: vi.fn(async (relativePath: string) => {
+        const failure = unreadable.get(relativePath);
+        return failure ? Result.err(failure) : Result.ok(files.get(relativePath));
+      }),
     });
     return {
       agent,
+      workspace,
       writeRepoFile: (relativePath: string, contents: string) => files.set(relativePath, contents),
+      makeUnreadable: (relativePath: string, failure: RepoFileReadFailed) =>
+        unreadable.set(relativePath, failure),
       run: (step: RunStep<'describing'>) =>
         step({
           state: aRunStateIn('describing', input.state),

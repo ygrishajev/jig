@@ -44,6 +44,7 @@ import {
   CommitImportRefused,
   CommitRejected,
   MergeFailed,
+  RepoFileReadFailed,
   type Workspace,
 } from '../ports/workspace.js';
 import {
@@ -612,8 +613,10 @@ describe('runEngine', () => {
   );
 
   it('returns only fatal step failures and failures saving the run', () => {
-    expectTypeOf<FatalStepFailure>().toEqualTypeOf<LocalStateUnwritable>();
-    expectTypeOf<EngineFailure>().toEqualTypeOf<LocalStateUnwritable | RunStoreFailure>();
+    expectTypeOf<FatalStepFailure>().toEqualTypeOf<LocalStateUnwritable | RepoFileReadFailed>();
+    expectTypeOf<EngineFailure>().toEqualTypeOf<
+      LocalStateUnwritable | RepoFileReadFailed | RunStoreFailure
+    >();
   });
 
   it('ends the invocation when the run cannot be saved, failing where it was last saved', async () => {
@@ -818,6 +821,10 @@ const reactionTo: {
   LocalStateUnwritable: {
     reaction: 'aborts',
     failure: () => new LocalStateUnwritable({ ...aMessage(), path: faker.system.filePath() }),
+  },
+  RepoFileReadFailed: {
+    reaction: 'aborts',
+    failure: () => new RepoFileReadFailed({ ...aMessage(), cause: undefined }),
   },
 };
 

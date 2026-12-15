@@ -29,7 +29,7 @@ export interface Workspace {
   /** Where the run's work stands right now: the host's run branch and the sandbox clone beside it. */
   collectFacts(): Promise<Result<WorkFacts, GitCommandFailed | SandboxUnavailable>>;
   /** Reads a file from the operator's repository, relative to its root; undefined when absent. */
-  readRepoFile(relativePath: string): Promise<string | undefined>;
+  readRepoFile(relativePath: string): Promise<Result<string | undefined, RepoFileReadFailed>>;
   /**
    * Fails with `MergeFailed` when the branch's content is not what `approved` holds, the base
    * branch is not checked out, is dirty, or conflicts.
@@ -55,7 +55,24 @@ export interface ReviewChanges {
 
 /** Every failure a workspace method returns. */
 export type WorkspaceFailure =
-  SaveWorkFailure | MergeFailed | GitCommandFailed | RemoteUnavailable | SandboxUnavailable;
+  | SaveWorkFailure
+  | MergeFailed
+  | GitCommandFailed
+  | RemoteUnavailable
+  | SandboxUnavailable
+  | RepoFileReadFailed;
+
+/**
+ * A file in the operator's repository is there but cannot be read: a permission, a directory in its
+ * place. Treating it as absent would silently drop what the operator put there, so the run stops
+ * until they repair it; `cause` is what the filesystem reported.
+ */
+export class RepoFileReadFailed extends TaggedError('RepoFileReadFailed')<{
+  message: string;
+  cause: unknown;
+}> {
+  readonly kind = 'fatal' as const;
+}
 
 export class MergeFailed extends TaggedError('MergeFailed')<{ message: string }> {
   readonly kind = 'block' as const;

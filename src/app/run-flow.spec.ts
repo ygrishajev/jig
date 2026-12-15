@@ -48,6 +48,7 @@ import type { RunSettings } from '../domain/settings.js';
 import type { Slice } from '../domain/slice.js';
 import { runEngine } from '../flow/engine.js';
 import { AgentRunFailed, type ExecResult } from '../ports/agent-session.js';
+import { RepoFileReadFailed } from '../ports/workspace.js';
 import { runFlow } from './run-flow.js';
 
 describe('runFlow', () => {
@@ -425,6 +426,31 @@ describe('runFlow', () => {
       expect(workspace.merged).toBe(false);
     });
 
+    it('stops at describing on a template it cannot read, unmerged, and finishes once repaired and resumed', async () => {
+      const { agent, workspace, attemptRun, savedRun, run, callsOf } = await setup();
+      const failure = new RepoFileReadFailed({
+        message: faker.lorem.sentence(),
+        cause: undefined,
+      });
+      workspace.failNextRepoFileRead(failure);
+      agent.script('implementer', someWork());
+      agent.script('reviewer', approval(), fulfillment());
+      agent.script('describer', aDescription());
+
+      const stopped = await attemptRun(aRunStateIn('slices', { slices: [aSlice()], merge: true }));
+      const saved = await savedRun();
+
+      expect(stopped.isErr() && stopped.error).toBe(failure);
+      expect(saved.phase).toBe('describing');
+      expect(callsOf('describer')).toHaveLength(0);
+      expect(workspace.mergeAttempts).toBe(0);
+
+      const { status } = await run(saved);
+
+      expect(status).toBe('done');
+      expect(workspace.merged).toBe(true);
+    });
+
     it('finishes a blocked merge resumed under manual merging as done, without merging', async () => {
       const { run, phases, workspace } = await setup({ settings: { mergeMode: 'manual' } });
       const blocked = aRunStateIn('merging', {
@@ -545,7 +571,8 @@ describe('runFlow', () => {
       jigVersion: faker.system.semver(),
       startedAt: faker.date.recent().toISOString(),
     });
-    const run = async (state: RunState) => unwrap(await runEngine(runFlow, state, dependencies));
+    const attemptRun = (state: RunState) => runEngine(runFlow, state, dependencies);
+    const run = async (state: RunState) => unwrap(await attemptRun(state));
     const resumeInAFreshProcess = async (state: RunState) => {
       const freshCalls = new InMemoryPendingAgentCalls();
       agent.recordCallsTo(freshCalls);
@@ -589,6 +616,7 @@ describe('runFlow', () => {
       workspace,
       sandboxPath,
       start,
+      attemptRun,
       run,
       phases,
       callsOf,
