@@ -206,6 +206,7 @@ export class GitWorkspace implements Workspace {
       const nameStatus = yield* Result.await(this.diff(['--name-status', '-z'], start, end));
       const patch = yield* Result.await(this.diff(PATCH_FORMAT, start, end));
       return addedLinesIn(patch).map((addedLines) => ({
+        end,
         changedFiles: parseChangedFiles(nameStatus),
         addedLines,
       }));

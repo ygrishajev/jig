@@ -426,7 +426,7 @@ svg text{font-family:var(--sans)}
     ["Report the attempt", "implemented includes commit stats; a head equal to the approved start yields nothingChanged.", "domain"]
   ], { h: 70, gap: 20 });
   var cFReview = flowCv("sr", "Review a slice", "reviewSlice in src/steps/slice.ts; follows verification.", [
-    ["Review the slice range", "From the previous approved commit (or fork point) to HEAD; flag changed tests and validation settings, and list each added line that carries a check-disabling marker (src/domain/review-evidence.ts) by its file and line, in both the ordinary and the combined review.", "infra"],
+    ["Review the slice range", "From the previous approved commit (or fork point) to the tip resolved once for the review; flag changed tests and validation settings, and list each added line that carries a check-disabling marker (src/domain/review-evidence.ts) by its file and line, in both the ordinary and the combined review. Each must be required by the slice description.", "infra"],
     ["Whole-request evidence", "A single-slice run's review also judges the request and plan; the verdict is recorded bound to the exact work, verification, sources and settings.", "domain"],
     ["approved", "Approve, or verify again if the configured verification record is missing.", "domain"],
     ["changesRequested", "Return feedback to implementation and count an ordinary review cycle.", "fail"],

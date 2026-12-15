@@ -1,25 +1,26 @@
 import { type ChangedFile, protectedChanges } from './protected-paths.js';
 
-/** Everything the commits under review changed: each file and how, and every line they added. */
 export interface ReviewChanges {
+  end: string;
   changedFiles: ChangedFile[];
   addedLines: AddedLine[];
 }
 
-/** A line the reviewed commits added, where it stands after them: its file, its one-based number and its exact text. */
 export interface AddedLine {
   path: string;
   line: number;
   text: string;
 }
 
-/** What a reviewer must look at closely: protected files touched, and added lines that switch a check off. */
 export interface ReviewEvidence {
   protectedChanges: ChangedFile[];
   disablingLines: AddedLine[];
 }
 
-export function reviewEvidenceOf({ changedFiles, addedLines }: ReviewChanges): ReviewEvidence {
+export function reviewEvidenceOf({
+  changedFiles,
+  addedLines,
+}: Omit<ReviewChanges, 'end'>): ReviewEvidence {
   return {
     protectedChanges: protectedChanges(changedFiles),
     disablingLines: addedLines.filter(({ text }) => DISABLING_MARKER.test(text)),
@@ -55,6 +56,9 @@ const DISABLING_MARKERS = [
   'describe.skip',
   'describe.skipIf',
   'describe.only',
+  '.skip(',
+  '.skipIf(',
+  '.only(',
   'xit(',
   'xtest(',
   'xdescribe(',
@@ -85,11 +89,16 @@ const DISABLING_MARKERS = [
 
 /**
  * A marker counts only as a whole identifier: `xit(` inside `process.exit(` or `it.skip` inside
- * `submit.skip` is someone else's name, not a switch.
+ * `submit.skip` is someone else's name, not a switch. A marker that begins with a dot names a
+ * member, so any receiver may stand before it; one that ends in a bracket needs nothing after it.
  */
-const DISABLING_MARKER = new RegExp(
-  `(?<![\\w$.])(?:${DISABLING_MARKERS.map(escapedForRegExp).join('|')})(?![\\w$])`,
-);
+const DISABLING_MARKER = new RegExp(DISABLING_MARKERS.map(wholeMarkerPattern).join('|'));
+
+function wholeMarkerPattern(marker: string): string {
+  const before = marker.startsWith('.') ? '' : '(?<![\\w$.])';
+  const after = /[\w$]$/.test(marker) ? '(?![\\w$])' : '';
+  return `${before}${escapedForRegExp(marker)}${after}`;
+}
 
 function escapedForRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

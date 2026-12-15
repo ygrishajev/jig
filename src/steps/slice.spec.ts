@@ -124,7 +124,8 @@ describe('slice steps', () => {
       await run(reviewSlice, { ...slice, commit });
 
       const forkPoint = unwrap(await workspace.forkPoint());
-      expect(agent.calls.at(-1)?.prompt).toContain(`${forkPoint}..HEAD`);
+      const head = unwrap(await workspace.headCommit());
+      expect(agent.calls.at(-1)?.prompt).toContain(`${forkPoint}..${head}`);
     });
 
     it('reviews a later slice from where the one before it ended', async () => {
@@ -144,7 +145,8 @@ describe('slice steps', () => {
 
       await run(reviewSlice, slice, [unstarted, ...earlier]);
 
-      expect(agent.calls.at(-1)?.prompt).toContain(`${earlier[1].commit}..HEAD`);
+      const head = unwrap(await workspace.headCommit());
+      expect(agent.calls.at(-1)?.prompt).toContain(`${earlier[1].commit}..${head}`);
     });
 
     it('names the protected files the reviewed commits changed, and no others', async () => {
@@ -175,13 +177,43 @@ describe('slice steps', () => {
       expect(prompt).not.toContain(addedSpec);
     });
 
-    it('shows the reviewer each added line that switches a check off, where it stands after the slice', async () => {
+    it('shows the reviewer the switches every attempt at the slice added, and none an approved slice added', async () => {
+      const [approvedFile, firstFile, secondFile] = [1, 2, 3].map(
+        () => `src/${faker.string.uuid()}.ts`,
+      );
+      const approvedSwitch = '/* eslint-disable */';
+      const firstSwitch = '// @ts-expect-error';
+      const secondSwitch = `it.only('${faker.lorem.words()}', () => {});`;
+      const { run, agent, workspace } = await setup({
+        implementer: [
+          { files: { [approvedFile]: `${approvedSwitch}\n` } },
+          { files: { [firstFile]: `${firstSwitch}\n` } },
+          { files: { [secondFile]: `${faker.lorem.sentence()}\n${secondSwitch}\n` } },
+        ],
+        reviewer: [approval()],
+      });
+      await run(implementSlice, aSlice({ order: 0 }));
+      const commit = unwrap(await workspace.headCommit());
+      const earlier = [aSlice({ order: 0, status: 'approved', commit })];
+      const slice = aSlice({ order: 1 });
+      await run(implementSlice, slice, earlier);
+      await run(implementSlice, slice, earlier);
+
+      await run(reviewSlice, slice, earlier);
+
+      const lines = agent.calls.at(-1)?.prompt.split('\n');
+      expect(lines).toContain(`- ${firstFile}:1: ${firstSwitch}`);
+      expect(lines).toContain(`- ${secondFile}:2: ${secondSwitch}`);
+      expect(lines?.filter((line) => line.includes(approvedFile))).toEqual([]);
+    });
+
+    it('shows the combined review of a single-slice run each added switch where it stands after the slice', async () => {
       const source = `src/${faker.string.uuid()}.ts`;
       const spec = `src/${faker.string.uuid()}.spec.ts`;
       const [first, last] = [faker.lorem.sentence(), faker.lorem.sentence()];
       const suppression = '  // eslint-disable-next-line no-console';
       const skipped = `it.skip('${faker.lorem.words()}', () => {});`;
-      const { run, agent, workspace } = await setup({
+      const { run, agent } = await setup({
         implementer: [
           { files: { [source]: `${first}\n${last}\n` } },
           {
@@ -194,34 +226,16 @@ describe('slice steps', () => {
         reviewer: [approval()],
         state: { phase: 'slices' },
       });
-      await run(implementSlice, aSlice({ order: 0 }));
-      const commit = unwrap(await workspace.headCommit());
-      const earlier = [aSlice({ order: 0, status: 'approved', commit })];
-      const slice = aSlice({ order: 1 });
-      await run(implementSlice, slice, earlier);
+      const slice = aSlice();
+      await run(implementSlice, slice);
+      await run(implementSlice, slice);
 
-      const outcome = await run(reviewSlice, slice, earlier);
+      const outcome = await run(reviewSlice, slice);
 
       const lines = agent.calls.at(-1)?.prompt.split('\n');
       expect(lines).toContain(`- ${source}:2: ${suppression}`);
       expect(lines).toContain(`- ${spec}:2: ${skipped}`);
       expect(lines?.filter((line) => line.includes('process.exit'))).toEqual([]);
-      expect(outcome).toEqual({ type: 'approved' });
-    });
-
-    it('shows the combined review of a single-slice run the same added lines', async () => {
-      const source = `src/${faker.string.uuid()}.ts`;
-      const suppression = '// @ts-expect-error';
-      const { run, agent } = await setup({
-        implementer: [{ files: { [source]: `${faker.lorem.sentence()}\n${suppression}\n` } }],
-        reviewer: [approval()],
-        state: { phase: 'slices' },
-      });
-      await run(implementSlice, aSlice());
-
-      const outcome = await run(reviewSlice, aSlice());
-
-      expect(agent.calls.at(-1)?.prompt.split('\n')).toContain(`- ${source}:2: ${suppression}`);
       expect(outcome).toMatchObject({ type: 'approved', completion: expect.any(Object) });
     });
 
@@ -321,7 +335,7 @@ describe('slice steps', () => {
         const prompt = agent.calls.at(-1)?.prompt;
         expect(prompt).toContain(state.request);
         expect(prompt).toContain(docs.plan);
-        expect(prompt).toContain(`${start}..HEAD`);
+        expect(prompt).toContain(`${start}..${host.commit}`);
       });
 
       it('records the work a reviewer changed while it judged', async () => {

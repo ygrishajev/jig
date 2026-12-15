@@ -8,10 +8,15 @@ describe('reviewEvidenceOf', () => {
   it.each([
     ['a lint suppression for the next line', '// eslint-disable-next-line no-console'],
     ['a type-check suppression', '// @ts-expect-error the library types lag'],
+    ['a whole-file type-check suppression', '// @ts-nocheck'],
     ['a skipped test', "it.skip('reports the change', async () => {"],
     ['a conditionally skipped test', "it.skipIf(isWindows)('reads the file', () => {"],
     ['a focused test', "describe.only('review', () => {"],
-    ['an excluded test', "xit('runs later', () => {"],
+    ['an excluded test named by a variable', 'xit(testName, callback);'],
+    ['an excluded suite named by a variable', 'xdescribe(suiteName, callback);'],
+    ['a focused test named by a variable', 'fit(testName, callback);'],
+    ['a skipped test on any receiver', "suite.skip('case', callback);"],
+    ['a focused test on any receiver', "suite.only('case', callback);"],
     ['a mutation-testing exclusion', '// Stryker disable all'],
     ['a Python suppression', 'import os  # noqa: F401'],
   ])('reports an added line carrying %s at its destination path and line', (_kind, text) => {
@@ -22,9 +27,34 @@ describe('reviewEvidenceOf', () => {
   });
 
   it.each([
+    ['the start of the line', 'xit(testName, callback);'],
+    ['a space', '  fit(testName, callback);'],
+    ['a tab', '\txdescribe(suiteName, callback);'],
+    ['an opening bracket', 'wrap(xit(testName, callback));'],
+    ['a semicolon', 'setup();fit(testName, callback);'],
+    ['a comment slash', '//@ts-nocheck'],
+  ])('reports a marker that %s comes before', (_kind, text) => {
+    const { evidence, lineAt } = setup();
+    const added = lineAt(text);
+
+    expect(evidence([added]).disablingLines).toEqual([added]);
+  });
+
+  it.each([
+    ['a letter', 'benefit(person);'],
+    ['a digit', 'v2xit(testName);'],
+    ['an underscore', '_fit(testName);'],
+    ['a dollar sign', '$xdescribe(suiteName);'],
+    ['a dot', 'obj.fit(testName);'],
+  ])('leaves alone a marker that %s comes before', (_kind, text) => {
+    const { evidence, lineAt } = setup();
+
+    expect(evidence([lineAt(text)]).disablingLines).toEqual([]);
+  });
+
+  it.each([
     ['a call ending in the letters of an excluded test', 'process.exit(1);'],
     ['a member ending in a skipped test', 'form.submit.skip = true;'],
-    ['a call ending in a focused test', 'const size = outfit(person);'],
     ['a longer name beginning with a marker', "const eslint-disabled = 'no';"],
   ])('leaves alone an added line with %s', (_kind, text) => {
     const { evidence, lineAt } = setup();

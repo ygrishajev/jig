@@ -21,8 +21,8 @@ export interface Workspace {
   /** HEAD, with the size of everything committed after `since`. */
   summariseCommitsSince(since: string): Promise<Result<CommitSummary, GitCommandFailed>>;
   /**
-   * What the run branch changed from `start` to its tip: each file and how, and every line it
-   * added, at its destination path and one-based line number.
+   * What the run branch changed from `start` to the tip it resolved as `end`: each file and how,
+   * and every line it added, at its destination path and one-based line number.
    */
   reviewChangesSince(start: string): Promise<Result<ReviewChanges, GitCommandFailed>>;
   /** Where the run's work stands right now: the host's run branch and the sandbox clone beside it. */
