@@ -1,5 +1,7 @@
+import type { AgentProvider } from '@ai-hero/sandcastle';
 import { faker } from '@faker-js/faker';
-import { Result } from 'better-result';
+import { panic, Result } from 'better-result';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { unwrap } from '../../../tests/support/unwrap.js';
@@ -238,37 +240,140 @@ describe('SessionUsageAccountant', () => {
     });
   });
 
+  it('reports every rise of a session total once, across a fresh call and its resumes', async () => {
+    await fc.assert(
+      fc.asyncProperty(anyModel, anyThreadId, risingCalls, async (model, threadId, calls) => {
+        const { invoke } = propertySetup({ model });
+
+        const { recorded, final } = await runSuccessfulCalls(invoke, threadId, calls);
+
+        const reports = recorded.flatMap((call) => call.reported);
+        expect(recorded.map((call) => call.incomplete)).toStrictEqual(calls.map(() => false));
+        expect(recorded.map((call) => call.reported.length)).toStrictEqual(
+          calls.map((increments) => increments.length),
+        );
+        expect(sumOf(reports, 'cacheRead')).toBe(final.cachedInput);
+        expect(sumOf(reports, 'input') + sumOf(reports, 'cacheRead')).toBe(final.input);
+        expect(sumOf(reports, 'output')).toBe(final.output);
+      }),
+    );
+  });
+
+  it('stops counting a call at a fault, keeps what it accepted before and leaves the resume after it without usage', async () => {
+    await fc.assert(
+      fc.asyncProperty(anyModel, anyThreadId, faultedSession, async (model, threadId, session) => {
+        const { invoke } = propertySetup({ model });
+        const earlier = await runSuccessfulCalls(invoke, threadId, session.earlier);
+        const accepted = cumulativeTotals(session.acceptedBefore, earlier.final);
+        const lastAccepted = accepted.at(-1) ?? earlier.final;
+        const afterFault = cumulativeTotals(session.validAfter, lastAccepted);
+        const [resumeTotal] = cumulativeTotals(
+          [session.resumeIncrement],
+          afterFault.at(-1) ?? lastAccepted,
+        );
+
+        const affected = await invoke({
+          continues: session.earlier.length > 0,
+          lines: [
+            thread(threadId),
+            ...accepted.map(completion),
+            faultLine(session.fault, lastAccepted),
+            ...afterFault.map(completion),
+          ],
+        });
+        const resumed = await invoke({
+          continues: true,
+          lines: [thread(threadId), completion(resumeTotal)],
+        });
+
+        expect(affected).toStrictEqual({
+          reported: accepted.map((total, index) =>
+            increase([earlier.final, ...accepted][index], total),
+          ),
+          incomplete: accepted.length > 0,
+        });
+        expect(resumed).toStrictEqual({ reported: [], incomplete: false });
+      }),
+    );
+  });
+
   function setup() {
     const accountant = new SessionUsageAccountant();
-    const invoke = async (input: {
+    const invoke = (input: {
       lines: string[];
       provider?: 'codex' | 'claude';
       continues?: boolean;
       fails?: boolean;
-    }) => {
-      const reported: AgentUsage[] = [];
-      let incomplete = false;
-      const agent = unwrap(agentLauncher(input.provider ?? 'codex', faker.word.noun())).launch(
-        undefined,
-      );
-      await accountant.account(
-        { agent, continues: input.continues ?? false },
-        {
-          reported: (usage) => reported.push(usage),
-          tokensIncomplete: () => {
-            incomplete = true;
-          },
-        },
-        async (readLine) => {
-          for (const line of input.lines) readLine(line);
-          return input.fails ? Result.err(faker.lorem.sentence()) : Result.ok();
-        },
-      );
-      return { reported, incomplete };
-    };
+    }) =>
+      recordUsage(accountant, {
+        agent: launched(input.provider ?? 'codex', faker.word.noun()),
+        continues: input.continues ?? false,
+        lines: input.lines,
+        outcome: input.fails ? Result.err(faker.lorem.sentence()) : Result.ok(),
+      });
+    return { invoke };
+  }
+
+  /** Builds the same calls as `setup` from generated values only, so fast-check can replay them. */
+  function propertySetup(input: { model: string }) {
+    const accountant = new SessionUsageAccountant();
+    const agent = launched('codex', input.model);
+    const invoke = (call: { lines: string[]; continues: boolean }) =>
+      recordUsage(accountant, { agent, ...call, outcome: Result.ok() });
     return { invoke };
   }
 });
+
+type RecordedCall = Awaited<ReturnType<typeof recordUsage>>;
+
+/** A fresh call, then a resume for each further call, each reporting its rising session totals. */
+async function runSuccessfulCalls(
+  invoke: (call: { lines: string[]; continues: boolean }) => Promise<RecordedCall>,
+  threadId: string,
+  calls: Increment[][],
+) {
+  const recorded: RecordedCall[] = [];
+  let final = ZERO;
+  for (const [index, increments] of calls.entries()) {
+    const totals = cumulativeTotals(increments, final);
+    recorded.push(
+      await invoke({ continues: index > 0, lines: [thread(threadId), ...totals.map(completion)] }),
+    );
+    final = totals.at(-1) ?? final;
+  }
+  return { recorded, final };
+}
+
+async function recordUsage(
+  accountant: SessionUsageAccountant,
+  call: {
+    agent: AgentProvider;
+    continues: boolean;
+    lines: string[];
+    outcome: Result<void, string>;
+  },
+) {
+  const reported: AgentUsage[] = [];
+  let incomplete = false;
+  await accountant.account(
+    { agent: call.agent, continues: call.continues },
+    {
+      reported: (usage) => reported.push(usage),
+      tokensIncomplete: () => {
+        incomplete = true;
+      },
+    },
+    async (readLine) => {
+      for (const line of call.lines) readLine(line);
+      return call.outcome;
+    },
+  );
+  return { reported, incomplete };
+}
+
+function launched(provider: 'codex' | 'claude', model: string) {
+  return unwrap(agentLauncher(provider, model)).launch(undefined);
+}
 
 const ZERO: CodexTotal = { input: 0, cachedInput: 0, output: 0 };
 
@@ -322,4 +427,122 @@ function unrelated() {
 
 function claudeResult(input: number) {
   return JSON.stringify({ type: 'result', usage: { input_tokens: input } });
+}
+
+/** What a session total rose by in one completion: new cached and uncached input, and output. */
+interface Increment {
+  cachedInput: number;
+  uncachedInput: number;
+  output: number;
+}
+
+/** Small enough that a session of every generated call still totals safe integers. */
+const incrementCount = fc.oneof(
+  fc.constant(0),
+  fc.integer({ min: 1, max: Math.floor(Number.MAX_SAFE_INTEGER / 64) }),
+);
+
+const anyIncrement: fc.Arbitrary<Increment> = fc
+  .record({ cachedInput: incrementCount, uncachedInput: incrementCount, output: incrementCount })
+  .filter(({ cachedInput, uncachedInput, output }) => cachedInput + uncachedInput + output > 0);
+
+const callIncrements = fc.array(anyIncrement, { minLength: 1, maxLength: 4 });
+
+const risingCalls = fc.array(callIncrements, { minLength: 1, maxLength: 4 });
+
+const anyModel = fc.string({ minLength: 1 });
+
+const anyThreadId = fc.string({ minLength: 1 });
+
+const COUNTERS = ['output', 'uncachedInput', 'cachedInput'] as const;
+
+/**
+ * A fault in the stream: a total with one counter below the last accepted one, or a line that is
+ * not valid accounting.
+ */
+type Fault =
+  | { kind: 'falling'; counter: (typeof COUNTERS)[number]; drop: number }
+  | { kind: 'invalid'; line: string };
+
+const invalidLine = fc.oneof(
+  fc.string().map((text) => `{"type":"turn.completed","usage":${JSON.stringify(text)}`),
+  fc.constant(JSON.stringify({ type: 'turn.completed' })),
+  fc.integer({ max: -1 }).map((negative) =>
+    JSON.stringify({
+      type: 'turn.completed',
+      usage: { input_tokens: negative, cached_input_tokens: 0, output_tokens: 0 },
+    }),
+  ),
+  fc.constant(JSON.stringify({ type: 'thread.started' })),
+);
+
+const anyFault: fc.Arbitrary<Fault> = fc.oneof(
+  fc.record({
+    kind: fc.constant('falling' as const),
+    counter: fc.constantFrom(...COUNTERS),
+    drop: fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+  }),
+  fc.record({ kind: fc.constant('invalid' as const), line: invalidLine }),
+);
+
+/**
+ * Successful earlier calls, then a call that accepts some totals, meets a fault and goes on with
+ * valid totals, then a resume with a valid total. A total can only fall below one already reached,
+ * so a fall before the affected call accepts anything follows at least one earlier call.
+ */
+const faultedSession = fc
+  .record({
+    fault: anyFault,
+    acceptedBefore: fc.array(anyIncrement, { maxLength: 3 }),
+    validAfter: fc.array(anyIncrement, { minLength: 1, maxLength: 3 }),
+    resumeIncrement: anyIncrement,
+  })
+  .chain((affected) =>
+    fc
+      .array(callIncrements, {
+        minLength:
+          affected.fault.kind === 'falling' && affected.acceptedBefore.length === 0 ? 1 : 0,
+        maxLength: 3,
+      })
+      .map((earlier) => ({ ...affected, earlier })),
+  );
+
+function cumulativeTotals(increments: Increment[], start: CodexTotal = ZERO): CodexTotal[] {
+  const totals: CodexTotal[] = [];
+  let total = start;
+  for (const { cachedInput, uncachedInput, output } of increments) {
+    total = {
+      input: total.input + cachedInput + uncachedInput,
+      cachedInput: total.cachedInput + cachedInput,
+      output: total.output + output,
+    };
+    totals.push(total);
+  }
+  return totals;
+}
+
+function faultLine(fault: Fault, last: CodexTotal): string {
+  return fault.kind === 'invalid' ? fault.line : completion(fallen(last, fault));
+}
+
+/** `last` with one counter that is above zero lowered, starting the search at the chosen counter. */
+function fallen(last: CodexTotal, fault: Extract<Fault, { kind: 'falling' }>): CodexTotal {
+  const values = {
+    output: last.output,
+    uncachedInput: last.input - last.cachedInput,
+    cachedInput: last.cachedInput,
+  };
+  const start = COUNTERS.indexOf(fault.counter);
+  const counter =
+    [...COUNTERS.slice(start), ...COUNTERS.slice(0, start)].find(
+      (candidate) => values[candidate] > 0,
+    ) ?? panic('a fall needs a total above zero');
+  const drop = 1 + ((fault.drop - 1) % values[counter]);
+  if (counter === 'output') return { ...last, output: last.output - drop };
+  if (counter === 'uncachedInput') return { ...last, input: last.input - drop };
+  return { ...last, input: last.input - drop, cachedInput: last.cachedInput - drop };
+}
+
+function sumOf(reports: AgentUsage[], category: 'input' | 'cacheRead' | 'output') {
+  return reports.reduce((total, report) => total + (report.tokens[category] ?? 0), 0);
 }
