@@ -48,12 +48,13 @@ gh issue view 7 --json title,body -q '"# \(.title)\n\n\(.body)"' | jig run - --i
 Without `--id`, jig names a new run after the request's first `# heading`, or its file
 name, plus a random suffix. With a request and an existing id, it resumes only if the
 request matches the saved one. An id without a request must identify a saved run.
+Ids may contain lowercase letters, digits, and hyphens.
+Use the same `--config` and `--preset` when resuming.
+
 Pass `-` instead of a file to read the request from standard input. A piped request
 without a `# heading` is named `stdin-<random>`. jig refuses empty input, and refuses
 to read when standard input is a terminal. Resume a piped run with `--id` alone,
 or pipe the same request again with that id.
-Ids may contain lowercase letters, digits, and hyphens.
-Use the same `--config` and `--preset` when resuming.
 
 A run that finishes its work ends `done`. Under the default `mergeMode: "manual"`, jig
 describes the run and leaves its branch `jig/run/<id>` for you to review and merge. There
@@ -97,9 +98,11 @@ Git is the record of whether a run merged: jig keeps no merge history. Before me
 it checks whether the run branch is already in the base branch. The check finds a plain,
 squash, or rebase merge, including one on the base branch's remote that you have not
 pulled. If the branch is already in the base branch, the run finishes `done` without
-merging again. Automatic merging requires a clean operator working tree. Resolve conflicts
-or unrelated local changes before resuming a blocked merge. A blocked merge resumed under `mergeMode: "manual"` finishes `done` without
-merging.
+merging again.
+
+Automatic merging requires a clean operator working tree. Resolve conflicts or unrelated
+local changes before resuming a blocked merge. A blocked merge resumed under
+`mergeMode: "manual"` finishes `done` without merging.
 
 ## Implement a GitHub issue
 
@@ -117,8 +120,9 @@ Each invocation fetches the issue and uses its current title and body as the req
 Without `--id`, it starts a fresh run with its own branch and pull request, and logs the run id
 and the command that resumes it. `--id <id>` resumes that run when it exists and otherwise starts
 a new run with that id. jig refuses to resume a run whose saved request differs from the issue as
-it reads now, for example after someone edited the issue. It then publishes nothing. Omit `--id`
-to start a fresh run from the current issue. See
+it reads now, for example after someone edited the issue. It then publishes nothing.
+
+Omit `--id` to start a fresh run from the current issue. See
 [resuming issue runs](operations.md#github-issue-implementation) for repository requirements
 after an interruption.
 

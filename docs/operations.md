@@ -31,12 +31,14 @@ on a machine without the local report files.
 - **Whole run** (`wholeRun`): every agent call the run saved in its state, on any machine
   and in any invocation. It reports `calls`, `costUsd` and `tokens`. `costReported` and
   `tokensReported` give the number of calls that the `costUsd` and `tokens` totals cover.
-  `tokensIncomplete` gives how many of the calls in `tokens` hold an incomplete subtotal. Cost
-  and tokens are what the agents reported. jig does not estimate them. A total is absent, and
-  shown as unknown, when no call reported it, so unknown usage never reads as zero. A total
-  that only some calls reported names how many of them it covers. A total that holds
-  incomplete subtotals says how many calls are incomplete. `tokens` counts cached input once,
-  as cache reads.
+  `tokensIncomplete` gives how many of the calls in `tokens` hold an incomplete subtotal.
+
+  Cost and tokens are what the agents reported. jig does not estimate them. A total is absent,
+  and shown as unknown, when no call reported it, so unknown usage never reads as zero. A total
+  that only some calls reported names how many of them it covers. A total that holds incomplete
+  subtotals says how many calls are incomplete. `tokens` counts cached input once, as cache
+  reads.
+
 - **This machine** (`thisMachine`): `steps`, `retries`, `reviewRounds`, `slicesCommitted`,
   `linesChanged` and `durationMs`, from `metrics.jsonl` on the machine that reports them.
 
@@ -124,7 +126,9 @@ from the recorded run state alone, which the narrative cannot replace:
 Command errors exit nonzero. A run that loses its lock is one, and its `result.json` may
 describe an earlier invocation. Automation must inspect `result.json` as well as the
 exit code. See [outcomes and recovery](commands.md#outcomes-and-recovery) for the
-meaning of each status. A run that finishes its work writes `status: "done"` and
+meaning of each status.
+
+A run that finishes its work writes `status: "done"` and
 `complete: true`, whether jig merged its branch or left it for you. Ask Git whether
 `jig/run/<id>` is in the base branch when you must know.
 
