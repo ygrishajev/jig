@@ -1,16 +1,37 @@
 {
   "runId": "refactor-drop-the-docker-image-subclass-1995ea12",
+  "revision": 2,
+  "jigVersion": "1.12.9",
+  "savedAt": "2026-12-15T18:32:28.213Z",
+  "baseBranch": "main",
   "request": "# refactor: drop the Docker image subclass and the credentials file re-export\n\n**Treat this request as self-contained.** Everything that you need is below.\n\n## What\n\nTwo leftovers from the move of the Docker image logic and the credentials file come out of the code. jig behaves the same afterwards.\n\n- **The Docker image subclass goes.** `DockerImages` in `src/adapters/sandbox-image/docker-images.ts` only passes the real `docker` command to `DockerCommandImages`. The production wiring builds `DockerCommandImages` with the real `docker` command directly. Delete the subclass.\n- **The credentials file name has one home.** `src/adapters/local-store/credentials-content.ts` defines `CREDENTIALS_FILE`. `src/adapters/local-store/credentials-file.ts` re-exports it, and two modules import it from there. Every module imports it from `credentials-content.ts`. Delete the re-export.\n- **`parseCredentials` keeps its `parse` parameter.** It stays as it is.\n\n## Why\n\nA subclass that only fixes one constructor argument, and a re-export kept for an old import path, are indirections with no behaviour. Each one gives the next agent a second pattern to copy.\n\nThe `parse` parameter of `parseCredentials` looks like a test-only hook, but it is an injected whole dependency: the parser. The repository owner wants it kept as dependency injection, so a cleanup must not delete it.\n\n## Done when\n\n- [ ] `grep -rn \"DockerImages\\b\" src` finds no class named `DockerImages` and no use of it\n- [ ] `grep -rn \"from '.*credentials-file.js'\" src` finds no import of `CREDENTIALS_FILE`, and `credentials-file.ts` exports no `CREDENTIALS_FILE`\n- [ ] `parseCredentials` still takes its `parse` parameter\n\n\nSource: https://github.com/ygrishajev/jig/issues/159\n",
   "merge": false,
   "codePublication": "deferred",
-  "baseBranch": "main",
   "startingCommit": "2272f129caf68802c5bdf91aff73ab21a955eb0d",
-  "jigVersion": "1.12.9",
-  "revision": 1,
-  "savedAt": "2026-12-15T18:31:26.868Z",
-  "diagnosticSequence": 0,
-  "phase": "context",
+  "context": {
+    "classification": "refactor",
+    "repoSummary": "jig is a TypeScript ESM CLI with explicit dependency wiring in src/composition/. src/adapters/sandbox-image/docker-images.ts contains DockerImages, a constructor-only subclass of DockerCommandImages, and the real DockerCommand implementation using execa('docker', args, { input, all: true, reject: false }) with streamed output. productionImages in src/composition/runtime-wiring.ts currently constructs the subclass with environment.imageCache and debug logging; it must construct DockerCommandImages with the real command directly. docker-images.integration.spec.ts also uses the subclass and tests executable arguments, stdin, streaming, failed builds, and missing executables; docker-command-images.spec.ts tests the injected-command adapter. src/adapters/local-store/credentials-content.ts owns CREDENTIALS_FILE (.jig/.env). credentials-file.ts imports and re-exports it; consumers of that re-export are sandcastle/agents.ts, terminal/ask-for-credential.ts, and credentials-file.integration.spec.ts. These imports must point directly to credentials-content.ts while file-operation imports stay in credentials-file.ts. parseCredentials(text, parse = parseEnv) validates parser output with Zod and returns sanitized failures through better-result; credentials-content.spec.ts exercises injected parser failures and invalid output. Preserve this dependency injection unchanged. This is internal cleanup with no intended public behavior change. Relevant checks include unit and integration specs, typecheck, and repository validation."
+  },
   "slices": [],
-  "agentCalls": [],
+  "diagnosticSequence": 0,
+  "agentCalls": [
+    {
+      "id": "c2578443-a9e7-4f45-b731-fe47ee8ef478",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-15T18:32:11.219Z",
+      "durationMs": 16947,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 11319,
+          "cacheRead": 39352,
+          "output": 462
+        }
+      }
+    }
+  ],
+  "phase": "planning",
   "codeRevision": "2272f129caf68802c5bdf91aff73ab21a955eb0d"
 }
