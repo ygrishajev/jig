@@ -56,6 +56,10 @@
     "tell-the-reviewer-when-a-slice-switches-396ba4b2": {
       "number": 160,
       "url": "https://github.com/ygrishajev/jig/pull/160"
+    },
+    "refactor-drop-the-docker-image-subclass-1995ea12": {
+      "number": 161,
+      "url": "https://github.com/ygrishajev/jig/pull/161"
     }
   },
   "comments": {
