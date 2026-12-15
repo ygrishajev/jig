@@ -20,9 +20,12 @@ editing, specs included. They are rules, not suggestions, and they override your
 - `testing-conventions.md` — specs: `setup` not `beforeEach`, ports over module mocks, `mock<T>()`, fakes over stubs, faker-built data, what not to assert
 - [`docs-describe-current-behavior.md`](.claude/rules/docs-describe-current-behavior.md) — Markdown and HTML: present tense, history and rationale in the issue, link the authoritative source instead of copying it
 
-Two procedures are skills: `commit-pr` (committing, naming a branch, opening a PR) and
+Three procedures are skills: `commit-pr` (committing, naming a branch, opening a PR),
 `write-request` (a request file, a GitHub issue, or a prompt jig sends — the text is an agent's
-entire input).
+entire input) and `asd-ste100` (Simplified Technical English, in its STE-flavored mode, for a
+user-facing guide: `README.md`, `docs/README.md` and the guides it lists). `asd-ste100` is a
+vendored copy of [danyuchn/asd-ste100-skill](https://github.com/danyuchn/asd-ste100-skill) 0.4.1:
+update it from upstream, never edit it in place.
 
 ## Keep documents accurate
 

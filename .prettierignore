@@ -8,3 +8,4 @@ docs/*.html
 .agents/
 .sandcastle/
 *.timestamp-*.mjs
+.claude/skills/asd-ste100/

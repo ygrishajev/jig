@@ -99,7 +99,9 @@ import rules dependency lint enforces, and says where operations, lifetimes, def
 classes and borderline code live.
 
 Use the current guides and code for supported behavior. Changes to agent prompts and request files
-follow the [write-request procedure](.claude/skills/write-request/SKILL.md). For branches,
+follow the [write-request procedure](.claude/skills/write-request/SKILL.md). Changes to the
+user-facing guides follow the [asd-ste100 skill](.claude/skills/asd-ste100/SKILL.md) in its
+STE-flavored mode. For branches,
 commits, and pull requests, follow [commit-pr](.claude/skills/commit-pr/SKILL.md).
 
 ## Releases
