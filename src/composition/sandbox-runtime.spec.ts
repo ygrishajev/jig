@@ -1,10 +1,9 @@
 import { faker } from '@faker-js/faker';
 import { Result } from 'better-result';
-import type { Logger } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { aJigConfig, runId } from '../../tests/support/builders.js';
+import { aJigConfig, everyStepOn, runId } from '../../tests/support/builders.js';
 import {
   FakeAgentSession,
   InMemoryConfigSource,
@@ -14,7 +13,10 @@ import { recordingTelemetry } from '../../tests/support/recording-telemetry.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { createConsoleLogger } from '../adapters/logging/create-logger.js';
+import { DockerCommandImages } from '../adapters/sandbox-image/docker-command-images.js';
+import { latestAgentVersions } from '../adapters/sandbox-image/latest-agent-versions.js';
 import { parseEnvironment } from '../config/environment.js';
+import { SandboxCredentialsInvalid } from '../ports/agent-session.js';
 import type { SandboxImages } from '../ports/sandbox-images.js';
 import type { InvocationTelemetry } from './runtime-wiring.js';
 import { sandboxRuntimeFactory, type SandboxRuntimeWiring } from './sandbox-runtime.js';
@@ -30,17 +32,40 @@ describe('sandboxRuntimeFactory', () => {
     expect(sandbox.image.recipe.image).toBe(config.sandboxImage);
   });
 
-  it('opens each throwaway sandbox with the config and environment that sandbox was built for', async () => {
-    const { runtime, openSession } = await setup();
+  it('opens each throwaway sandbox with the config and environment that sandbox was built for, logging its events to the console', async () => {
+    const { runtime, openSession, consoleLines } = await setup();
     const first = { config: aJigConfig(), environment: anEnvironment() };
     const second = { config: aJigConfig(), environment: anEnvironment() };
     const firstSandbox = runtime.sandboxFor(first);
     runtime.sandboxFor(second);
+    const run = aRun();
 
-    await firstSandbox.throwaway.open(aRun(), null);
+    await firstSandbox.throwaway.open(run, null);
+    openSession.mock.calls[0]?.[1].events.publish({
+      type: 'runResumed',
+      runId: run.runId,
+      phase: 'context',
+    });
 
     expect(openSession.mock.calls[0]?.[0]).toMatchObject(first);
     expect(openSession.mock.calls[0]?.[1].setupCommand).toBeNull();
+    expect(consoleLines()).toEqual([
+      expect.objectContaining({ event: 'runResumed', runId: run.runId }),
+    ]);
+  });
+
+  it('builds images with docker, asks npm for agent versions and opens sandboxes with sandcastle unless told otherwise', async () => {
+    const { runtime } = await setup({ productionSandboxes: true });
+
+    const sandbox = runtime.sandboxFor({
+      config: aJigConfig({ ...everyStepOn() }),
+      environment: unwrap(parseEnvironment({}, faker.system.directoryPath())),
+    });
+    const opened = await sandbox.throwaway.open(aRun(), null);
+
+    expect(sandbox.image.images).toBeInstanceOf(DockerCommandImages);
+    expect(sandbox.image.latestVersions).toBe(latestAgentVersions);
+    expect(opened.isErr() && opened.error).toBeInstanceOf(SandboxCredentialsInvalid);
   });
 
   it('shares one console log across the runtime and every sandbox', async () => {
@@ -81,22 +106,25 @@ describe('sandboxRuntimeFactory', () => {
     expect(recording.timeline).toEqual(['record', 'shutdown', 'shut down']);
   });
 
-  async function setup(input: { telemetry?: InvocationTelemetry } = {}) {
+  async function setup(
+    input: { telemetry?: InvocationTelemetry; productionSandboxes?: boolean } = {},
+  ) {
     const repoRoot = await tempDirectory('jig-sandbox-runtime-');
     const openSession = vi.fn<SandboxRuntimeWiring['openSession']>(async () =>
       Result.ok(new FakeAgentSession(repoRoot)),
     );
     const images = mock<SandboxImages>();
-    const consoleLog = vi.fn<SandboxRuntimeWiring['consoleLog']>((format, level, exported) => {
-      return exported
-        ? createConsoleLogger(format, level, { console: { write: () => {} }, exported })
-        : mock<Logger>();
-    });
+    const written: string[] = [];
+    const consoleLog = vi.fn<SandboxRuntimeWiring['consoleLog']>((format, level, streams) =>
+      createConsoleLogger(format, level, {
+        ...streams,
+        console: { write: (line) => void written.push(line) },
+      }),
+    );
     const open = sandboxRuntimeFactory({
       logLevel: 'info',
       consoleLog,
-      images: () => images,
-      openSession,
+      ...(!input.productionSandboxes && { images: () => images, openSession }),
       startTelemetry: async () => input.telemetry,
     });
     const runtime = await open({
@@ -107,7 +135,8 @@ describe('sandboxRuntimeFactory', () => {
       config: aJigConfig(),
       presetSource: new InMemoryPresetSource(),
     });
-    return { runtime, openSession, images, consoleLog };
+    const consoleLines = () => written.map((line): Record<string, unknown> => JSON.parse(line));
+    return { runtime, openSession, images, consoleLog, consoleLines };
   }
 });
 

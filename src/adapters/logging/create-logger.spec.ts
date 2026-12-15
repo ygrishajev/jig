@@ -19,54 +19,60 @@ describe('defaultLogFormat', () => {
 });
 
 describe('createConsoleLogger', () => {
-  it('logs at the level it is given, info by default', () => {
-    expect(createConsoleLogger('json').level).toBe('info');
-    expect(createConsoleLogger('pretty', 'warn').level).toBe('warn');
+  it('logs at info unless given a level', () => {
+    const { lines, streams } = capturingStreams();
+    const kept = faker.lorem.sentence();
+    const logger = createConsoleLogger('json', undefined, streams);
+
+    logger.debug(faker.lorem.sentence());
+    logger.info(kept);
+
+    expect(lines(streams.console).map((line) => line.msg)).toEqual([kept]);
   });
 
-  it('writes each record at or above its level to the console and the exported destination alike', () => {
-    const consoleLines: string[] = [];
-    const exportedLines: string[] = [];
-    const kept = faker.lorem.sentence();
-    const logger = createConsoleLogger('json', 'warn', {
-      console: { write: (line) => void consoleLines.push(line) },
-      exported: { write: (line) => void exportedLines.push(line) },
-    });
+  it('shows a person each record as a timed line without the fields the console repeats, and still exports it as JSON', () => {
+    const { lines, written, streams } = capturingStreams();
+    const message = faker.lorem.sentence();
+    const shown = faker.string.alpha(12);
+    const repeated = {
+      event: faker.string.alpha(12),
+      runId: faker.string.alpha(12),
+      at: faker.string.alpha(12),
+    };
+    const logger = createConsoleLogger('pretty', 'info', streams);
 
-    logger.info(faker.lorem.sentence());
-    logger.warn(kept);
+    logger.info({ ...repeated, shown }, message);
 
-    expect(consoleLines.map((line) => JSON.parse(line).msg)).toEqual([kept]);
-    expect(exportedLines).toEqual(consoleLines);
+    const [line] = written(streams.console);
+    expect(line).toMatch(/^\[\d{2}:\d{2}:\d{2}\]/);
+    expect(line).toContain(message);
+    expect(line).toContain(shown);
+    for (const value of Object.values(repeated)) {
+      expect(line).not.toContain(value);
+    }
+    expect(lines(streams.exported)).toEqual([expect.objectContaining({ ...repeated, shown })]);
   });
 });
 
 describe('createRunLogger', () => {
-  it("writes JSON lines at or above its level into the run's log file and the exported destination, creating its directory", async () => {
-    const { logFile } = await setup();
+  it("writes JSON lines at or above its level into the run's log file, the console and the exported destination, creating its directory", async () => {
+    const { lines, written, streams } = capturingStreams();
+    const logFile = path.join(await tempDirectory('jig-logger-'), faker.word.noun(), 'run.log');
     const kept = faker.lorem.sentence();
-    const exportedLines: string[] = [];
-    const logger = createRunLogger('pretty', logFile, 'error', {
-      exported: { write: (line) => void exportedLines.push(line) },
-    });
+    const logger = createRunLogger('pretty', logFile, 'debug', streams);
 
-    logger.warn(faker.lorem.sentence());
-    logger.error({ runId: faker.string.alphanumeric(8) }, kept);
+    logger.trace(faker.lorem.sentence());
+    logger.debug({ runId: faker.string.alphanumeric(8) }, kept);
     logger.flush();
 
-    const lines = readFileSync(logFile, 'utf-8')
+    const fileLines = readFileSync(logFile, 'utf-8')
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({ level: 50, msg: kept });
-    expect(exportedLines.map((line) => JSON.parse(line))).toEqual(lines);
+    expect(fileLines).toEqual([expect.objectContaining({ level: 20, msg: kept })]);
+    expect(lines(streams.exported)).toEqual(fileLines);
+    expect(written(streams.console)).toEqual([expect.stringContaining(kept)]);
   });
-
-  async function setup() {
-    const directory = await tempDirectory('jig-logger-');
-    return { logFile: path.join(directory, faker.word.noun(), 'run.log') };
-  }
 });
 
 describe('logged failures', () => {
@@ -135,3 +141,21 @@ describe('logged failures', () => {
     };
   }
 });
+
+/** Destinations that keep what a logger writes, so a spec reads it back as lines. */
+function capturingStreams() {
+  const captured = new Map<DestinationStream, string[]>();
+  const capturing = (): DestinationStream => {
+    const lines: string[] = [];
+    const stream: DestinationStream = { write: (line) => void lines.push(line) };
+    captured.set(stream, lines);
+    return stream;
+  };
+  const written = (stream: DestinationStream) => captured.get(stream) ?? [];
+  return {
+    streams: { console: capturing(), exported: capturing() },
+    written,
+    lines: (stream: DestinationStream) =>
+      written(stream).map((line): Record<string, unknown> => JSON.parse(line)),
+  };
+}

@@ -150,10 +150,10 @@ describe('implementGithubIssue on real git', () => {
     const quietConsole = { write: () => {} };
     const openSandboxedRuntime = runRuntimeFactory(faker.system.semver(), {
       logLevel: 'info',
-      consoleLog: (format, level, exported) =>
-        createConsoleLogger(format, level, { console: quietConsole, exported }),
-      runLog: (format, logFile, level, exported) =>
-        createRunLogger(format, logFile, level, { console: quietConsole, exported }),
+      consoleLog: (format, level, streams) =>
+        createConsoleLogger(format, level, { ...streams, console: quietConsole }),
+      runLog: (format, logFile, level, streams) =>
+        createRunLogger(format, logFile, level, { ...streams, console: quietConsole }),
       startTelemetry: async () => telemetry.telemetry,
       runSettings: (config) => ({
         ...runSettingsFrom(config),

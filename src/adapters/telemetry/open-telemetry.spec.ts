@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import { ROOT_CONTEXT, trace, type Tracer } from '@opentelemetry/api';
+import { context, propagation, ROOT_CONTEXT, trace, type Tracer } from '@opentelemetry/api';
 import type { Logger, LogRecord } from '@opentelemetry/api-logs';
 import { panic } from 'better-result';
 import { once } from 'node:events';
@@ -73,16 +73,25 @@ describe('telemetry', () => {
     expect(shutDown).toBe(true);
   });
 
-  it("delivers each of a process's sequential commands' log records through its own live SDK", async () => {
-    const collector = await otlpLogCollector();
+  it("exports each of a process's sequential commands' spans and log records through its own live SDK, and leaves no global registration behind", async () => {
+    const collector = await otlpCollector();
+    const serviceName = faker.word.noun();
 
-    const firstMessage = await commandLogging();
-    const afterFirst = [...collector.received];
-    const secondMessage = await commandLogging();
+    const first = await command(serviceName);
+    const afterFirst = structuredClone(collector.received);
+    const second = await command(serviceName);
     await collector.close();
 
-    expect(afterFirst).toEqual([firstMessage]);
-    expect(collector.received).toEqual([firstMessage, secondMessage]);
+    expect(afterFirst).toEqual({ logs: [first.message], spans: [first.span] });
+    expect(collector.received).toEqual({
+      logs: [first.message, second.message],
+      spans: [first.span, second.span],
+    });
+    expect(collector.sources).toEqual(new Set([`${serviceName} jig`]));
+    expect([first.registeredOnceShutDown, second.registeredOnceShutDown]).toEqual([
+      { propagation: [], context: ROOT_CONTEXT },
+      { propagation: [], context: ROOT_CONTEXT },
+    ]);
   });
 
   it('passes the OTEL_ variables into the sandbox and switches on Claude Code telemetry', () => {
@@ -128,29 +137,61 @@ describe('telemetry', () => {
   }
 });
 
-/** One command's lifetime on the real SDK: it writes one log line and shuts down. */
-async function commandLogging() {
-  const telemetry = await startTelemetry(aTelemetrySetting({ exportsLogs: true }), async () => ({
-    currentLogContext: () => ROOT_CONTEXT,
-  }));
+/**
+ * One command's lifetime on the real SDK: it ends one span, writes one log line and shuts down,
+ * then reads what is still registered globally.
+ */
+async function command(serviceName: string) {
+  const span = faker.word.noun();
+  const telemetry = await startTelemetry(
+    aTelemetrySetting({ serviceName, exportsLogs: true }),
+    async (tracer) => ({ tracer, currentLogContext: () => ROOT_CONTEXT }),
+  );
   if (!telemetry?.logDestination) return panic('Telemetry did not start with log export');
+  telemetry.observer.tracer.startSpan(span).end();
   const message = faker.lorem.sentence();
   telemetry.logDestination.write(JSON.stringify({ time: Date.now(), level: 30, msg: message }));
   await telemetry.shutdown();
-  return message;
+  return { span, message, registeredOnceShutDown: globalRegistrations() };
+}
+
+/** What the API's globals answer: a no-op propagator has no fields, a no-op context manager no context. */
+function globalRegistrations() {
+  const spanContext = trace.setSpanContext(ROOT_CONTEXT, {
+    traceId: faker.string.hexadecimal({ length: 32, casing: 'lower', prefix: '' }),
+    spanId: faker.string.hexadecimal({ length: 16, casing: 'lower', prefix: '' }),
+    traceFlags: 1,
+  });
+  return {
+    propagation: propagation.fields(),
+    context: context.with(spanContext, () => context.active()),
+  };
 }
 
 /**
- * A local OTLP/HTTP endpoint that records the body of every log record the SDK exports to it;
- * the SDK finds it through the `OTEL_*` variables it reads when logs are exported.
+ * A local OTLP/HTTP endpoint that records the span names and log bodies the SDK exports to it,
+ * and each source as its service and instrumentation scope; the SDK finds it through the
+ * `OTEL_*` variables it reads.
  */
-async function otlpLogCollector() {
-  const received: string[] = [];
+async function otlpCollector() {
+  const received = { logs: [] as string[], spans: [] as string[] };
+  const sources = new Set<string>();
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => (body += chunk.toString()));
     request.on('end', () => {
-      received.push(...exportedLogBodies(body));
+      const exported: OtlpRequest = JSON.parse(body);
+      for (const resource of [
+        ...(exported.resourceLogs ?? []),
+        ...(exported.resourceSpans ?? []),
+      ]) {
+        const service = resource.resource.attributes.find(({ key }) => key === 'service.name');
+        for (const scoped of [...(resource.scopeLogs ?? []), ...(resource.scopeSpans ?? [])]) {
+          sources.add(`${service?.value.stringValue} ${scoped.scope.name}`);
+          received.logs.push(...(scoped.logRecords ?? []).map((record) => record.body.stringValue));
+          received.spans.push(...(scoped.spans ?? []).map((span) => span.name));
+        }
+      }
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
   });
@@ -160,19 +201,26 @@ async function otlpLogCollector() {
   vi.stubEnv('OTEL_LOGS_EXPORTER', 'otlp');
   vi.stubEnv('OTEL_EXPORTER_OTLP_LOGS_PROTOCOL', 'http/json');
   vi.stubEnv('OTEL_EXPORTER_OTLP_LOGS_ENDPOINT', `http://127.0.0.1:${port}/v1/logs`);
+  vi.stubEnv('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', `http://127.0.0.1:${port}/v1/traces`);
   const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
-  return { received, close };
+  return { received, sources, close };
 }
 
-interface OtlpLogsRequest {
-  resourceLogs: { scopeLogs: { logRecords: { body: { stringValue: string } }[] }[] }[];
+interface OtlpRequest {
+  resourceLogs?: OtlpResource[];
+  resourceSpans?: OtlpResource[];
 }
 
-function exportedLogBodies(body: string): string[] {
-  const request = JSON.parse(body) as OtlpLogsRequest;
-  return request.resourceLogs.flatMap(({ scopeLogs }) =>
-    scopeLogs.flatMap(({ logRecords }) => logRecords.map((record) => record.body.stringValue)),
-  );
+interface OtlpResource {
+  resource: { attributes: { key: string; value: { stringValue?: string } }[] };
+  scopeLogs?: OtlpScope[];
+  scopeSpans?: OtlpScope[];
+}
+
+interface OtlpScope {
+  scope: { name: string };
+  logRecords?: { body: { stringValue: string } }[];
+  spans?: { name: string }[];
 }
 
 function aTelemetrySetting({

@@ -38,7 +38,11 @@ describe('TracingObserver', () => {
     expect(spans()).toEqual([
       expect.objectContaining({
         name: 'jig.run',
-        attributes: expect.objectContaining({ 'jig.phase.end': 'designing' }),
+        attributes: {
+          'jig.run_id': id,
+          'jig.phase.start': 'planning',
+          'jig.phase.end': 'designing',
+        },
         status: { code: SpanStatusCode.UNSET },
       }),
     ]);
@@ -67,7 +71,7 @@ describe('TracingObserver', () => {
   });
 
   it('nests each stage under the run, each slice under implementing and each step under its stage or slice', () => {
-    const { observe, spanNamed } = setup();
+    const { observe, spans, spanNamed } = setup();
     const id = runId();
     const at = aSliceStepLocation();
 
@@ -82,6 +86,21 @@ describe('TracingObserver', () => {
     const implementing = spanNamed('jig.stage implementing');
     const delivering = spanNamed('jig.stage delivering');
     const slice = spanNamed(`jig.slice ${at.sliceId}`);
+    expect(spans().map((span) => span.name)).toEqual([
+      'jig.step planning',
+      'jig.stage planning',
+      'jig.step implement',
+      `jig.slice ${at.sliceId}`,
+      'jig.stage implementing',
+      'jig.step describing',
+      'jig.stage delivering',
+      'jig.run',
+    ]);
+    expect([planning, implementing, delivering].map((stage) => stage.attributes)).toEqual([
+      { 'jig.stage': 'planning' },
+      { 'jig.stage': 'implementing' },
+      { 'jig.stage': 'delivering' },
+    ]);
     expect([planning, implementing, delivering].map(parentOf)).toEqual(
       Array(3).fill(run.spanContext().spanId),
     );
@@ -90,12 +109,38 @@ describe('TracingObserver', () => {
     expect(parentOf(spanNamed('jig.step planning'))).toBe(planning.spanContext().spanId);
     expect(parentOf(spanNamed('jig.step implement'))).toBe(slice.spanContext().spanId);
     expect(parentOf(spanNamed('jig.step describing'))).toBe(delivering.spanContext().spanId);
-    expect(spanNamed('jig.step planning').attributes).toMatchObject({
+    expect(spanNamed('jig.step planning').attributes).toStrictEqual({
+      'jig.phase': 'planning',
+      'jig.outcome': 'featurePlanned',
+    });
+    expect(spanNamed('jig.step implement').attributes).toStrictEqual({
+      'jig.phase': at.phase,
+      'jig.slice.id': at.sliceId,
+      'jig.slice.status': at.sliceStatus,
+      'jig.slice.attempt': at.sliceAttempt,
       'jig.outcome': 'featurePlanned',
     });
   });
 
-  it('gives each slice its own span under implementing, ending one before the next opens', () => {
+  it('puts a step outside every stage directly under the run, ending the stage it left', () => {
+    const { observe, spans, spanNamed } = setup();
+    const id = runId();
+
+    observe({ type: 'runResumed', runId: id, phase: 'planning' });
+    runStep(observe, id, { phase: 'planning' });
+    runStep(observe, id, { phase: 'paused' });
+    observe({ type: 'runHalted', runId: id, phase: 'paused' });
+
+    expect(spans().map((span) => span.name)).toEqual([
+      'jig.step planning',
+      'jig.stage planning',
+      'jig.step paused',
+      'jig.run',
+    ]);
+    expect(parentOf(spanNamed('jig.step paused'))).toBe(spanNamed('jig.run').spanContext().spanId);
+  });
+
+  it('gives each slice its own span under implementing, ending one before the next opens or a step outside any slice starts', () => {
     const { observe, spans, spanNamed } = setup();
     const id = runId();
     const [first, second] = [aSliceStepLocation(), aSliceStepLocation()];
@@ -103,6 +148,7 @@ describe('TracingObserver', () => {
     observe({ type: 'runResumed', runId: id, phase: 'slices' });
     runStep(observe, id, first);
     runStep(observe, id, second);
+    runStep(observe, id, { phase: 'slices' });
     observe({ type: 'runFinished', runId: id, phase: 'done' });
 
     const implementing = spanNamed('jig.stage implementing').spanContext().spanId;
@@ -110,11 +156,13 @@ describe('TracingObserver', () => {
       spanNamed(`jig.slice ${slice}`),
     );
     expect([firstSlice, secondSlice].map(parentOf)).toEqual([implementing, implementing]);
+    expect(parentOf(spanNamed('jig.step slices'))).toBe(implementing);
     expect(spans().map((span) => span.name)).toEqual([
       'jig.step implement',
       `jig.slice ${first.sliceId}`,
       'jig.step implement',
       `jig.slice ${second.sliceId}`,
+      'jig.step slices',
       'jig.stage implementing',
       'jig.run',
     ]);
@@ -283,22 +331,30 @@ describe('TracingObserver', () => {
     });
   });
 
-  it('ends every attempt of a retried step, marking the failed ones as errors', () => {
-    const { observe, stepSpans } = setup();
+  it('ends every attempt of a retried step, marking the failed ones as errors and the retry on the run', () => {
+    const { observe, stepSpans, spanNamed } = setup();
     const id = runId();
     const at: StepLocation = { phase: 'planning' };
-    const reason = faker.lorem.sentence();
+    const [failure, retryReason] = [faker.lorem.sentence(), faker.lorem.sentence()];
+    const attempt = faker.number.int({ min: 1, max: 5 });
 
     observe({ type: 'runResumed', runId: id, phase: 'planning' });
     observe({ type: 'stepStarted', runId: id, at });
-    observe({ type: 'stepFailed', runId: id, at, reason, durationMs: 1 });
-    observe({ type: 'stepRetried', runId: id, at, attempt: 1, reason });
+    observe({ type: 'stepFailed', runId: id, at, reason: failure, durationMs: 1 });
+    observe({ type: 'stepRetried', runId: id, at, attempt, reason: retryReason });
     observe(stepStarted(id, at));
     observe(stepFinished(id, at));
+    observe({ type: 'runFinished', runId: id, phase: 'done' });
 
     const [failed, succeeded] = stepSpans();
-    expect(failed.status).toEqual({ code: SpanStatusCode.ERROR, message: reason });
+    expect(failed.status).toEqual({ code: SpanStatusCode.ERROR, message: failure });
     expect(succeeded.attributes).toMatchObject({ 'jig.outcome': 'featurePlanned' });
+    expect(spanNamed('jig.run').events).toMatchObject([
+      {
+        name: 'retry',
+        attributes: { 'jig.retry.attempt': attempt, 'jig.retry.reason': retryReason },
+      },
+    ]);
   });
 
   it('gives each step its own span as the context of the calls made in it, the same slice state again included', () => {
@@ -347,13 +403,20 @@ describe('TracingObserver', () => {
     expect(retriedAttempt?.spanId).not.toBe(failedAttempt?.spanId);
   });
 
-  it('offers no context before a step opens or once it has finished or failed, while its stage and slice stay open', () => {
-    const { observe, observer } = setup();
+  it('offers no context before a step opens or once it has finished or failed, and records no usage or retry outside one', () => {
+    const { observe, observer, spans } = setup();
     const id = runId();
     const at = aSliceStepLocation();
     const outsideSteps: (string | undefined)[] = [];
 
+    observe({ type: 'stepRetried', runId: id, at, attempt: 1, reason: faker.lorem.sentence() });
     observe({ type: 'runResumed', runId: id, phase: 'slices' });
+    observe({
+      type: 'agentUsage',
+      runId: id,
+      role: 'implementer',
+      tokens: { input: 1, output: 1 },
+    });
     outsideSteps.push(observer.currentTraceparent());
     observe(stepStarted(id, at));
     observe(stepFinished(id, at));
@@ -365,6 +428,7 @@ describe('TracingObserver', () => {
     outsideSteps.push(observer.currentTraceparent());
 
     expect(outsideSteps).toEqual([undefined, undefined, undefined, undefined]);
+    expect(spans().flatMap((span) => span.events)).toEqual([]);
   });
 
   it('joins each log record to the span its event opened or ended, else the innermost open span', () => {

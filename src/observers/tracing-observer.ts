@@ -16,6 +16,12 @@ import { type RunPhase, type RunStage, runStageOf } from '../domain/run-state.js
 import { sliceAction } from '../domain/slice.js';
 import type { RunTracing } from '../ports/observability.js';
 
+/** How a span ends: the status it went wrong with, if it did, and what it learned while open. */
+interface SpanEnding {
+  status?: SpanStatus;
+  attributes?: Attributes;
+}
+
 /**
  * Turns run events into a trace: one span per invocation of a run, a span per stage of the run
  * inside it, a span per slice inside the implementing stage, and a span per step beneath the
@@ -48,7 +54,7 @@ export class TracingObserver implements RunTracing {
       case 'agentUsage':
         return this.recordAgentUsage(event);
       case 'stepFailed':
-        return this.endStep({ code: SpanStatusCode.ERROR, message: event.reason });
+        return this.endStep({ status: { code: SpanStatusCode.ERROR, message: event.reason } });
       case 'stepRetried':
         this.runSpan?.addEvent('retry', {
           'jig.retry.attempt': event.attempt,
@@ -56,8 +62,7 @@ export class TracingObserver implements RunTracing {
         });
         return;
       case 'stepFinished':
-        this.stepSpan?.setAttribute('jig.outcome', event.outcome.type);
-        return this.endStep();
+        return this.endStep({ attributes: { 'jig.outcome': event.outcome.type } });
       default:
         return this.handleRunLifecycle(event);
     }
@@ -74,8 +79,9 @@ export class TracingObserver implements RunTracing {
   /** The span a step at `at` belongs under, ending the stage or slice it leaves and opening the ones it enters. */
   private enclosingSpanOf(at: StepLocation): Span | undefined {
     this.enterStage(runStageOf(at.phase));
-    this.enterSlice(at.sliceId);
-    return this.slice?.span ?? this.stage?.span ?? this.runSpan;
+    const stageOrRun = this.stage?.span ?? this.runSpan;
+    this.enterSlice(at.sliceId, stageOrRun);
+    return this.slice?.span ?? stageOrRun;
   }
 
   private enterStage(stage: RunStage | undefined): void {
@@ -88,24 +94,20 @@ export class TracingObserver implements RunTracing {
 
   private endStage(status?: SpanStatus): void {
     this.endSlice(status);
-    endSpan(this.stage?.span, status);
+    endSpan(this.stage?.span, { status });
     this.stage = undefined;
   }
 
   private endSlice(status?: SpanStatus): void {
-    endSpan(this.slice?.span, status);
+    endSpan(this.slice?.span, { status });
     this.slice = undefined;
   }
 
-  private enterSlice(sliceId: string | undefined): void {
+  private enterSlice(sliceId: string | undefined, parent: Span | undefined): void {
     if (this.slice?.id === sliceId) return;
     this.endSlice();
     if (sliceId === undefined) return;
-    const span = this.startChild(
-      `jig.slice ${sliceId}`,
-      { 'jig.slice.id': sliceId },
-      this.stage?.span ?? this.runSpan,
-    );
+    const span = this.startChild(`jig.slice ${sliceId}`, { 'jig.slice.id': sliceId }, parent);
     this.slice = { id: sliceId, span };
   }
 
@@ -127,8 +129,8 @@ export class TracingObserver implements RunTracing {
     });
   }
 
-  private endStep(status?: SpanStatus): void {
-    endSpan(this.stepSpan, status);
+  private endStep(ending: SpanEnding = {}): void {
+    endSpan(this.stepSpan, ending);
     this.endedSpan = this.stepSpan;
     this.stepSpan = undefined;
   }
@@ -153,10 +155,9 @@ export class TracingObserver implements RunTracing {
 
   /** Ends the open step, slice, stage and run, innermost first, giving each still open `status`. */
   private endRun(phase: RunPhase, status?: SpanStatus): void {
-    this.endStep(status);
+    this.endStep({ status });
     this.endStage(status);
-    this.runSpan?.setAttribute('jig.phase.end', phase);
-    endSpan(this.runSpan, status);
+    endSpan(this.runSpan, { status, attributes: { 'jig.phase.end': phase } });
     this.endedSpan = this.runSpan;
     this.runSpan = undefined;
   }
@@ -175,8 +176,8 @@ export class TracingObserver implements RunTracing {
     this.runSpan = undefined;
   }
 
+  /** Outside a step the context holds no span, so the propagator writes no `traceparent`. */
   currentTraceparent(): string | undefined {
-    if (!this.stepSpan) return undefined;
     const carrier: Record<string, string> = {};
     propagator.inject(childContextOf(this.stepSpan), carrier, defaultTextMapSetter);
     return carrier[TRACE_PARENT_HEADER];
@@ -184,20 +185,17 @@ export class TracingObserver implements RunTracing {
 }
 
 function stepName(at: StepLocation): string {
-  const action = at.sliceId === undefined ? undefined : sliceAction(at.sliceStatus);
+  const action = at.sliceStatus && sliceAction(at.sliceStatus);
   return `jig.step ${action ?? at.phase}`;
 }
 
+/** A step outside a slice leaves the slice's attributes undefined, which the SDK does not record. */
 function stepAttributes(at: StepLocation): Attributes {
   return {
     'jig.phase': at.phase,
-    ...(at.sliceId !== undefined
-      ? {
-          'jig.slice.id': at.sliceId,
-          'jig.slice.status': at.sliceStatus,
-          'jig.slice.attempt': at.sliceAttempt,
-        }
-      : {}),
+    'jig.slice.id': at.sliceId,
+    'jig.slice.status': at.sliceStatus,
+    'jig.slice.attempt': at.sliceAttempt,
   };
 }
 
@@ -206,9 +204,11 @@ function childContextOf(parent: Span | undefined): Context {
   return parent ? trace.setSpan(ROOT_CONTEXT, parent) : ROOT_CONTEXT;
 }
 
-function endSpan(span: Span | undefined, status: SpanStatus | undefined): void {
-  if (status) span?.setStatus(status);
-  span?.end();
+function endSpan(span: Span | undefined, { status, attributes = {} }: SpanEnding): void {
+  if (!span) return;
+  span.setAttributes(attributes);
+  if (status) span.setStatus(status);
+  span.end();
 }
 
 /** Only what the agent reported: a count it left out is not an observed zero. */
