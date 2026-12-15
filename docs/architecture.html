@@ -462,7 +462,7 @@ svg text{font-family:var(--sans)}
     ["Agent versions", "pinned in agents, else npm latest (3 s timeout, never blocks).", "infra"],
     ["Compare the image stamp", "all, agents only, or nothing; agentUpdates auto, warn or off.", "domain"]
   ]);
-  var cFBuild = flowCv("bb", "Build", "DockerImages in src/adapters/sandbox-image.", [
+  var cFBuild = flowCv("bb", "Build", "DockerCommandImages in src/adapters/sandbox-image.", [
     ["Base image", "docker build .sandcastle with AGENT_UID/GID → <image>-base (or <image>:base).", "infra"],
     ["Agent layer", "generated: npm install -g each agent@version, then labels.", "infra"],
     ["CI cache", "JIG_IMAGE_CACHE=gha builds through buildx with the GitHub Actions cache.", "infra"],

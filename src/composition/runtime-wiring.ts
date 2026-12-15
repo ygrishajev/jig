@@ -3,7 +3,8 @@ import type { Logger } from 'pino';
 
 import { throwawayBranches } from '../adapters/git/throwaway-branches.js';
 import { createConsoleLogger, createRunLogger } from '../adapters/logging/create-logger.js';
-import { DockerImages } from '../adapters/sandbox-image/docker-images.js';
+import { DockerCommandImages } from '../adapters/sandbox-image/docker-command-images.js';
+import { dockerExecutable } from '../adapters/sandbox-image/docker-images.js';
 import { latestAgentVersions } from '../adapters/sandbox-image/latest-agent-versions.js';
 import {
   RepositoryImageRecipe,
@@ -142,7 +143,7 @@ function consoleWarnings(wiring: ConsoleWiring, logFormat: LogFormat): WarningLo
 
 export const productionImages: ImageWiring = {
   images: (log, environment) =>
-    new DockerImages({
+    new DockerCommandImages(dockerExecutable, {
       cache: environment.imageCache,
       onOutput: (line) => log.debug(line.trimEnd()),
     }),
