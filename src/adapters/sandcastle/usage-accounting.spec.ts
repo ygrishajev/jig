@@ -326,7 +326,6 @@ describe('SessionUsageAccountant', () => {
 
 type RecordedCall = Awaited<ReturnType<typeof recordUsage>>;
 
-/** A fresh call, then a resume for each further call, each reporting its rising session totals. */
 async function runSuccessfulCalls(
   invoke: (call: { lines: string[]; continues: boolean }) => Promise<RecordedCall>,
   threadId: string,
@@ -429,7 +428,6 @@ function claudeResult(input: number) {
   return JSON.stringify({ type: 'result', usage: { input_tokens: input } });
 }
 
-/** What a session total rose by in one completion: new cached and uncached input, and output. */
 interface Increment {
   cachedInput: number;
   uncachedInput: number;
@@ -456,10 +454,6 @@ const anyThreadId = fc.string({ minLength: 1 });
 
 const COUNTERS = ['output', 'uncachedInput', 'cachedInput'] as const;
 
-/**
- * A fault in the stream: a total with one counter below the last accepted one, or a line that is
- * not valid accounting.
- */
 type Fault =
   | { kind: 'falling'; counter: (typeof COUNTERS)[number]; drop: number }
   | { kind: 'invalid'; line: string };
@@ -486,9 +480,8 @@ const anyFault: fc.Arbitrary<Fault> = fc.oneof(
 );
 
 /**
- * Successful earlier calls, then a call that accepts some totals, meets a fault and goes on with
- * valid totals, then a resume with a valid total. A total can only fall below one already reached,
- * so a fall before the affected call accepts anything follows at least one earlier call.
+ * A total can only fall below one already reached, so a fall before the affected call accepts
+ * anything follows at least one earlier successful call.
  */
 const faultedSession = fc
   .record({
@@ -525,7 +518,7 @@ function faultLine(fault: Fault, last: CodexTotal): string {
   return fault.kind === 'invalid' ? fault.line : completion(fallen(last, fault));
 }
 
-/** `last` with one counter that is above zero lowered, starting the search at the chosen counter. */
+/** A zero counter cannot fall without going negative, which the parser rejects as invalid. */
 function fallen(last: CodexTotal, fault: Extract<Fault, { kind: 'falling' }>): CodexTotal {
   const values = {
     output: last.output,
