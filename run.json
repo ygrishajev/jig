@@ -1,8 +1,8 @@
 {
   "runId": "refactor-drop-the-docker-image-subclass-1995ea12",
-  "revision": 11,
+  "revision": 12,
   "jigVersion": "1.12.9",
-  "savedAt": "2026-12-15T18:36:32.484Z",
+  "savedAt": "2026-12-15T18:37:14.118Z",
   "baseBranch": "main",
   "request": "# refactor: drop the Docker image subclass and the credentials file re-export\n\n**Treat this request as self-contained.** Everything that you need is below.\n\n## What\n\nTwo leftovers from the move of the Docker image logic and the credentials file come out of the code. jig behaves the same afterwards.\n\n- **The Docker image subclass goes.** `DockerImages` in `src/adapters/sandbox-image/docker-images.ts` only passes the real `docker` command to `DockerCommandImages`. The production wiring builds `DockerCommandImages` with the real `docker` command directly. Delete the subclass.\n- **The credentials file name has one home.** `src/adapters/local-store/credentials-content.ts` defines `CREDENTIALS_FILE`. `src/adapters/local-store/credentials-file.ts` re-exports it, and two modules import it from there. Every module imports it from `credentials-content.ts`. Delete the re-export.\n- **`parseCredentials` keeps its `parse` parameter.** It stays as it is.\n\n## Why\n\nA subclass that only fixes one constructor argument, and a re-export kept for an old import path, are indirections with no behaviour. Each one gives the next agent a second pattern to copy.\n\nThe `parse` parameter of `parseCredentials` looks like a test-only hook, but it is an injected whole dependency: the parser. The repository owner wants it kept as dependency injection, so a cleanup must not delete it.\n\n## Done when\n\n- [ ] `grep -rn \"DockerImages\\b\" src` finds no class named `DockerImages` and no use of it\n- [ ] `grep -rn \"from '.*credentials-file.js'\" src` finds no import of `CREDENTIALS_FILE`, and `credentials-file.ts` exports no `CREDENTIALS_FILE`\n- [ ] `parseCredentials` still takes its `parse` parameter\n\n\nSource: https://github.com/ygrishajev/jig/issues/159\n",
   "merge": false,
@@ -73,7 +73,7 @@
       "title": "refactor(sandbox-image): remove DockerImages subclass",
       "description": "Implements plan steps 1, 2 and 4. Treat this slice as self-contained. Read applicable house rules, the architecture map, source ownership and documented validation commands; inspect all DockerImages references and the existing command and constructor. Remove the DockerImages subclass while retaining the real command in docker-images.ts, exporting it as needed. Construct DockerCommandImages directly in production wiring and integration specs, preserving the existing image cache, debug logging, execution and error handling. Preserve coverage of executable arguments, stdin, streaming, failed builds and missing executables. Update only the architecture map's Build implementation reference to identify DockerCommandImages in src/adapters/sandbox-image; leave public usage guides unchanged. Run relevant Docker unit and integration specs, npm run typecheck and npm run validate. Confirm no DockerImages references remain in src and review the diff for unchanged invocation, streaming, cache and logging behavior. Report any blocked checks and their concrete blockers.",
       "order": 0,
-      "status": "verifying",
+      "status": "in_review",
       "reviewCycles": 0,
       "hookFailures": 1,
       "verificationFailures": 0,
@@ -82,7 +82,35 @@
       "feedbackHistory": [
         "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nrefactor(sandbox-image): remove DockerImages subclass\n\nDockerImages only bound the real docker command to DockerCommandImages.\nProduction wiring and the integration spec now construct\nDockerCommandImages with the exported dockerExecutable command directly,\nkeeping the image cache, debug logging, stdin, streaming and error\nhandling unchanged. The architecture map's Build step now names\nDockerCommandImages.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)"
       ],
-      "lastFeedback": "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nrefactor(sandbox-image): remove DockerImages subclass\n\nDockerImages only bound the real docker command to DockerCommandImages.\nProduction wiring and the integration spec now construct\nDockerCommandImages with the exported dockerExecutable command directly,\nkeeping the image cache, debug logging, stdin, streaming and error\nhandling unchanged. The architecture map's Build step now names\nDockerCommandImages.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)",
+      "verification": {
+        "command": "npm run validate",
+        "observed": {
+          "before": {
+            "host": {
+              "commit": "2f8c5cd0f55a470d6b4937b1c7af8a20ac71925b",
+              "tree": "69a82a7b9d34f5394376a2db59aad3bf3757f6e5",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "2f8c5cd0f55a470d6b4937b1c7af8a20ac71925b",
+              "tree": "69a82a7b9d34f5394376a2db59aad3bf3757f6e5",
+              "clean": true
+            }
+          },
+          "after": {
+            "host": {
+              "commit": "2f8c5cd0f55a470d6b4937b1c7af8a20ac71925b",
+              "tree": "69a82a7b9d34f5394376a2db59aad3bf3757f6e5",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "2f8c5cd0f55a470d6b4937b1c7af8a20ac71925b",
+              "tree": "69a82a7b9d34f5394376a2db59aad3bf3757f6e5",
+              "clean": true
+            }
+          }
+        }
+      },
       "commit": "2f8c5cd0f55a470d6b4937b1c7af8a20ac71925b"
     },
     {
