@@ -24,9 +24,9 @@ a built package globally.
 Use the development Node version pinned in `package.json` through Volta. The STE check also
 needs `python3` on your `PATH`.
 
-`npm run validate` runs every check except mutation testing and fails when any check fails. Name
-checks to run only those, or pass `--skip` to leave checks out. Name `test:mutation` to run
-mutation testing.
+`npm run validate` runs the default validation checks and fails when any check fails. Name
+checks to run only those, or pass `--skip` to leave checks out. `npm run validate -- --help` lists
+the checks you can name. Mutation testing is not a default check: name `test:mutation` to run it.
 
 ```bash
 npm run validate
