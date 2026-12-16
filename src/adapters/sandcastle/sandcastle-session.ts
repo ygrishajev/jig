@@ -67,9 +67,7 @@ export interface SandcastleSessionOptions {
   baseBranch: string;
   imageName: string;
   credentials: Record<string, string>;
-  /** The telemetry switches and endpoints jig passes beside the credentials. */
   telemetryEnvironment: Record<string, string>;
-  /** What `.sandcastle/.env` adds to the sandbox, so its values are hidden in output too. */
   sandcastleEnvironment: Record<string, string>;
   codexAuthDirectory?: string;
   agents: Record<AgentRole, AgentLauncher>;
@@ -105,7 +103,6 @@ interface SetupStep {
   command: string;
 }
 
-/** A command's streams once every credential in them is hidden. */
 interface CommandOutput {
   exitCode: number;
   stdout: string;

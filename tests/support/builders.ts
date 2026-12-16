@@ -547,13 +547,20 @@ export function anInvocationRecord({
 }
 
 /** The contents of a Codex `auth.json` holding a full ChatGPT login. */
-export function codexLoginTokens() {
-  return {
-    access_token: faker.string.alphanumeric(40),
-    id_token: faker.string.alphanumeric(40),
-    refresh_token: faker.string.alphanumeric(40),
-    account_id: faker.string.uuid(),
-  };
+export function codexLoginTokens({
+  access_token = faker.string.alphanumeric(40),
+  id_token = faker.string.alphanumeric(40),
+  refresh_token = faker.string.alphanumeric(40),
+  account_id = faker.string.uuid(),
+}: Partial<CodexLoginTokens> = {}): CodexLoginTokens {
+  return { access_token, id_token, refresh_token, account_id };
+}
+
+interface CodexLoginTokens {
+  access_token: string;
+  id_token: string;
+  refresh_token: string;
+  account_id: string;
 }
 
 export function codexLogin(tokens = codexLoginTokens()): string {

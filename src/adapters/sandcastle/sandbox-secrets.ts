@@ -1,16 +1,14 @@
 import { Result } from 'better-result';
 
 import type { SandboxCredentialsInvalid } from '../../ports/agent-session.js';
+import { isTelemetrySwitch } from '../telemetry/open-telemetry.js';
 
-/** Replaces every credential a sandbox holds in text that leaves it. */
 type HideSecrets = (text: string) => string;
 
-/** Where a sandbox's Codex login credentials come from, as they stand when output is released. */
 interface LoginCredentials {
   credentials(): Promise<Result<string[], SandboxCredentialsInvalid>>;
 }
 
-/** What the sandbox is started with; sandcastle lets the variables jig passes win over the file. */
 interface InjectedVariables {
   sandcastleEnvironment: Record<string, string>;
   telemetryEnvironment: Record<string, string>;
@@ -18,33 +16,28 @@ interface InjectedVariables {
 }
 
 /**
- * Every credential a sandbox can print: the variables injected into it and its Codex login, read
- * again each time output leaves so a login the sandbox refreshed is hidden too. The agents'
- * credentials and the login are hidden whatever their length; any other variable may be a switch.
+ * Sandcastle lets the variables jig passes win over `.sandcastle/.env`, so a file value they
+ * replace never reaches the sandbox. Every injected value is hidden whatever its length, as the
+ * file may hold a short password; only a telemetry switch is known to carry none. The login is
+ * read again each time output leaves, so a login the sandbox refreshed is hidden too.
  */
 export class SandboxSecrets {
-  private readonly credentials: string[];
-  private readonly otherVariables: string[];
+  private readonly injected: string[];
 
   constructor(
     { sandcastleEnvironment, telemetryEnvironment, credentials }: InjectedVariables,
     private readonly login?: LoginCredentials,
   ) {
-    this.credentials = Object.values(credentials);
-    this.otherVariables = Object.entries({ ...sandcastleEnvironment, ...telemetryEnvironment })
-      .filter(([name]) => !(name in credentials))
+    const passed = { ...telemetryEnvironment, ...credentials };
+    const fromFile = Object.entries(sandcastleEnvironment).filter(([name]) => !(name in passed));
+    this.injected = [...Object.entries(passed), ...fromFile]
+      .filter(([name]) => !isTelemetrySwitch(name))
       .map(([, value]) => value);
   }
 
   async hider(): Promise<Result<HideSecrets, SandboxCredentialsInvalid>> {
     const login = (await this.login?.credentials()) ?? Result.ok([]);
-    return login.map((tokens) =>
-      hiding([
-        ...this.credentials,
-        ...tokens,
-        ...this.otherVariables.filter((value) => value.length >= SHORTEST_SECRET),
-      ]),
-    );
+    return login.map((tokens) => hiding([...this.injected, ...tokens]));
   }
 }
 
@@ -61,7 +54,6 @@ function hiding(values: string[]): HideSecrets {
   };
 }
 
-/** Overlapping or touching matches become one stretch, so no part of either secret shows. */
 function mergedRanges(ranges: [number, number][]): [number, number][] {
   const merged: [number, number][] = [];
   for (const [start, end] of [...ranges].sort(([a], [b]) => a - b)) {
@@ -82,11 +74,4 @@ function occurrences(text: string, secrets: string[]): [number, number][] {
   });
 }
 
-/** Shown in place of each stretch of text that is, or overlaps, a credential. */
 const MASK = '***';
-
-/**
- * A shorter variable that is not a known credential is a switch such as
- * `CLAUDE_CODE_ENABLE_TELEMETRY=1`; hiding it would garble every line that happens to contain it.
- */
-const SHORTEST_SECRET = 8;

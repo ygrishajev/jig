@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { TelemetrySettings } from '../../config/environment.js';
 import {
+  isTelemetrySwitch,
   sandboxTelemetryEnvironment,
   startTelemetry,
   type TelemetrySdk,
@@ -104,6 +105,19 @@ describe('telemetry', () => {
 
   it('passes nothing into the sandbox when telemetry is off', () => {
     expect(sandboxTelemetryEnvironment(undefined)).toEqual({});
+  });
+
+  it('counts the exporter, protocol and Claude Code switches as switches, and nothing that may carry a secret', () => {
+    const names = [
+      'CLAUDE_CODE_ENABLE_TELEMETRY',
+      'OTEL_LOGS_EXPORTER',
+      'OTEL_EXPORTER_OTLP_PROTOCOL',
+      'OTEL_EXPORTER_OTLP_HEADERS',
+      'OTEL_EXPORTER_OTLP_ENDPOINT',
+      'OTEL_RESOURCE_ATTRIBUTES',
+    ];
+
+    expect(names.filter(isTelemetrySwitch)).toEqual(names.slice(0, 3));
   });
 
   function setup(input: { shutdown?: () => Promise<void> }) {

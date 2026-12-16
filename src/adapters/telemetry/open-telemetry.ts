@@ -102,5 +102,15 @@ export function sandboxTelemetryEnvironment(
   telemetry: TelemetrySettings | undefined,
 ): Record<string, string> {
   if (!telemetry) return {};
-  return { ...telemetry.forwarded, CLAUDE_CODE_ENABLE_TELEMETRY: '1' };
+  return { ...telemetry.forwarded, [CLAUDE_TELEMETRY_SWITCH]: '1' };
+}
+
+const CLAUDE_TELEMETRY_SWITCH = 'CLAUDE_CODE_ENABLE_TELEMETRY';
+
+/**
+ * A sandbox telemetry variable that only picks an exporter, a protocol or turns export on, so its
+ * value (`otlp`, `none`, `1`) carries no secret; hiding it would garble ordinary output.
+ */
+export function isTelemetrySwitch(name: string): boolean {
+  return name === CLAUDE_TELEMETRY_SWITCH || /^OTEL_\w*_(EXPORTER|PROTOCOL)$/.test(name);
 }

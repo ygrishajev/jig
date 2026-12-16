@@ -12,7 +12,6 @@ import { CodexLoginNotSaved, SandboxCredentialsInvalid } from '../../ports/agent
 
 export interface CodexAuthCache {
   directory: string;
-  /** The tokens of the login as copied and as the sandbox has refreshed it since. */
   credentials(): Promise<Result<string[], SandboxCredentialsInvalid>>;
   close(): Promise<Result<void, CodexLoginNotSaved>>;
 }

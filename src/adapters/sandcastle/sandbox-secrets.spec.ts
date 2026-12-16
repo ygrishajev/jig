@@ -54,25 +54,26 @@ describe('SandboxSecrets', () => {
     expect(hide(`${passed} ${overridden}`)).toBe(`*** ${overridden}`);
   });
 
-  it('hides a credential however short, but leaves a short variable that is not one, such as a switch', async () => {
-    const credential = faker.string.alpha({ length: 7, casing: 'upper' });
+  it('hides an injected value however short, but leaves a telemetry switch', async () => {
+    const credential = shortSecret();
+    const password = shortSecret();
+    const header = shortSecret();
     const word = faker.lorem.word();
     const hide = unwrap(
       await setup({
         credentials: { [variable()]: credential },
-        telemetryEnvironment: { [variable()]: '1' },
-        sandcastleEnvironment: { [variable()]: '2' },
+        sandcastleEnvironment: { SERVICE_PASSWORD: password },
+        telemetryEnvironment: {
+          CLAUDE_CODE_ENABLE_TELEMETRY: '1',
+          OTEL_LOGS_EXPORTER: 'otlp',
+          OTEL_EXPORTER_OTLP_HEADERS: header,
+        },
       }),
     );
 
-    expect(hide(`exit 1 after ${word} 2 ${credential}`)).toBe(`exit 1 after ${word} 2 ***`);
-  });
-
-  it('hides a long telemetry variable, which may carry an exporter token', async () => {
-    const header = secret();
-    const hide = unwrap(await setup({ telemetryEnvironment: { [variable()]: header } }));
-
-    expect(hide(`${header}\n`)).toBe('***\n');
+    expect(hide(`exit 1 to otlp after ${word} ${credential} ${password} ${header}`)).toBe(
+      `exit 1 to otlp after ${word} *** *** ***`,
+    );
   });
 
   it('reports a login it cannot read rather than hiding output without its tokens', async () => {
@@ -107,6 +108,10 @@ describe('SandboxSecrets', () => {
 
 function secret() {
   return faker.string.alphanumeric(40);
+}
+
+function shortSecret() {
+  return faker.string.alpha({ length: 7, casing: 'upper' });
 }
 
 function variable() {
