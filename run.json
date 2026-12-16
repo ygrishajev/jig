@@ -1,8 +1,8 @@
 {
   "runId": "make-pull-request-descriptions-start-dfd2951c",
-  "revision": 22,
+  "revision": 23,
   "jigVersion": "1.13.2",
-  "savedAt": "2026-12-16T09:14:58.986Z",
+  "savedAt": "2026-12-16T09:15:02.296Z",
   "baseBranch": "main",
   "request": "# Make pull request descriptions start with the problem\n\nTreat this request as self-contained. Everything that you need is below.\n\n**Order:** The request that rewrites jig's prompts in Simplified Technical English lands after this one.\n\n## What\n\njig writes the \"What\" and \"Why\" sections of a pull request for a reader who has not read the issue or the code. They tell the problem first, in concrete words, and then what the change does about it. They end with why that matters to the reader.\n\nFor example, a change that adds tests reads like this:\n\n> Mutation testing found 89 small breaks that the tests did not catch in the logging and tracing code. A later change could break how jig logs a run, and no test would fail. Now each of these breaks fails a test. This is one part of the work that makes jig's mutation score trustworthy.\n\nThe agent that writes the description reads the request that started the run. When the change is part of a larger effort, and the request says so, the sections tell where the change fits.\n\nSome changes have no effect that a person who runs jig sees. The sections then tell the effect on maintainers, reviewers or contributors. The sections do not open with \"Nothing a person running jig sees changes\".\n\njig writes no issue reference in the description, and it does not tell the reader that an issue number is missing. jig adds the closing line for the issue when it publishes, as it does today. The prompt no longer mentions closing lines at all. The rule that tells the agent not to write \"Closes #N\" goes away.\n\nThese rules apply when the template of a repository asks for something different. jig's own pull request template follows them too. Its \"What\" and \"Why\" hints ask for the problem first, and they do not ask for `Refs #123`.\n\n## Why\n\nPull request descriptions that jig writes tell how a change works, but not which problem it solves. One description of a change that adds tests opened with \"The tests now catch changes that alter what jig records during a run\". It did not say that the old tests missed real breaks, or why that matters. The reader had to ask what the change was for.\n\nThe template of a repository can ask the description to open with the result for a person who runs jig. For a change that only adds tests, that result is \"nothing changes\". This opening tells the reader nothing.\n\nThe agent that writes the description gets the plan, the slices and the design, but not the request. Thus it cannot tell the problem that the request names, or where the change fits. It also gets no issue number. Templates can ask for a `Refs #123` line. Thus the agent writes \"No issue number was given. Add a `Refs #N` line\" in place of the reference. In this repository, 16 of 77 saved descriptions contain such a note. The note asks the reader to do work that jig already does, because jig appends `Closes #N` when it publishes for an issue.\n\nThe rule that says what the description does not know stays. For example, a description says when its figures come only from a commit message. That fact is useful to a reviewer.\n\n## Done when\n\n- [ ] The agent that writes the description gets the request text.\n- [ ] The prompt that writes the description tells the agent to open \"What\" and \"Why\" with the problem. The change and why it matters come next. When the request says where the change fits, the sections say it too.\n- [ ] The prompt tells the agent to write no issue reference and no note about a missing issue number. These rules apply even when the template asks for something different.\n- [ ] `grep -n 'Refs #' .github/pull_request_template.md src/prompts` finds nothing.\n- [ ] `grep -n -i 'closes an issue' src/prompts` finds nothing.\n- [ ] Do a manual run on an issue that only adds tests. The \"What\" of its description opens with the problem that the tests solve, not with \"nothing changes\".\n\n\n\nSource: https://github.com/ygrishajev/jig/issues/168\n",
   "merge": false,
@@ -94,13 +94,13 @@
       "verificationFailures": 0,
       "emptyAttempts": 0,
       "ruleFixCycles": 0,
+      "lastFeedback": "1. src/prompts/pull-request.ts:108 — Complete the required manual acceptance with a sandboxed tests-only issue run and record the generated excerpts and actual validation results. Commit 7a18363 explicitly says this run remains unperformed; its substitute supplies invented run-state verification evidence to a fresh agent, so it cannot validate that the real pipeline supplies and reports sandbox verification correctly. Record evidence for problem-first output, conflicting-template precedence, larger-effort context, evidence limitations, and recorded verification claims from the required run. The recorded npm run validate pass does not close this acceptance gap.",
       "feedbackHistory": [
         "1. src/prompts/pull-request.ts:108: Complete the required manual acceptance in an environment with Docker and GitHub CLI: run the sandboxed tests-only issue scenario and record generated excerpts and actual validation results covering problem-first output, conflicting-template precedence, larger-effort context, evidence limitations, and recorded verification claims. The commit explicitly confirms this acceptance remains unperformed. The recorded passing npm run validate does not validate these agent-generated outcomes. Record the evidence in the issue or commit, without adding an unnecessary permanent guide.",
         "1. src/prompts/pull-request.ts:100 — Complete the required sandboxed tests-only issue acceptance run and record its generated excerpts and actual verification results. Commit 7a18363 explicitly says this run remains unperformed; its substitute supplies a fabricated successful sandbox verification record to the describer. That checks wording against supplied data but does not validate the required pipeline execution or its verification claims. Record evidence covering problem-first output, conflicting-template precedence, larger-effort context, evidence limitations, and verification claims from the real run. The recorded npm run validate pass does not close this acceptance gap.",
         "1. src/prompts/pull-request.ts:108 — Complete the required manual acceptance with a sandboxed tests-only issue run and record the generated excerpts and actual validation results. Commit 7a18363 explicitly says this run remains unperformed; its substitute supplies invented run-state verification evidence to a fresh agent, so it cannot validate that the real pipeline supplies and reports sandbox verification correctly. Record evidence for problem-first output, conflicting-template precedence, larger-effort context, evidence limitations, and recorded verification claims from the required run. The recorded npm run validate pass does not close this acceptance gap."
       ],
       "commit": "7a18363895f8de7e07869967345b5618ff8a7f0b",
-      "lastFeedback": "1. src/prompts/pull-request.ts:108 — Complete the required manual acceptance with a sandboxed tests-only issue run and record the generated excerpts and actual validation results. Commit 7a18363 explicitly says this run remains unperformed; its substitute supplies invented run-state verification evidence to a fresh agent, so it cannot validate that the real pipeline supplies and reports sandbox verification correctly. Record evidence for problem-first output, conflicting-template precedence, larger-effort context, evidence limitations, and recorded verification claims from the required run. The recorded npm run validate pass does not close this acceptance gap.",
       "rejectedReview": {
         "feedback": "1. src/prompts/pull-request.ts:108 — Complete the required manual acceptance with a sandboxed tests-only issue run and record the generated excerpts and actual validation results. Commit 7a18363 explicitly says this run remains unperformed; its substitute supplies invented run-state verification evidence to a fresh agent, so it cannot validate that the real pipeline supplies and reports sandbox verification correctly. Record evidence for problem-first output, conflicting-template precedence, larger-effort context, evidence limitations, and recorded verification claims from the required run. The recorded npm run validate pass does not close this acceptance gap.",
         "at": 4
@@ -262,8 +262,8 @@
       "usage": {
         "tokens": {
           "input": 10728,
-          "cacheRead": 45787,
-          "output": 442
+          "output": 442,
+          "cacheRead": 45787
         }
       }
     },
@@ -297,8 +297,8 @@
       "usage": {
         "tokens": {
           "input": 17803,
-          "cacheRead": 66889,
-          "output": 498
+          "output": 498,
+          "cacheRead": 66889
         }
       }
     },
@@ -332,8 +332,8 @@
       "usage": {
         "tokens": {
           "input": 14624,
-          "cacheRead": 69932,
-          "output": 528
+          "output": 528,
+          "cacheRead": 69932
         }
       }
     },
@@ -367,12 +367,12 @@
       "usage": {
         "tokens": {
           "input": 17534,
-          "cacheRead": 49699,
-          "output": 534
+          "output": 534,
+          "cacheRead": 49699
         }
       }
     }
   ],
-  "phase": "slices",
+  "phase": "describing",
   "codeRevision": "7a18363895f8de7e07869967345b5618ff8a7f0b"
 }
