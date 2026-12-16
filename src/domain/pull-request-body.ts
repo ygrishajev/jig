@@ -12,7 +12,7 @@ export function pullRequestBody(state: RunState): string | undefined {
 
 const CLOSING_KEYWORD = String.raw`close[sd]?|fix(?:e[sd])?|resolve[sd]?`;
 
-const ISSUE_REFERENCE = String.raw`(?:[\w.-]+\/[\w.-]+)?#\d+|https?:\/\/[^\s/]+\/[\w.-]+\/[\w.-]+\/issues\/\d+`;
+const ISSUE_REFERENCE = String.raw`(?:[\w.-]+\/[\w.-]+)?#\d+|https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+`;
 
 /**
  * A closing keyword as a whole word with its colon or spacing, a complete issue reference and the

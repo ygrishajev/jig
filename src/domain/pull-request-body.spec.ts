@@ -60,6 +60,7 @@ describe('pullRequestBody', () => {
     ['an issue URL that runs on past a dot', 'Fixes https://github.com/octo/repo/issues/12.5'],
     ['a URL that runs on past the issue', 'Fixes https://github.com/octo/repo/issues/12/comments'],
     ['a URL that names no issue', 'Fixes https://github.com/octo/repo/pull/12'],
+    ['an issue URL on another host', 'Fixes https://example.com/octo/repo/issues/12'],
   ])('leaves %s as written', (_case, text) => {
     expect(pullRequestBody(aRunState({ prDescription: text }))).toBe(text);
   });
