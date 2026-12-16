@@ -43,7 +43,7 @@ describe('privateClone', () => {
 
     it('mounts nothing but the login directory, ignoring the mounts sandcastle offers', async () => {
       const loginDirectory = faker.system.directoryPath();
-      const offered = path.join(faker.system.directoryPath(), faker.string.alphanumeric(12));
+      const offered = faker.system.directoryPath();
       const { create, startArguments } = setup({ settings: { loginDirectory } });
 
       await create({ mounts: [{ hostPath: offered, sandboxPath: offered }] });
