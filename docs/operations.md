@@ -106,7 +106,7 @@ step. The error names the file and the cause. Repair or remove the file, then re
 with `jig run --id <run-id>`.
 
 The description does not close an issue. jig removes each closing directive together with its
-issue reference, such as `Fixes #12`, `closes: owner/repo#3` or `Resolves` with an issue URL.
+issue reference, such as `Fixes #12`, `closes: owner/repo#3` or `Resolves` with a GitHub issue URL.
 The rest of the line stays. The line that a GitHub issue run adds is the only closing line in
 the pull request body.
 
