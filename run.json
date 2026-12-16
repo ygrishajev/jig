@@ -1,8 +1,8 @@
 {
   "runId": "make-pull-request-descriptions-start-dfd2951c",
-  "revision": 2,
+  "revision": 3,
   "jigVersion": "1.13.2",
-  "savedAt": "2026-12-16T09:01:55.447Z",
+  "savedAt": "2026-12-16T09:02:34.260Z",
   "baseBranch": "main",
   "request": "# Make pull request descriptions start with the problem\n\nTreat this request as self-contained. Everything that you need is below.\n\n**Order:** The request that rewrites jig's prompts in Simplified Technical English lands after this one.\n\n## What\n\njig writes the \"What\" and \"Why\" sections of a pull request for a reader who has not read the issue or the code. They tell the problem first, in concrete words, and then what the change does about it. They end with why that matters to the reader.\n\nFor example, a change that adds tests reads like this:\n\n> Mutation testing found 89 small breaks that the tests did not catch in the logging and tracing code. A later change could break how jig logs a run, and no test would fail. Now each of these breaks fails a test. This is one part of the work that makes jig's mutation score trustworthy.\n\nThe agent that writes the description reads the request that started the run. When the change is part of a larger effort, and the request says so, the sections tell where the change fits.\n\nSome changes have no effect that a person who runs jig sees. The sections then tell the effect on maintainers, reviewers or contributors. The sections do not open with \"Nothing a person running jig sees changes\".\n\njig writes no issue reference in the description, and it does not tell the reader that an issue number is missing. jig adds the closing line for the issue when it publishes, as it does today. The prompt no longer mentions closing lines at all. The rule that tells the agent not to write \"Closes #N\" goes away.\n\nThese rules apply when the template of a repository asks for something different. jig's own pull request template follows them too. Its \"What\" and \"Why\" hints ask for the problem first, and they do not ask for `Refs #123`.\n\n## Why\n\nPull request descriptions that jig writes tell how a change works, but not which problem it solves. One description of a change that adds tests opened with \"The tests now catch changes that alter what jig records during a run\". It did not say that the old tests missed real breaks, or why that matters. The reader had to ask what the change was for.\n\nThe template of a repository can ask the description to open with the result for a person who runs jig. For a change that only adds tests, that result is \"nothing changes\". This opening tells the reader nothing.\n\nThe agent that writes the description gets the plan, the slices and the design, but not the request. Thus it cannot tell the problem that the request names, or where the change fits. It also gets no issue number. Templates can ask for a `Refs #123` line. Thus the agent writes \"No issue number was given. Add a `Refs #N` line\" in place of the reference. In this repository, 16 of 77 saved descriptions contain such a note. The note asks the reader to do work that jig already does, because jig appends `Closes #N` when it publishes for an issue.\n\nThe rule that says what the description does not know stays. For example, a description says when its figures come only from a commit message. That fact is useful to a reviewer.\n\n## Done when\n\n- [ ] The agent that writes the description gets the request text.\n- [ ] The prompt that writes the description tells the agent to open \"What\" and \"Why\" with the problem. The change and why it matters come next. When the request says where the change fits, the sections say it too.\n- [ ] The prompt tells the agent to write no issue reference and no note about a missing issue number. These rules apply even when the template asks for something different.\n- [ ] `grep -n 'Refs #' .github/pull_request_template.md src/prompts` finds nothing.\n- [ ] `grep -n -i 'closes an issue' src/prompts` finds nothing.\n- [ ] Do a manual run on an issue that only adds tests. The \"What\" of its description opens with the problem that the tests solve, not with \"nothing changes\".\n\n\n\nSource: https://github.com/ygrishajev/jig/issues/168\n",
   "merge": false,
@@ -11,6 +11,22 @@
   "context": {
     "classification": "bug-fix",
     "repoSummary": "jig is a TypeScript CLI with Vitest tests. src/steps/finishing.ts invokes the sandboxed describer through pullRequestPrompt, passing the repository template, plan, slices, design and verification evidence, but omitting the request already available as state.request. Add that input to PullRequestPromptInput in src/prompts/pull-request.ts and forward it from finishing.ts. The prompt currently asks for plain-language results and motivation, preserves template headings and checkboxes, requires claims grounded in commits and diff, and explicitly prohibits issue-closing lines. Replace that closing-line rule with the requested template-overriding prohibition on issue references and missing-number notes; retain disclosure of unknown or limited evidence. Both .github/pull_request_template.md and DEFAULT_PR_TEMPLATE in src/steps/pull-request-description.ts currently encourage result-first What sections; the repository template additionally requests an issue reference. Align both with problem-first descriptions, including maintainer benefits and larger-effort context supplied by the request. renderPullRequest adds recorded verification, deviations and collapsed planning documents, with fallbacks if generation fails. src/app/publication-content.ts independently appends the issue-closing line and should retain that behavior. Relevant coverage is in src/prompts/pull-request.spec.ts, src/steps/finishing.spec.ts, src/steps/pull-request-description.spec.ts and src/app/publication-content.spec.ts. Acceptance also requires the specified text searches and a manual sandboxed run on a tests-only issue. Read applicable .claude/rules and the write-request skill before editing prompts; the separate STE prompt rewrite follows this change."
+  },
+  "plan": {
+    "summary": "Make generated pull request descriptions explain the concrete problem first, then the change and its value, using the original request for motivation and larger-effort context. Align both templates and remove generated issue references and missing-number notes while preserving publication-owned issue closure.",
+    "approach": "Add required request text to PullRequestPromptInput and pass state.request from finishing.ts. Include the request as context, while retaining commits and diff as evidence for implemented behavior and retaining disclosure of unknowns or limited evidence. Revise the prompt so What and Why open with the problem, explain the change, and end with its significance to operators or, for internal changes, maintainers, reviewers or contributors. Include larger-effort context only when supplied by the request. Make these rules and the prohibition on issue references and missing-number notes override conflicting template instructions. Remove all prompt discussion of closing lines. Align the repository and default template hints. This fits existing ownership: steps supply run data and invoke the sandboxed describer, prompts own agent instructions, rendering owns recorded evidence and fallbacks, and app publication owns the closing line. One existing instruction conflicts with the requested behavior: the prompt and template How guidance asks for follow-up issue links. The design must reconcile that guidance with the blanket prohibition on issue references, preserving useful non-issue source attribution. Keep rendering fallbacks and publication closure behavior intact. Update relevant input fixtures and behavioral coverage for request forwarding; retain regression coverage for rendering and publication. Run focused Vitest coverage, repository validation, and the requested text searches, using recursive search for src/prompts. Complete a manual sandboxed run on a tests-only issue and inspect the generated What opening, context, evidence disclosures and absence of issue-number notes; record any execution blocker rather than claiming acceptance. Inspect affected existing documentation for output guidance and update only conflicting references. Land this change before the separate STE prompt rewrite.",
+    "affectedAreas": [
+      "src/prompts/pull-request.ts — request input, context and authoritative writing rules",
+      "src/steps/finishing.ts — forwarding state.request to the sandboxed describer",
+      "src/steps/pull-request-description.ts — DEFAULT_PR_TEMPLATE hints; preserve rendering behavior",
+      " .github/pull_request_template.md — problem-first hints and removal of issue-reference requests",
+      "src/prompts/pull-request.spec.ts — input fixtures and request-context coverage",
+      "src/steps/finishing.spec.ts — request forwarding coverage",
+      "src/steps/pull-request-description.spec.ts — template and rendering regression coverage",
+      "src/app/publication-content.ts and src/app/publication-content.spec.ts — verify existing publication-owned closing behavior remains intact",
+      "Existing public documentation describing pull request output, if affected",
+      "Manual sandboxed tests-only issue run and acceptance text searches"
+    ]
   },
   "slices": [],
   "diagnosticSequence": 0,
@@ -26,12 +42,28 @@
       "usage": {
         "tokens": {
           "input": 16579,
-          "cacheRead": 62618,
-          "output": 562
+          "output": 562,
+          "cacheRead": 62618
+        }
+      }
+    },
+    {
+      "id": "8a70d15b-7350-4f64-9017-4d12b4d3889b",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-16T09:01:58.779Z",
+      "durationMs": 35442,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 15282,
+          "cacheRead": 46654,
+          "output": 792
         }
       }
     }
   ],
-  "phase": "planning",
+  "phase": "designing",
   "codeRevision": "8b7213217a547b291ca666e84a43407524a7e893"
 }
