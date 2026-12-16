@@ -410,24 +410,37 @@ describe('runEngine', () => {
     await expect(run(aDescribedRun({ phase: 'context' }))).rejects.toThrow(Panic);
   });
 
-  it('reports a bug in a step as a failed run and lets it through', async () => {
+  it('reports a bug in a step as the step and then the run failing where it was last saved, and lets it through', async () => {
     const bug = new Error(faker.lorem.sentence());
+    const clockStepMs = faker.number.int({ min: 1, max: 1000 });
     const { run, events } = setup({
+      clockStepMs,
       flow: linearFlow({
-        context: async () => {
+        context: async () => Result.ok({ type: 'contextBuilt', context: aContext() }),
+        planning: async () => {
           throw bug;
         },
       }),
     });
     const initial = aDescribedRun({ phase: 'context' });
 
-    await expect(run(initial)).rejects.toThrow(Panic);
-    expect(events.ofType('stepFailed')).toMatchObject([
-      { at: { phase: 'context' }, reason: bug.message },
+    const running = run(initial);
+
+    await expect(running).rejects.toThrow(Panic);
+    await expect(running).rejects.toMatchObject({ cause: bug });
+    expect(events.ofType('stepFailed')).toEqual([
+      {
+        type: 'stepFailed',
+        runId: initial.runId,
+        at: { phase: 'planning' },
+        reason: bug.message,
+        durationMs: clockStepMs,
+      },
     ]);
     expect(events.ofType('runFailed')).toEqual([
-      { type: 'runFailed', runId: initial.runId, phase: 'context', reason: bug.message },
+      { type: 'runFailed', runId: initial.runId, phase: 'planning', reason: bug.message },
     ]);
+    expect(events.events.map((event) => event.type).slice(-2)).toEqual(['stepFailed', 'runFailed']);
   });
 
   it('reports the bug itself when a step composed with Result.gen throws', async () => {
