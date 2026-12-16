@@ -69,7 +69,6 @@ export class FakeWorkspace implements Workspace {
     this.reviewDiffFailures.push(failure);
   }
 
-  /** The next repository file read finds the file there but cannot read it. */
   failNextRepoFileRead(failure: RepoFileReadFailed) {
     this.repoFileReadFailures.push(failure);
   }
