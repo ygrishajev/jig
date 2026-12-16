@@ -1,8 +1,8 @@
 {
   "runId": "make-pull-request-descriptions-start-dfd2951c",
-  "revision": 5,
+  "revision": 6,
   "jigVersion": "1.13.2",
-  "savedAt": "2026-12-16T09:04:01.696Z",
+  "savedAt": "2026-12-16T09:04:45.023Z",
   "baseBranch": "main",
   "request": "# Make pull request descriptions start with the problem\n\nTreat this request as self-contained. Everything that you need is below.\n\n**Order:** The request that rewrites jig's prompts in Simplified Technical English lands after this one.\n\n## What\n\njig writes the \"What\" and \"Why\" sections of a pull request for a reader who has not read the issue or the code. They tell the problem first, in concrete words, and then what the change does about it. They end with why that matters to the reader.\n\nFor example, a change that adds tests reads like this:\n\n> Mutation testing found 89 small breaks that the tests did not catch in the logging and tracing code. A later change could break how jig logs a run, and no test would fail. Now each of these breaks fails a test. This is one part of the work that makes jig's mutation score trustworthy.\n\nThe agent that writes the description reads the request that started the run. When the change is part of a larger effort, and the request says so, the sections tell where the change fits.\n\nSome changes have no effect that a person who runs jig sees. The sections then tell the effect on maintainers, reviewers or contributors. The sections do not open with \"Nothing a person running jig sees changes\".\n\njig writes no issue reference in the description, and it does not tell the reader that an issue number is missing. jig adds the closing line for the issue when it publishes, as it does today. The prompt no longer mentions closing lines at all. The rule that tells the agent not to write \"Closes #N\" goes away.\n\nThese rules apply when the template of a repository asks for something different. jig's own pull request template follows them too. Its \"What\" and \"Why\" hints ask for the problem first, and they do not ask for `Refs #123`.\n\n## Why\n\nPull request descriptions that jig writes tell how a change works, but not which problem it solves. One description of a change that adds tests opened with \"The tests now catch changes that alter what jig records during a run\". It did not say that the old tests missed real breaks, or why that matters. The reader had to ask what the change was for.\n\nThe template of a repository can ask the description to open with the result for a person who runs jig. For a change that only adds tests, that result is \"nothing changes\". This opening tells the reader nothing.\n\nThe agent that writes the description gets the plan, the slices and the design, but not the request. Thus it cannot tell the problem that the request names, or where the change fits. It also gets no issue number. Templates can ask for a `Refs #123` line. Thus the agent writes \"No issue number was given. Add a `Refs #N` line\" in place of the reference. In this repository, 16 of 77 saved descriptions contain such a note. The note asks the reader to do work that jig already does, because jig appends `Closes #N` when it publishes for an issue.\n\nThe rule that says what the description does not know stays. For example, a description says when its figures come only from a commit message. That fact is useful to a reviewer.\n\n## Done when\n\n- [ ] The agent that writes the description gets the request text.\n- [ ] The prompt that writes the description tells the agent to open \"What\" and \"Why\" with the problem. The change and why it matters come next. When the request says where the change fits, the sections say it too.\n- [ ] The prompt tells the agent to write no issue reference and no note about a missing issue number. These rules apply even when the template asks for something different.\n- [ ] `grep -n 'Refs #' .github/pull_request_template.md src/prompts` finds nothing.\n- [ ] `grep -n -i 'closes an issue' src/prompts` finds nothing.\n- [ ] Do a manual run on an issue that only adds tests. The \"What\" of its description opens with the problem that the tests solve, not with \"nothing changes\".\n\n\n\nSource: https://github.com/ygrishajev/jig/issues/168\n",
   "merge": false,
@@ -39,7 +39,21 @@
       }
     ]
   },
-  "slices": [],
+  "slices": [
+    {
+      "id": "problem-first-pr-descriptions",
+      "title": "fix(prompts): generate problem-first PR descriptions from requests",
+      "description": "Implements plan steps 1-4. Deliver request-aware PR descriptions that explain the problem first, then the change, its significance, maintainer benefits and any larger-effort context supplied by the request. Read applicable repository rules and the write-request skill before editing. Inspect all pullRequestPrompt callers and existing prompt and finishing specs; require request context, forward state.request through the existing agent port and delimit it in the prompt. Distinguish request motivation from implementation evidence, preserve uncertainty and recorded verification, and prohibit all issue references and missing-number notes even when templates request them. Align What and Why hints in both templates, removing conflicting issue-link guidance while preserving non-issue attribution, headings and checkboxes. Inspect README, the documentation index and affected guides; update applicable output guidance under documentation rules, using the STE skill for public-guide edits. Keep implementation, fixtures and behavioral tests together without assertions on fixed prose. Run npm test -- src/prompts/pull-request.spec.ts src/steps/finishing.spec.ts src/steps/pull-request-description.spec.ts src/app/publication-content.spec.ts and npm run validate; resolve failures and preserve coverage for recorded verification, deviations, collapsed planning documents, fallbacks and publication-owned issue closure. Require no matches from grep -n 'Refs #' .github/pull_request_template.md, grep -Rn 'Refs #' src/prompts and grep -Rn -i 'closes an issue' src/prompts, then inspect prompts and templates for contradictory guidance. Do not run mutation testing. Validate a real committed tests-only change through jig's existing sandboxed description workflow using an issue request that explains its testing gap and any larger effort, plus a conflicting template instruction. Inspect the body before publication augmentation for problem-first narrative, reader value, accurate context, explicit evidence limits, evidence-backed verification claims and absence of issue references or missing-number notes. Record the issue, run identifier, relevant excerpts and results; if prerequisites block execution, record the precise blocker and leave manual acceptance incomplete. Never run an unattended agent on the host. Complete this outcome before the separate STE prompt rewrite.",
+      "order": 0,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    }
+  ],
   "diagnosticSequence": 0,
   "agentCalls": [
     {
@@ -101,12 +115,44 @@
       "usage": {
         "tokens": {
           "input": 21015,
-          "cacheRead": 55010,
-          "output": 287
+          "output": 287,
+          "cacheRead": 55010
+        }
+      }
+    },
+    {
+      "id": "923c6b3b-c747-4e4c-b2ef-46c4dc3858d3",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-16T09:04:04.884Z",
+      "durationMs": 25046,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 7717,
+          "cacheRead": 40221,
+          "output": 671
+        }
+      }
+    },
+    {
+      "id": "a0722224-b1eb-406a-be05-7a9904a08e39",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-16T09:04:29.932Z",
+      "durationMs": 15052,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 610,
+          "cacheRead": 17948,
+          "output": 460
         }
       }
     }
   ],
-  "phase": "slicing",
+  "phase": "gate",
   "codeRevision": "8b7213217a547b291ca666e84a43407524a7e893"
 }
