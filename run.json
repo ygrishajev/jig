@@ -1,8 +1,8 @@
 {
   "runId": "enforce-two-prompt-rules-in-code-8b1314e2",
-  "revision": 23,
+  "revision": 24,
   "jigVersion": "1.13.0",
-  "savedAt": "2026-12-16T08:24:50.161Z",
+  "savedAt": "2026-12-16T08:24:53.395Z",
   "baseBranch": "main",
   "request": "# Enforce two prompt rules in code\n\n**Treat this request as self-contained.** Everything needed is below.\n\nThis request works on top of a first request. The first request trims jig's prompts and house rules to what code cannot enforce, and it lands first. Both requests touch the failure classes and the prompts. Start from `main` after the first request merges.\n\n## What\n\nTwo things that jig asks its agents for in prose become things that jig enforces itself.\n\n**A pull request jig writes never closes an issue by accident.** When jig renders the pull-request description, it removes every closing keyword together with the issue reference after it. It removes them anywhere in the body:\n\n- the describer's text\n- the repository's template\n- the collapsed design and plan\n\nThe keywords are GitHub's nine (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`). A keyword matches in any case and with an optional colon. A reference is `#N`, `owner/repo#N` or a GitHub issue URL. The rest of the line stays. A keyword with no reference after it (\"fixes the parser\") stays too. The local description file that jig writes carries the stripped text too. jig still appends its own `Closes #N` when it publishes for an issue. This request removes the prompt line that tells the describer not to write a closing line.\n\n**The agents that plan and review the design cannot change the repository.** The steps that run before slicing compare the run's work before and after their agent call. These steps are:\n\n- building context\n- planning\n- writing the design\n- slicing the plan\n- reviewing and revising the design\n\nEach step compares commit, content and cleanliness, on the host and in the sandbox. An untracked file counts as a change. If anything differs, the run blocks with a reason that names the step. jig does not retry the step and does not reset the clone. If the clone is already dirty when one of these steps starts, the step blocks before it calls its agent. An example is the resume of a run that blocked this way. Each \"do not edit or commit\" passage in the prompts shrinks to a one-line hint.\n\nIn `docs/commands.md`, the `blocked` row of the status table names a planning or design-review agent changing the repository. In `docs/operations.md`, the section \"Pull request description\" says two things:\n\n- jig removes closing keywords with their issue reference from the description\n- jig adds only its own closing line for an issue run\n\n## Why\n\nProse is the least reliable guardrail: an agent can miss it. Closing an issue on GitHub is a side effect that jig cannot undo. A planner's stray edit lands silently in the first slice's commit, because every step before slicing shares the sandbox clone. Code catches both every time.\n\njig strips the keyword when it renders the description, not when it publishes the description. The reason is that an operator may paste the local description file into a pull request by hand. jig removes only the keyword and its reference, because removing the whole line would lose unrelated text.\n\nThe run blocks rather than retrying because the changes stay in the clone and a retry would start from them. Resetting the clone would hide an agent that ignores its instructions, and that is worse than stopping.\n\n## Done when\n\n- [ ] when a pull-request description contains `Fixes #12`, `fixes owner/repo#12` or a keyword before an issue URL, the rendered description has neither the keyword nor the reference. The rest of the line stays, and \"fixes the parser\" stays.\n- [ ] a published pull request for an issue carries exactly one closing line, jig's own `Closes #N`\n- [ ] a planning or design-review step blocks the run when its agent changes a tracked file, adds an untracked file or commits. The block reason names the step.\n- [ ] `grep -n \"closes an issue\" src/prompts` finds nothing\n- [ ] `docs/commands.md` and `docs/operations.md` describe the block and the stripping as above\n\n\nSource: https://github.com/ygrishajev/jig/issues/121\n",
   "merge": false,
@@ -57,6 +57,7 @@
         "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nfix(pr): sanitize closing directives in rendered descriptions\n\nA pull request description gathers text from the describer, the repository's\ntemplate, the plan and reviewer feedback, and any of them can carry a closing\ndirective that would close an unrelated issue on merge. The describer prompt\nonly asked the agent not to write one, which covered neither the other sources\nnor an agent that ignored it.\n\nThe domain now owns the rule: pullRequestBody reduces every closing directive\n(close, fix and resolve in all their forms, any case, an optional colon, and\nrest of the line and leaving prose, bare references, partial words and\nmalformed references untouched. Both rendering paths use it, so the local\nPR_DESCRIPTION.md closes no issue and a GitHub issue run's body carries only\nthe closing line jig adds. The redundant describer prohibition is removed and\nthe operations guide describes the behavior.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)",
         "1. src/domain/pull-request-body.ts:22: Prevent partial matches on malformed references. For example, a describer or template can supply `Fixes #12-abc` or `Fixes #12.5`; the current expression removes `Fixes ` by accepting only the numeric prefix. Preserve these malformed reference tokens while continuing to sanitize valid references followed by punctuation. Add regression cases in src/domain/pull-request-body.spec.ts; existing malformed-reference cases cover letters, underscores and URL paths, but not these suffixes.\n\nBoth protected spec changes are required by the description and retain their previous assertions while adding sanitization checks. The recorded npm run validate result was accepted without rerunning broader verification. The prompt search returns no matches. Prerequisite merge status could not be established from the supplied commit range."
       ],
+      "commit": "54631dc7f6a5b351dd5eaa88685c76390944a80a",
       "verification": {
         "command": "npm run validate",
         "observed": {
@@ -85,8 +86,7 @@
             }
           }
         }
-      },
-      "commit": "54631dc7f6a5b351dd5eaa88685c76390944a80a"
+      }
     },
     {
       "id": "block-planning-workspace-mutations",
@@ -104,6 +104,7 @@
         "The verify command `npm run validate` failed in the sandbox for this slice's commits.\nFix what it reports. Its output:\n…tion path and line, however the patch prints it 798ms\n   ✓ GitWorkspace > reports no changes when the point is the head itself 551ms\n   ✓ GitWorkspace > fails when the point is not a commit 451ms\n   ✓ GitWorkspace > commits nothing when the worktree has no changes 459ms\n   ✓ GitWorkspace > leaves the host branch alone until work is saved, then carries it over with its SHA 651ms\n   ✓ GitWorkspace > commits what an agent left uncommitted inside the sandbox 598ms\n   ✓ GitWorkspace > reports the hooks' output when the repository's commit hooks reject the commit 458ms\n   ✓ GitWorkspace > takes an amended commit when the commit it replaces was not approved yet 792ms\n   ✓ GitWorkspace > follows the sandbox back to the approved commit when an agent undoes its work 651ms\n   ✓ GitWorkspace > refuses work that rewrites an approved commit and leaves the host branch as it was 717ms\n   ✓ GitWorkspace > refuses a sandbox that reports 'not a sha' as its head 581ms\n   ✓ GitWorkspace > refuses a sandbox that reports 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…' as its head 580ms\n   ✓ GitWorkspace > reports an ancestry failure after fetching the sandbox commits without moving the branch 590ms\n   ✓ GitWorkspace > runs none of the host repository hooks while importing 638ms\n   ✓ GitWorkspace > reads a file from the operator's repository, and nothing for one that is not there 452ms\n   ✓ GitWorkspace > aborts a conflicting merge and reports it as a failed merge 719ms\n   ✓ GitWorkspace > leaves agent commits and jig's merge commit unsigned by default 739ms\n   ✓ GitWorkspace > signs the run branch with the repository setup at the merge when asked to 678ms\n   ✓ GitWorkspace > merges a signed tip again after an earlier merge attempt stopped 746ms\n   ✓ GitWorkspace > stops with a failed merge when signing fails, leaving the run branch as it was 703ms\n   ✓ GitWorkspace > reports git status failing in the sandbox without moving the host branch 474ms\n   ✓ GitWorkspace > reports git add failing in the sandbox without moving the host branch 475ms\n   ✓ GitWorkspace > reports git rev-parse failing in the sandbox without moving the host branch 475ms\n   ✓ GitWorkspace > reports git bundle failing in the sandbox without moving the host branch 472ms\n   ✓ GitWorkspace > passes on a sandbox that cannot run git at all 490ms\n   ✓ GitWorkspace > copies nothing out when the sandbox has nothing new 656ms\n   ✓ GitWorkspace > removes its copy of the bundle after importing 668ms\n   ✓ GitWorkspace > refuses to merge with no approved commit, or one the repository does not have 646ms\n   ✓ GitWorkspace > signs the merge commit too when asked to 777ms\n   ✓ GitWorkspace > can sign and merge after an earlier signing attempt failed 777ms\n   ✓ GitWorkspace > names the run and base branch when the merge is refused 645ms\n\n Test Files  32 passed (32)\n      Tests  248 passed (248)\n   Start at  08:19:52\n   Duration  23.78s (transform 2.12s, setup 0ms, collect 11.50s, tests 154.95s, environment 3ms, prepare 997ms)",
         "1. src/adapters/sandcastle/private-clone-policy.spec.ts:46: Revert the unrelated change to the generated offered mount path. The slice description requires adapter coverage only where real repository cleanliness lacks evidence; changing authentication mount test data serves neither that requirement nor the repository-integrity behavior. The assertion remains intact, but this protected-file change fails the required scope confirmation. Land this test-data correction separately. The other protected-file changes support the requested guards and regressions without weakening checks. Recorded validation was accepted without rerunning broader checks; endpoint-only observation remains an explicit limitation."
       ],
+      "commit": "6d7fc0e149ebdb42b7aa01ec63f498a13e7bf57d",
       "verification": {
         "command": "npm run validate",
         "observed": {
@@ -168,8 +169,7 @@
         },
         "at": 4,
         "passedSince": true
-      },
-      "commit": "6d7fc0e149ebdb42b7aa01ec63f498a13e7bf57d"
+      }
     }
   ],
   "diagnosticSequence": 5,
@@ -319,8 +319,8 @@
       "usage": {
         "tokens": {
           "input": 22632,
-          "cacheRead": 84458,
-          "output": 771
+          "output": 771,
+          "cacheRead": 84458
         }
       }
     },
@@ -354,8 +354,8 @@
       "usage": {
         "tokens": {
           "input": 28644,
-          "cacheRead": 90407,
-          "output": 546
+          "output": 546,
+          "cacheRead": 90407
         }
       }
     },
@@ -427,8 +427,8 @@
       "usage": {
         "tokens": {
           "input": 33901,
-          "cacheRead": 131608,
-          "output": 615
+          "output": 615,
+          "cacheRead": 131608
         }
       }
     },
@@ -462,12 +462,12 @@
       "usage": {
         "tokens": {
           "input": 39742,
-          "cacheRead": 136152,
-          "output": 642
+          "output": 642,
+          "cacheRead": 136152
         }
       }
     }
   ],
-  "phase": "slices",
+  "phase": "checkingReuse",
   "codeRevision": "6d7fc0e149ebdb42b7aa01ec63f498a13e7bf57d"
 }
