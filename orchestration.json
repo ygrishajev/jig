@@ -80,6 +80,10 @@
     "test-answer-surviving-mutants-in-ba2827c9": {
       "number": 167,
       "url": "https://github.com/ygrishajev/jig/pull/167"
+    },
+    "enforce-two-prompt-rules-in-code-8b1314e2": {
+      "number": 172,
+      "url": "https://github.com/ygrishajev/jig/pull/172"
     }
   },
   "comments": {
