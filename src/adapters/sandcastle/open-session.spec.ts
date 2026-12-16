@@ -111,18 +111,18 @@ describe('openSandcastleSession', () => {
     expect(agentLogFile.startsWith(stateDirectory(repoRoot, runId))).toBe(true);
   });
 
-  it('names the variables .sandcastle/.env would add to the sandbox', async () => {
+  it('names the variables .sandcastle/.env would add to the sandbox and hands the session their values', async () => {
     const variable = faker.word.noun().toUpperCase();
-    const { open, logger, repoRoot } = await setup({});
+    const value = faker.string.alphanumeric(40);
+    const { options, logger, repoRoot } = await setup({});
     await mkdir(path.join(repoRoot, '.sandcastle'), { recursive: true });
-    await writeFile(
-      path.join(repoRoot, '.sandcastle', '.env'),
-      `${variable}=${faker.lorem.word()}\n`,
-    );
+    await writeFile(path.join(repoRoot, '.sandcastle', '.env'), `${variable}=${value}\n`);
 
-    await open();
+    const { sandcastleEnvironment } = await options();
 
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(variable));
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining(value));
+    expect(sandcastleEnvironment).toEqual({ [variable]: value });
   });
 
   it('stays quiet when there is no .sandcastle/.env', async () => {

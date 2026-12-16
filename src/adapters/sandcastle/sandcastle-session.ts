@@ -3,7 +3,6 @@ import {
   type AgentStreamEvent,
   createSandbox,
   type CreateSandboxOptions,
-  type ExecResult as SandboxExecResult,
   type Sandbox,
 } from '@ai-hero/sandcastle';
 import { Result } from 'better-result';
@@ -44,6 +43,7 @@ import { hookManagerOf } from './git-hooks.js';
 import { privateCloneDocker } from './private-clone-docker.js';
 import type { PrivateClone } from './private-clone-policy.js';
 import { shellQuote } from './private-clone-policy.js';
+import { SandboxSecrets } from './sandbox-secrets.js';
 import { extractOutput, OUTPUT_TAG, outputInstruction } from './structured-output.js';
 import { SessionUsageAccountant, type UsageSink } from './usage-accounting.js';
 
@@ -67,6 +67,8 @@ export interface SandcastleSessionOptions {
   baseBranch: string;
   imageName: string;
   credentials: Record<string, string>;
+  /** What `.sandcastle/.env` adds to the sandbox, so its values are hidden in output too. */
+  sandcastleEnvironment: Record<string, string>;
   codexAuthDirectory?: string;
   agents: Record<AgentRole, AgentLauncher>;
   /** Runs once inside the sandbox before any agent, e.g. `npm ci`. */
@@ -101,6 +103,13 @@ interface SetupStep {
   command: string;
 }
 
+/** A command's streams once every credential in them is hidden. */
+interface CommandOutput {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}
+
 /**
  * One sandcastle sandbox for the whole run: every agent call and command runs in the same warm
  * container, over a private clone; sandcastle keeps a worktree of the run branch on the host.
@@ -112,6 +121,7 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     private readonly sandbox: Sandbox,
     private readonly options: SandcastleSessionOptions,
     private readonly clone: PrivateClone,
+    private readonly secrets: SandboxSecrets,
     private readonly codexAuth?: CodexAuthCache,
   ) {}
 
@@ -136,6 +146,7 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     const codexAuth = await openCodexAuth(options);
     if (codexAuth.isErr()) return Result.err(codexAuth.error);
     const cache = codexAuth.value;
+    const secrets = new SandboxSecrets(options, cache);
     const clone = privateCloneDocker({
       imageName: options.imageName,
       branch: runBranchFor(options.runId),
@@ -160,13 +171,14 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     const ready = await runSetupSteps(
       sandbox.value,
       setupSteps(repoRoot.value, options.setupCommand),
+      secrets,
       options,
     );
     if (ready.isErr()) {
       await releaseAfterFailedOpen(cache, options.logger);
       return Result.err(ready.error);
     }
-    return Result.ok(new SandcastleSession(sandbox.value, options, clone, cache));
+    return Result.ok(new SandcastleSession(sandbox.value, options, clone, secrets, cache));
   }
 
   get worktreePath(): string {
@@ -294,7 +306,7 @@ export class SandcastleSession implements AgentSession, SandboxGit {
   }
 
   async exec(command: string): Promise<Result<ExecResult, SandboxUnavailable>> {
-    const result = await execInSandbox(this.sandbox, command);
+    const result = await execInSandbox(this.sandbox, command, this.secrets);
     return result.map(({ exitCode, stdout, stderr }) => ({
       exitCode,
       output: `${stdout}${stderr}`.trim(),
@@ -302,7 +314,11 @@ export class SandcastleSession implements AgentSession, SandboxGit {
   }
 
   async execGit(args: string[]): Promise<Result<ExecResult, SandboxUnavailable>> {
-    const result = await execInSandbox(this.sandbox, ['git', ...args].map(shellQuote).join(' '));
+    const result = await execInSandbox(
+      this.sandbox,
+      ['git', ...args].map(shellQuote).join(' '),
+      this.secrets,
+    );
     return result.map(({ exitCode, stdout, stderr }) => ({
       exitCode,
       output: exitCode === 0 ? stdout : `${stdout}${stderr}`.trim(),
@@ -415,10 +431,11 @@ async function releaseAfterFailedOpen(
 async function runSetupSteps(
   sandbox: Sandbox,
   steps: SetupStep[],
+  secrets: SandboxSecrets,
   options: SandcastleSessionOptions,
 ): Promise<Result<void, SandboxUnavailable | SetupCommandFailed>> {
   for (const step of steps) {
-    const ran = await runSetupStep(sandbox, step, options);
+    const ran = await runSetupStep(sandbox, step, secrets, options);
     if (ran.isErr()) return ran;
   }
   return Result.ok();
@@ -427,14 +444,10 @@ async function runSetupSteps(
 async function runSetupStep(
   sandbox: Sandbox,
   step: SetupStep,
+  secrets: SandboxSecrets,
   { setupTimeoutSeconds, logger }: SandcastleSessionOptions,
 ): Promise<Result<void, SandboxUnavailable | SetupCommandFailed>> {
-  const attempt = await Result.tryPromise({
-    try: () => setupFailure(sandbox, step, setupTimeoutSeconds),
-    catch: (error) =>
-      new SandboxUnavailable({ message: `Could not run ${step.name}: ${messageOf(error)}` }),
-  });
-  const failure = attempt.isErr() ? attempt.error : attempt.value;
+  const failure = await setupFailure(sandbox, step, secrets, setupTimeoutSeconds);
   if (!failure) return Result.ok();
   const stopped = await stopSandbox(sandbox);
   if (stopped.isErr()) logger.warn({ err: stopped.error }, 'cleanup failed after the setup failed');
@@ -444,25 +457,62 @@ async function runSetupStep(
 async function setupFailure(
   sandbox: Sandbox,
   { name, command }: SetupStep,
+  secrets: SandboxSecrets,
   timeoutSeconds: number,
-): Promise<SetupCommandFailed | undefined> {
+): Promise<SandboxUnavailable | SetupCommandFailed | undefined> {
   const timer = new AbortController();
-  const finished = await Promise.race([
-    sandbox.exec(command),
+  const ran = await Promise.race([
+    execInSandbox(sandbox, command, secrets, name),
     delay(timeoutSeconds * 1000, undefined, { signal: timer.signal }),
   ]).finally(() => timer.abort());
-  if (!finished) {
+  if (!ran) {
     return new SetupCommandFailed({
       message: `${name} did not finish within ${timeoutSeconds}s`,
       output: '',
     });
   }
+  if (ran.isErr()) return ran.error;
+  const finished = ran.value;
   if (finished.exitCode === 0) return undefined;
   const output = `${finished.stdout}${finished.stderr}`.trim().slice(-SETUP_OUTPUT_TAIL);
   return new SetupCommandFailed({
     message: `${name} exited with ${finished.exitCode}:\n${output}`,
     output,
   });
+}
+
+/**
+ * A container that died under a command is Docker's trouble, not the command's answer. Its output,
+ * and a failure that quotes it, leave only once the credentials in them are hidden; when the
+ * sandbox's Codex login cannot be read to hide it, the output is withheld.
+ */
+async function execInSandbox(
+  sandbox: Sandbox,
+  command: string,
+  secrets: SandboxSecrets,
+  name = 'a command in the sandbox',
+): Promise<Result<CommandOutput, SandboxUnavailable>> {
+  const ran = await Result.tryPromise({
+    try: () => sandbox.exec(command),
+    catch: (cause) =>
+      new SandboxUnavailable({ message: `Could not run ${name}: ${messageOf(cause)}` }),
+  });
+  const hider = await secrets.hider();
+  if (hider.isErr()) {
+    return Result.err(
+      new SandboxUnavailable({
+        message: `The output of ${name} is withheld: ${hider.error.message}`,
+      }),
+    );
+  }
+  const hide = hider.value;
+  return ran
+    .map(({ exitCode, stdout, stderr }) => ({
+      exitCode,
+      stdout: hide(stdout),
+      stderr: hide(stderr),
+    }))
+    .mapError((failure) => new SandboxUnavailable({ message: hide(failure.message) }));
 }
 
 /** How much of a failed setup command's output is kept; the end is where the error is. */
@@ -524,18 +574,4 @@ function correctionPrompt(problem: string): string {
     `Your result could not be used: ${problem}`,
     `Reply again with only the corrected result inside <${OUTPUT_TAG}></${OUTPUT_TAG}> tags.`,
   ].join('\n');
-}
-
-/** A container that died under a command is Docker's trouble, not the command's answer. */
-function execInSandbox(
-  sandbox: Sandbox,
-  command: string,
-): Promise<Result<SandboxExecResult, SandboxUnavailable>> {
-  return Result.tryPromise({
-    try: () => sandbox.exec(command),
-    catch: (cause) =>
-      new SandboxUnavailable({
-        message: `Could not run a command in the sandbox: ${messageOf(cause)}`,
-      }),
-  });
 }

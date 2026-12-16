@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { codexLogin } from '../../../tests/support/builders.js';
+import { codexLogin, codexLoginTokens } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
 import { unwrap } from '../../../tests/support/unwrap.js';
 import { CodexLoginNotSaved, SandboxCredentialsInvalid } from '../../ports/agent-session.js';
@@ -24,6 +24,36 @@ describe('Codex auth cache', () => {
     await cache.close();
     expect(await readFile(path.join(source, 'auth.json'), 'utf8')).toBe(refreshed);
     await expect(readdir(cache.directory)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('names the tokens of the login as copied and as the sandbox refreshed it', async () => {
+    const originalTokens = codexLoginTokens();
+    const refreshedTokens = codexLoginTokens();
+    const { source } = await setup(codexLogin(originalTokens));
+    const cache = unwrap(await openCodexAuthCache(source));
+    await writeFile(path.join(cache.directory, 'auth.json'), codexLogin(refreshedTokens));
+
+    const credentials = unwrap(await cache.credentials());
+
+    expect(credentials).toEqual([
+      ...Object.values(originalTokens),
+      ...Object.values(refreshedTokens),
+    ]);
+    await cache.close();
+  });
+
+  it('refuses to name the credentials of a copy the sandbox replaced with a link', async () => {
+    const { source } = await setup();
+    const otherLogin = path.join(await tempDirectory(), 'auth.json');
+    await writeFile(otherLogin, codexLogin());
+    const cache = unwrap(await openCodexAuthCache(source));
+    await rm(path.join(cache.directory, 'auth.json'));
+    await symlink(otherLogin, path.join(cache.directory, 'auth.json'));
+
+    const credentials = await cache.credentials();
+
+    expect(credentials.isErr() && credentials.error).toBeInstanceOf(SandboxCredentialsInvalid);
+    await cache.close();
   });
 
   it('refuses a second run using the same login', async () => {
@@ -145,9 +175,8 @@ describe('Codex auth cache', () => {
     });
   });
 
-  async function setup() {
+  async function setup(original = codexLogin()) {
     const source = await tempDirectory();
-    const original = codexLogin();
     await writeFile(path.join(source, 'auth.json'), original);
     return { source, original };
   }

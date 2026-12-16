@@ -11,14 +11,21 @@ import {
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
 import { panic } from 'better-result';
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import pino from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
-import { aFeaturePlan, aRunState, runId } from '../../../tests/support/builders.js';
+import {
+  aFeaturePlan,
+  aRunState,
+  codexLogin,
+  codexLoginTokens,
+  runId,
+} from '../../../tests/support/builders.js';
 import {
   InMemoryRunStore,
   RecordingEventSink,
@@ -30,6 +37,7 @@ import type { AgentChoice } from '../../config/agent-policy.js';
 import { AGENT_NAMES } from '../../domain/agent-name.js';
 import { byRole } from '../../domain/agent-role.js';
 import { checkpointWithAgentCalls } from '../../flow/checkpoint.js';
+import { LoggingObserver } from '../../observers/logging-observer.js';
 import { TracingObserver } from '../../observers/tracing-observer.js';
 import {
   AgentOutputInvalid,
@@ -41,6 +49,7 @@ import {
 } from '../../ports/agent-session.js';
 import { LocalPreparationFailed } from '../../ports/local-state.js';
 import type { CurrentTraceContext, EventSink } from '../../ports/observability.js';
+import { createConsoleLogger } from '../logging/create-logger.js';
 import { InMemoryPendingAgentCalls } from '../run-store/in-memory-pending-agent-calls.js';
 import { type AgentLauncher, agentLauncher } from './agents.js';
 import { openCodexAuthCache } from './codex-auth.js';
@@ -581,6 +590,56 @@ describe('SandcastleSession', () => {
     });
   });
 
+  it("hides the injected credentials and the Codex login, as copied and as refreshed, in a command's output", async () => {
+    const credential = faker.string.alphanumeric(40);
+    const fromSandcastleEnv = faker.string.alphanumeric(40);
+    const original = codexLoginTokens();
+    const refreshed = codexLoginTokens();
+    const { open, codexLoginCopy } = await setup({
+      codexLogin: codexLogin(original),
+      credentials: { ANTHROPIC_API_KEY: credential },
+      sandcastleEnvironment: { [faker.word.noun().toUpperCase()]: fromSandcastleEnv },
+      stdout: `${credential} ${original.access_token}\n`,
+      stderr: `${fromSandcastleEnv} ${refreshed.refresh_token}`,
+    });
+    const session = await open();
+    await writeFile(path.join(await codexLoginCopy(), 'auth.json'), codexLogin(refreshed));
+
+    expect(unwrap(await session.exec(faker.lorem.word())).output).toBe('*** ***\n*** ***');
+    expect(unwrap(await session.execGit([faker.lorem.word()])).output).toBe('*** ***\n');
+  });
+
+  it("withholds a command's output when the Codex login it may have refreshed cannot be read", async () => {
+    const credential = faker.string.alphanumeric(40);
+    const { open, codexLoginCopy } = await setup({
+      withCodexLogin: true,
+      credentials: { ANTHROPIC_API_KEY: credential },
+      stdout: credential,
+    });
+    const session = await open();
+    const copy = path.join(await codexLoginCopy(), 'auth.json');
+    await rm(copy);
+    await symlink(path.join(await tempDirectory(), 'auth.json'), copy);
+
+    const result = await session.exec(faker.lorem.word());
+
+    expect(result.isErr() && result.error).toBeInstanceOf(SandboxUnavailable);
+    expect(result.isErr() && result.error.message).not.toContain(credential);
+  });
+
+  it('hides credentials in the failure of a command the sandbox could not run', async () => {
+    const credential = faker.string.alphanumeric(40);
+    const { open } = await setup({
+      credentials: { ANTHROPIC_API_KEY: credential },
+      execFails: new Error(`${faker.lorem.sentence()} ${credential}`),
+    });
+
+    const result = await (await open()).exec(faker.lorem.word());
+
+    expect(result.isErr() && result.error.message).toContain('***');
+    expect(result.isErr() && result.error.message).not.toContain(credential);
+  });
+
   it('reports a command the sandbox could not run as an unavailable sandbox', async () => {
     const { open } = await setup({ execFails: new Error(faker.lorem.sentence()) });
 
@@ -710,6 +769,50 @@ describe('SandcastleSession', () => {
     expect(sandbox.close).toHaveBeenCalled();
   });
 
+  it("hides credentials in a failed setup command's output before keeping its end", async () => {
+    const credential = faker.string.alphanumeric(40);
+    const rest = faker.string.alpha(SETUP_OUTPUT_TAIL - credential.length + 10);
+    const { failure } = await setup({
+      setupCommand: `npm ${faker.word.verb()}`,
+      credentials: { ANTHROPIC_API_KEY: credential },
+      exitCode: 1,
+      stderr: `${credential}${rest}`,
+    });
+
+    const error = await failure();
+
+    expect(error).toMatchObject({ output: `***${rest}` });
+    expect(error.message).not.toContain(credential.slice(-10));
+  });
+
+  it('keeps credentials out of the console and exported logs that report a failed setup command', async () => {
+    const credential = faker.string.alphanumeric(40);
+    const { failure, id } = await setup({
+      setupCommand: `npm ${faker.word.verb()}`,
+      credentials: { ANTHROPIC_API_KEY: credential },
+      exitCode: 1,
+      stdout: `${faker.lorem.sentence()} ${credential}`,
+    });
+    const printed = new CapturedLines();
+    const exported = new CapturedLines();
+    const logging = new LoggingObserver(
+      createConsoleLogger('json', 'debug', { console: printed, exported }),
+    );
+
+    logging.handle({
+      type: 'stepRetried',
+      runId: id,
+      at: { phase: 'planning' },
+      attempt: 1,
+      reason: (await failure()).message,
+    });
+
+    for (const lines of [printed.text(), exported.text()]) {
+      expect(lines).toContain('***');
+      expect(lines).not.toContain(credential);
+    }
+  });
+
   it('closes the sandbox and reports the setup command when it outlives its timeout', async () => {
     const { failure, sandbox } = await setup({
       setupCommand: `npm ${faker.word.verb()}`,
@@ -753,16 +856,23 @@ describe('SandcastleSession', () => {
     execFails?: Error;
     replies?: Reply[];
     withCodexLogin?: boolean;
+    codexLogin?: string;
     husky?: boolean;
     execResults?: { exitCode: number; stderr?: string }[];
     outsideARun?: boolean;
     traceparents?: (string | undefined)[];
     events?: EventSink;
+    credentials?: Record<string, string>;
+    sandcastleEnvironment?: Record<string, string>;
   }) {
     const repoRoot = await tempDirectory('jig-session-');
     if (input.husky) await mkdir(path.join(repoRoot, '.husky'));
     const execResults = [...(input.execResults ?? [])];
-    const codexAuthDirectory = input.withCodexLogin ? await codexLoginDirectory() : undefined;
+    const codexAuth =
+      input.withCodexLogin || input.codexLogin
+        ? await codexLoginDirectory(input.codexLogin)
+        : undefined;
+    const codexAuthDirectory = codexAuth?.directory;
     const id = runId();
     const events = new RecordingEventSink();
     const replies = [...(input.replies ?? [])];
@@ -823,7 +933,8 @@ describe('SandcastleSession', () => {
           runId: id,
           baseBranch: 'main',
           imageName: `sandcastle:${faker.word.noun()}`,
-          credentials: {},
+          credentials: input.credentials ?? {},
+          sandcastleEnvironment: input.sandcastleEnvironment ?? {},
           agents,
           setupCommand: input.setupCommand,
           setupTimeoutSeconds: input.setupTimeoutSeconds ?? 60,
@@ -854,6 +965,7 @@ describe('SandcastleSession', () => {
       open,
       failure,
       codexLoginIsFree,
+      codexLoginCopy: () => codexLoginCopy(codexAuth?.login ?? panic('No Codex login set up')),
       sandbox,
       runs,
       agents,
@@ -869,23 +981,44 @@ describe('SandcastleSession', () => {
   }
 });
 
-async function codexLoginDirectory() {
+async function codexLoginDirectory(login = codexLogin()) {
   const directory = await tempDirectory('jig-codex-');
   await mkdir(directory, { recursive: true });
-  await writeFile(
-    path.join(directory, 'auth.json'),
-    JSON.stringify({
-      auth_mode: 'chatgpt',
-      tokens: {
-        access_token: faker.string.alphanumeric(40),
-        id_token: faker.string.alphanumeric(40),
-        refresh_token: faker.string.alphanumeric(40),
-        account_id: faker.string.uuid(),
-      },
-    }),
-  );
-  return directory;
+  await writeFile(path.join(directory, 'auth.json'), login);
+  return { directory, login };
 }
+
+/**
+ * The private copy of `login` an open session mounts. The session does not expose it, so it is
+ * found where the cache makes it, by the random tokens no other spec's copy shares.
+ */
+async function codexLoginCopy(login: string): Promise<string> {
+  const copies = (await readdir(tmpdir()))
+    .filter((name) => name.startsWith('jig-codex-auth-'))
+    .map((name) => path.join(tmpdir(), name));
+  const contents = await Promise.all(
+    copies.map((copy) => readFile(path.join(copy, 'auth.json'), 'utf8').catch(() => '')),
+  );
+  const found = copies[contents.indexOf(login)];
+  if (!found) panic('No copy of the Codex login found');
+  return found;
+}
+
+/** A log destination that keeps what was written to it. */
+class CapturedLines {
+  private readonly lines: string[] = [];
+
+  write(line: string): void {
+    this.lines.push(line);
+  }
+
+  text(): string {
+    return this.lines.join('');
+  }
+}
+
+/** How much of a failed setup command's output the session keeps. */
+const SETUP_OUTPUT_TAIL = 3000;
 
 /**
  * Sandcastle runs on Effect, whose `runPromise` rejects with a FiberFailure that carries the

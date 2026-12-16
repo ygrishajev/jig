@@ -12,6 +12,8 @@ import { CodexLoginNotSaved, SandboxCredentialsInvalid } from '../../ports/agent
 
 export interface CodexAuthCache {
   directory: string;
+  /** The tokens of the login as copied and as the sandbox has refreshed it since. */
+  credentials(): Promise<Result<string[], SandboxCredentialsInvalid>>;
   close(): Promise<Result<void, CodexLoginNotSaved>>;
 }
 
@@ -33,14 +35,19 @@ function codexLoginFile(location: string): string {
 const LOGIN_FILE = 'auth.json';
 
 function validateSubscription(text: string): Result<void, SandboxCredentialsInvalid> {
+  return subscriptionTokens(text).map(() => undefined);
+}
+
+function subscriptionTokens(text: string): Result<string[], SandboxCredentialsInvalid> {
   const value = Result.try(() => JSON.parse(text) as unknown);
   if (value.isErr()) {
     return Result.err(
       new SandboxCredentialsInvalid({ message: 'Invalid Codex subscription login JSON.' }),
     );
   }
-  return subscriptionSchema.safeParse(value.value).success
-    ? Result.ok()
+  const subscription = subscriptionSchema.safeParse(value.value);
+  return subscription.success
+    ? Result.ok(Object.values(subscription.data.tokens))
     : Result.err(
         new SandboxCredentialsInvalid({
           message: 'Invalid Codex subscription login: expected the full ChatGPT token bundle.',
@@ -108,8 +115,8 @@ async function copyLogin(
       }),
   });
   if (original.isErr()) return original;
-  const valid = validateSubscription(original.value);
-  if (valid.isErr()) return valid;
+  const originalTokens = subscriptionTokens(original.value);
+  if (originalTokens.isErr()) return originalTokens;
   const directory = await Result.tryPromise({
     try: async () => {
       const created = await mkdtemp(path.join(tmpdir(), 'jig-codex-auth-'));
@@ -129,8 +136,39 @@ async function copyLogin(
   });
   return directory.map((copy) => ({
     directory: copy,
+    credentials: () => withCurrentTokens(originalTokens.value, path.join(copy, LOGIN_FILE)),
     close: () => persistAndRelease(source, original.value, copy, release),
   }));
+}
+
+/** A copy the sandbox broke may hold anything, so its credentials are refused rather than guessed. */
+async function withCurrentTokens(
+  originalTokens: string[],
+  copy: string,
+): Promise<Result<string[], SandboxCredentialsInvalid>> {
+  const current = await Result.tryPromise({
+    try: () => readRefreshedLogin(copy),
+    catch: (cause) =>
+      new SandboxCredentialsInvalid({
+        message: `Could not read the refreshed Codex login: ${messageOf(cause)}`,
+      }),
+  });
+  return current
+    .andThen(subscriptionTokens)
+    .map((currentTokens) => [...originalTokens, ...currentTokens]);
+}
+
+/**
+ * The sandbox can write this directory, so the entry may be a link to any file on this machine.
+ * Refusing the link while opening leaves no gap between checking the file and reading it.
+ */
+async function readRefreshedLogin(file: string): Promise<string> {
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    return await handle.readFile('utf8');
+  } finally {
+    await handle.close();
+  }
 }
 
 async function persistAndRelease(
@@ -162,7 +200,7 @@ async function persistOrDiscard(
   directory: string,
 ): Promise<Result<void, CodexLoginNotSaved>> {
   const refreshed = await Result.tryPromise({
-    try: () => readRefreshedLogin(path.join(directory, 'auth.json')),
+    try: () => readRefreshedLogin(path.join(directory, LOGIN_FILE)),
     catch: (cause) =>
       new CodexLoginNotSaved({
         message: `Could not read the refreshed Codex login: ${messageOf(cause)}`,
@@ -178,19 +216,6 @@ async function persistOrDiscard(
       : valid;
   const retained = persisted.isErr() && valid.isOk();
   return retained ? persisted : keepFirstFailure(persisted, await removeCopy(directory));
-}
-
-/**
- * The sandbox can write this directory, so the entry may be a link to any file on this machine.
- * Refusing the link while opening leaves no gap between checking the file and reading it.
- */
-async function readRefreshedLogin(file: string): Promise<string> {
-  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    return await handle.readFile('utf8');
-  } finally {
-    await handle.close();
-  }
 }
 
 function keepFirstFailure<T>(

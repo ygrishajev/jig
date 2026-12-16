@@ -14,7 +14,7 @@ import type { RunSession } from '../../ports/run-session.js';
 import { agentLogFile } from '../local-store/run-paths.js';
 import { sandboxTelemetryEnvironment } from '../telemetry/open-telemetry.js';
 import { type AgentLauncher, agentLauncher, collectCredentials } from './agents.js';
-import { sandcastleEnvKeys } from './sandcastle-env.js';
+import { sandcastleEnvKeys, sandcastleEnvValues } from './sandcastle-env.js';
 import {
   SandcastleSession,
   type SandcastleSessionOptions,
@@ -52,7 +52,11 @@ export async function openSandcastleSession(
   startSession: StartSandcastleSession = (options) => SandcastleSession.open(options),
 ): Promise<Result<RunSession, SessionOpenFailure>> {
   await warnWhenSandcastleEnvAddsVariables(context.repoRoot, context.logger);
-  const options = sandcastleSessionOptions(context, input);
+  const sandcastleEnvironment = await sandcastleEnvValues(
+    context.repoRoot,
+    context.environment.credential,
+  );
+  const options = sandcastleSessionOptions(context, input, sandcastleEnvironment);
   if (options.isErr()) return Result.err(options.error);
   return startSession(options.value);
 }
@@ -70,6 +74,7 @@ async function warnWhenSandcastleEnvAddsVariables(repoRoot: string, logger: Logg
 function sandcastleSessionOptions(
   { repoRoot, config, environment, imageName, logger }: SandcastleContext & { logger: Logger },
   { run, events, traceContext, setupCommand, agentCalls }: OpenSessionInput,
+  sandcastleEnvironment: Record<string, string>,
 ): Result<SandcastleSessionOptions, ConfigInvalid | SandboxCredentialsInvalid> {
   const configured = configuredSteps(config);
   if (configured.isErr()) return Result.err(configured.error);
@@ -89,6 +94,7 @@ function sandcastleSessionOptions(
       ...credentials.value,
       ...sandboxTelemetryEnvironment(environment.telemetry),
     },
+    sandcastleEnvironment,
     agents: agents.value,
     setupCommand: setupCommand === null ? undefined : (setupCommand ?? config.setupCommand),
     setupTimeoutSeconds: config.setupTimeoutSeconds,

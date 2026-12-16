@@ -4,9 +4,9 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
-import { sandcastleEnvKeys } from './sandcastle-env.js';
+import { sandcastleEnvKeys, sandcastleEnvValues } from './sandcastle-env.js';
 
-describe('sandcastleEnvKeys', () => {
+describe('.sandcastle/.env', () => {
   it('names every variable the file would inject, without their values', async () => {
     const secret = faker.string.alphanumeric(40);
     const { repoRoot, writeEnvFile } = await setup();
@@ -30,6 +30,36 @@ describe('sandcastleEnvKeys', () => {
     const { repoRoot } = await setup();
 
     expect(await sandcastleEnvKeys(repoRoot)).toEqual([]);
+  });
+
+  describe('sandcastleEnvValues', () => {
+    it('reads each value as sandcastle injects it, taking an empty one from the host', async () => {
+      const plain = faker.string.alphanumeric(40);
+      const quoted = faker.string.alphanumeric(40);
+      const escaped = faker.string.alphanumeric(20);
+      const fromHost = faker.string.alphanumeric(40);
+      const { repoRoot, writeEnvFile } = await setup();
+      await writeEnvFile(
+        [
+          `PLAIN=${plain}`,
+          `SINGLE='${quoted}'`,
+          `DOUBLE="${escaped}\\n${escaped}"`,
+          'FROM_HOST=',
+          'UNSET_ON_HOST=',
+        ].join('\n'),
+      );
+
+      const values = await sandcastleEnvValues(repoRoot, (name) =>
+        name === 'FROM_HOST' ? fromHost : undefined,
+      );
+
+      expect(values).toEqual({
+        PLAIN: plain,
+        SINGLE: quoted,
+        DOUBLE: `${escaped}\n${escaped}`,
+        FROM_HOST: fromHost,
+      });
+    });
   });
 
   async function setup() {
