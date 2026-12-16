@@ -106,8 +106,12 @@ step. The error names the file and the cause. Repair or remove the file, then re
 with `jig run --id <run-id>`.
 
 The description opens with the describer agent's narrative. The describer completes the
-repository's pull request template, or jig's default one, from the run's commits and diff. The
-narrative explains what changed, why, where to look, and the decisions and limits behind it.
+repository's pull request template, or jig's default one. It uses the run's request for the
+problem, its significance and any larger effort the request names. It uses the run's commits and
+diff for what changed. The narrative starts with the problem. Then it explains the change, why
+it matters, what a maintainer gains, where to look, and the decisions and limits behind it. When
+the request does not give this context, the narrative says what is not known. The narrative
+contains no issue reference, even when the template asks for one.
 When the describer fails, the repository's template or a short summary of the plan takes its place. jig then appends sections it builds
 from the recorded run state alone, which the narrative cannot replace:
 

@@ -41,6 +41,18 @@ describe('describePullRequest', () => {
     expect(outcome.type === 'described' && outcome.body.startsWith(body)).toBe(true);
   });
 
+  it('gives the describer the request the run started from', async () => {
+    const request = faker.lorem.paragraphs();
+    const { run, agent } = setup({
+      describer: { output: { body: faker.lorem.paragraphs() } },
+      state: { request },
+    });
+
+    (await run(describePullRequest)).unwrap();
+
+    expect(agent.calls[0].prompt).toContain(request);
+  });
+
   it("gives the describer jig's own template when the repository has none", async () => {
     const { run, agent } = setup({ describer: { output: { body: faker.lorem.paragraphs() } } });
 

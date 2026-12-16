@@ -1,10 +1,10 @@
 ## What
 
-<!-- The result, in plain words: what someone running jig can do or see now. No code, paths or technical terms. -->
+<!-- In plain words, with no code, paths or technical terms: first the problem and who meets it, then the result: what someone running jig can do or see now. -->
 
 ## Why
 
-<!-- The motivation, in plain words. Reference the issue with `Refs #123`. Closing keywords such as `Closes #123` belong to whoever opens the pull request: a person opening it by hand adds one when it fully resolves the issue, and jig appends one when it publishes a run, so a generated description never writes one. -->
+<!-- In plain words: why the change matters and what a maintainer gains from it. When the change is one part of a larger effort, say what that effort is and what this part adds. Do not reference an issue here: whoever opens the pull request adds the line that links it. -->
 
 ## How
 
@@ -16,9 +16,9 @@
 
 <!-- Decisions and limits, for a reviewer who has read neither the design nor the code. For each decision: the problem it settles in plain words, then the choice, the alternatives rejected and what the choice costs. Then non-goals, deferred work, assumptions, and an explanation of any inconsistency a reviewer will notice. Explain each term where it first appears, and leave out a kind of entry that has nothing to report. Lift these from the design, rewritten this way: it stays collapsed, so a reviewer reads them here. -->
 
-<!-- Deciding sources: the request, design, plan or code that settled each decision. When the change depends on a spec section or a follow-up issue, link it. -->
+<!-- Deciding sources: the request, design, plan or code that settled each decision. When the change depends on a spec section, link it. -->
 
-<!-- When this changes where something lives (a module owner, schema, default, failure class, port or wiring): name the owner from docs/ownership.md in one line, and link the issue. -->
+<!-- When this changes where something lives (a module owner, schema, default, failure class, port or wiring): name the owner from docs/ownership.md in one line. -->
 
 <!-- Read .claude/skills/pr-dependency-diagram/SKILL.md and follow it to include a diagram when internal TypeScript imports change. -->
 
