@@ -32,15 +32,16 @@ describe('runDocumentContents', () => {
     expect(documents['design-review.md']).toBe(designReviewReport(state));
   });
 
-  it('closes the pull request description with a footer naming the run and its totals so far', () => {
-    const prDescription = faker.lorem.paragraphs();
+  it('ends the sanitized pull request description with a footer naming the run and its totals so far, closing no issue', () => {
+    const prose = faker.lorem.paragraphs();
+    const issueNumber = faker.number.int({ min: 1, max: 1000 });
     const metrics = aMetricsSummary();
-    const state = aRunState({ prDescription });
+    const state = aRunState({ prDescription: `${prose}\n\nFixes #${issueNumber}` });
 
     const description = runDocumentContents(state, metrics)['PR_DESCRIPTION.md'];
 
     expect(description).toBe(
-      `${prDescription}\n\n---\n<sub>jig run ${state.runId}: ${formatSummary(metrics)}</sub>\n`,
+      `${prose}\n\n#${issueNumber}\n\n---\n<sub>jig run ${state.runId}: ${formatSummary(metrics)}</sub>\n`,
     );
   });
 

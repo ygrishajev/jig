@@ -7,12 +7,14 @@ import { resumeCommand } from './issue-request.js';
 import { pullRequestFor, refusalCommentBody, statusCommentBody } from './publication-content.js';
 
 describe('publication content', () => {
-  it('offers the run branch against its base with the bare description, closing the issue', () => {
+  it('offers the run branch against its base with the sanitized description, closing only the issue', () => {
+    const prose = faker.lorem.paragraph();
+    const issueNumber = faker.number.int({ min: 1, max: 1000 });
+    const otherIssue = issueNumber + 1;
     const state = aRunState({
       baseBranch: faker.git.branch(),
-      prDescription: faker.lorem.paragraph(),
+      prDescription: `${prose}\n\nCloses #${issueNumber}\nResolves #${otherIssue}`,
     });
-    const issueNumber = faker.number.int({ min: 1, max: 1000 });
     const title = faker.lorem.sentence();
     const draft = faker.datatype.boolean();
 
@@ -22,7 +24,7 @@ describe('publication content', () => {
       head: runBranchFor(state.runId),
       base: state.baseBranch,
       title,
-      body: `${state.prDescription}\n\nCloses #${issueNumber}`,
+      body: `${prose}\n\n#${issueNumber}\n#${otherIssue}\n\nCloses #${issueNumber}`,
       draft,
     });
   });
