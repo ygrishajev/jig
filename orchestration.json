@@ -104,10 +104,5 @@
     "findings:ygrishajev/jig#165:one-way-to-handle-errors-c2b229e0:stuck:5caf381be340226407b574807f128a277b9b2f61": "https://github.com/ygrishajev/jig/pull/165#issuecomment-7750214708",
     "findings:ygrishajev/jig#172:enforce-two-prompt-rules-in-code-8b1314e2:stuck:96cd1593a42f27c2647210c93e76dd53b498512d": "https://github.com/ygrishajev/jig/pull/172#issuecomment-7764252291"
   },
-  "owners": {
-    "enforce-two-prompt-rules-in-code-8b1314e2": {
-      "token": "b2a969bf-0117-4071-86ca-721c4d943191",
-      "expiresAt": 1797410977853
-    }
-  }
+  "owners": {}
 }
