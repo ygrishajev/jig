@@ -73,7 +73,6 @@ export class FakeWorkspace implements Workspace {
     this.repoFiles.set(relativePath, Result.ok(contents));
   }
 
-  /** The file is there, but every read of it fails until it is written again. */
   makeRepoFileUnreadable(relativePath: string, failure: RepoFileReadFailed) {
     this.repoFiles.set(relativePath, Result.err(failure));
   }
