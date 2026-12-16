@@ -13,6 +13,7 @@ import {
   presetName,
   runId,
   runSettings,
+  workFacts,
 } from '../../tests/support/builders.js';
 import { anIssue, FakeGithub } from '../../tests/support/fake-github.js';
 import {
@@ -856,7 +857,9 @@ describe('implementGithubIssue', () => {
           run: vi.fn().mockResolvedValue(agentFailure),
           runForOutput: vi.fn().mockResolvedValue(agentFailure),
         }),
-        workspace: mock<Workspace>(),
+        workspace: mock<Workspace>({
+          collectFacts: vi.fn().mockResolvedValue(Result.ok(workFacts())),
+        }),
       },
       store,
       calls: new InMemoryPendingAgentCalls(),
