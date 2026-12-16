@@ -11,11 +11,12 @@ import {
 import { pullRequestPrompt, type PullRequestPromptInput } from './pull-request.js';
 
 describe('pullRequestPrompt', () => {
-  it('gives the describer the template and the plan summary and approach', () => {
+  it('gives the describer the request, the template and the plan summary and approach', () => {
     const input = setup({});
 
     const prompt = pullRequestPrompt(input);
 
+    expect(prompt).toContain(input.request);
     expect(prompt).toContain(input.template);
     expect(prompt).toContain(input.plan.summary);
     expect(prompt).toContain(input.plan.approach);
@@ -148,6 +149,7 @@ describe('pullRequestPrompt', () => {
 
   function setup(input: Partial<PullRequestPromptInput>) {
     return {
+      request: `## ${faker.lorem.words()}\n\n${faker.lorem.paragraph()}`,
       template: `## ${faker.lorem.words()}\n\n<!-- ${faker.lorem.sentence()} -->`,
       plan: aFeaturePlan(),
       slices: [],

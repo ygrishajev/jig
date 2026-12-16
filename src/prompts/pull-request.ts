@@ -9,6 +9,7 @@ import type { FeaturePlan, FinalCheckResult } from '../domain/run-state.js';
 import { type Slice, slicesInOrder } from '../domain/slice.js';
 
 export interface PullRequestPromptInput {
+  request: string;
   template: string;
   plan: FeaturePlan;
   slices: Slice[];
@@ -20,11 +21,19 @@ export interface PullRequestPromptInput {
 }
 
 export function pullRequestPrompt(input: PullRequestPromptInput): string {
-  const { template, plan, slices, design, verifyCommand, finalCheck, reusedCompletion } = input;
+  const { request, template, plan, slices, design, verifyCommand, finalCheck, reusedCompletion } =
+    input;
   return [
     'You are the pull-request-description step of an automated SDLC pipeline.',
     'The work is done and committed in the current directory. Fill in the pull request',
     'template below so a human can review it without reading the agent run.',
+    '',
+    'The request below is what the operator asked for. It is the only source for the problem',
+    'the change solves, why it matters and any larger effort it belongs to.',
+    '',
+    '--- REQUEST START ---',
+    request,
+    '--- REQUEST END ---',
     '',
     '--- TEMPLATE START ---',
     template,
@@ -51,6 +60,19 @@ export function pullRequestPrompt(input: PullRequestPromptInput): string {
     '  HTML comments with real content.',
     '- Write the sections that describe the result and the motivation in plain words for',
     '  someone who has not seen the code: no file paths, identifiers or technical terms.',
+    '- Open with the problem, before the change. In the result and motivation sections, say in',
+    '  this order: the problem the request describes and who meets it, what the change does',
+    '  about it, why that matters, and what a maintainer gains, such as fewer manual steps, a',
+    '  failure caught earlier or less to read. When the request says the change is one part of',
+    '  a larger effort, say what that effort is and what this part contributes, and nothing',
+    '  more about it than the request says.',
+    '- Keep the two kinds of source apart. Take the problem, its motivation and the larger',
+    '  effort from the request only. Take what the change does, and every claim about the code,',
+    '  from the diff and commits. Never present a claim from the request as something the diff',
+    '  shows, or the reverse.',
+    '- When the request does not explain the problem, its significance or the benefit, say',
+    '  what is not known instead of inventing it. Keep any uncertainty the request or the record',
+    '  below states: do not make it sound more certain.',
     '- Structure the "how" or approach section for a reviewer, in this order:',
     '  1. Where to look, in three groups: the core files that carry the change, each with what',
     '     to read in it; the mechanical ripple (renames, call-site, fixture and import updates),',
@@ -71,10 +93,10 @@ export function pullRequestPrompt(input: PullRequestPromptInput): string {
     '     stays collapsed below your text, so lift its alternatives, non-goals, deferred work and',
     '     assumptions into this part, rewritten this way rather than copied.',
     '  4. Deciding sources: the request, design or plan passages and code that settled each',
-    '     decision, named so a reviewer can find them. When the change depends on a spec section',
-    '     or a follow-up issue, link it.',
-    '  Base every example and claim on the actual diff and commits. When something is not',
-    '  known from them or from the material above, say so instead of guessing.',
+    '     decision, named so a reviewer can find them. When the change depends on a spec section,',
+    '     link it.',
+    '  Base every example and claim about the code on the actual diff and commits. When',
+    '  something is not known from them or from the material above, say so instead of guessing.',
     ...verificationRule(verifyCommand),
     '- The final-check section records what the whole-run final check decided: state that',
     '  record as fact too. Put everything it reports unmet in the section for deviations.',
@@ -83,9 +105,11 @@ export function pullRequestPrompt(input: PullRequestPromptInput): string {
     '  reviewer feedback in one or two lines. Write "None" there when everything landed as',
     '  planned. Do not list approved slices. jig adds its own record of unfinished work after',
     '  your text; your summary does not replace it.',
-    '- Never write a line that closes an issue, such as "Closes #N", "Fixes #N" or',
-    '  "Resolves #N", even where the template asks for one: whoever publishes the pull request',
-    '  adds it.',
+    '- Never reference an issue or a pull request in any form: no "#" followed by a number,',
+    '  with or without a word such as Refs, Closes, Fixes or Resolves before it, and no issue',
+    '  link. Do not write a note that an issue number is missing or unknown either. This holds',
+    '  even where the template or the request asks for an issue reference: leave that part out',
+    '  and keep the rest of the section. Whoever publishes the pull request adds the issue link.',
     '- Do not paste the design or plan, in whole or in long passages. A collapsed section with',
     '  them, marking which plan steps were done, is added after your text.',
     '',

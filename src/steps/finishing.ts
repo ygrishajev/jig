@@ -61,6 +61,7 @@ async function fillTemplate(
   const described = await ports.agent.runForOutput({
     role: 'describer',
     prompt: pullRequestPrompt({
+      request: state.request,
       template,
       plan: state.plan,
       slices: state.slices,
