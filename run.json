@@ -1,8 +1,8 @@
 {
   "runId": "enforce-two-prompt-rules-in-code-8b1314e2",
-  "revision": 6,
+  "revision": 7,
   "jigVersion": "1.13.0",
-  "savedAt": "2026-12-16T08:05:56.775Z",
+  "savedAt": "2026-12-16T08:05:59.901Z",
   "baseBranch": "main",
   "request": "# Enforce two prompt rules in code\n\n**Treat this request as self-contained.** Everything needed is below.\n\nThis request works on top of a first request. The first request trims jig's prompts and house rules to what code cannot enforce, and it lands first. Both requests touch the failure classes and the prompts. Start from `main` after the first request merges.\n\n## What\n\nTwo things that jig asks its agents for in prose become things that jig enforces itself.\n\n**A pull request jig writes never closes an issue by accident.** When jig renders the pull-request description, it removes every closing keyword together with the issue reference after it. It removes them anywhere in the body:\n\n- the describer's text\n- the repository's template\n- the collapsed design and plan\n\nThe keywords are GitHub's nine (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`). A keyword matches in any case and with an optional colon. A reference is `#N`, `owner/repo#N` or a GitHub issue URL. The rest of the line stays. A keyword with no reference after it (\"fixes the parser\") stays too. The local description file that jig writes carries the stripped text too. jig still appends its own `Closes #N` when it publishes for an issue. This request removes the prompt line that tells the describer not to write a closing line.\n\n**The agents that plan and review the design cannot change the repository.** The steps that run before slicing compare the run's work before and after their agent call. These steps are:\n\n- building context\n- planning\n- writing the design\n- slicing the plan\n- reviewing and revising the design\n\nEach step compares commit, content and cleanliness, on the host and in the sandbox. An untracked file counts as a change. If anything differs, the run blocks with a reason that names the step. jig does not retry the step and does not reset the clone. If the clone is already dirty when one of these steps starts, the step blocks before it calls its agent. An example is the resume of a run that blocked this way. Each \"do not edit or commit\" passage in the prompts shrinks to a one-line hint.\n\nIn `docs/commands.md`, the `blocked` row of the status table names a planning or design-review agent changing the repository. In `docs/operations.md`, the section \"Pull request description\" says two things:\n\n- jig removes closing keywords with their issue reference from the description\n- jig adds only its own closing line for an issue run\n\n## Why\n\nProse is the least reliable guardrail: an agent can miss it. Closing an issue on GitHub is a side effect that jig cannot undo. A planner's stray edit lands silently in the first slice's commit, because every step before slicing shares the sandbox clone. Code catches both every time.\n\njig strips the keyword when it renders the description, not when it publishes the description. The reason is that an operator may paste the local description file into a pull request by hand. jig removes only the keyword and its reference, because removing the whole line would lose unrelated text.\n\nThe run blocks rather than retrying because the changes stay in the clone and a retry would start from them. Resetting the clone would hide an agent that ignores its instructions, and that is worse than stopping.\n\n## Done when\n\n- [ ] when a pull-request description contains `Fixes #12`, `fixes owner/repo#12` or a keyword before an issue URL, the rendered description has neither the keyword nor the reference. The rest of the line stays, and \"fixes the parser\" stays.\n- [ ] a published pull request for an issue carries exactly one closing line, jig's own `Closes #N`\n- [ ] a planning or design-review step blocks the run when its agent changes a tracked file, adds an untracked file or commits. The block reason names the step.\n- [ ] `grep -n \"closes an issue\" src/prompts` finds nothing\n- [ ] `docs/commands.md` and `docs/operations.md` describe the block and the stripping as above\n\n\nSource: https://github.com/ygrishajev/jig/issues/121\n",
   "merge": false,
@@ -146,8 +146,8 @@
       "usage": {
         "tokens": {
           "input": 5483,
-          "cacheRead": 47377,
-          "output": 895
+          "output": 895,
+          "cacheRead": 47377
         }
       }
     },
@@ -162,12 +162,12 @@
       "usage": {
         "tokens": {
           "input": 847,
-          "cacheRead": 19042,
-          "output": 680
+          "output": 680,
+          "cacheRead": 19042
         }
       }
     }
   ],
-  "phase": "gate",
+  "phase": "slices",
   "codeRevision": "77c15d7100a88bfc93717be31d6bccc0bb0a61ac"
 }
