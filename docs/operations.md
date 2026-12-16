@@ -105,10 +105,10 @@ When a pull request template exists but jig cannot read it, the run stops at the
 step. The error names the file and the cause. Repair or remove the file, then resume the run
 with `jig run --id <run-id>`.
 
-The description does not close an issue. jig removes the keyword from each closing directive,
-such as `Fixes #12`, `closes: owner/repo#3` or `Resolves` with an issue URL. The issue
-reference and the rest of the line stay. The line that a GitHub issue run adds is the only
-closing line in the pull request body.
+The description does not close an issue. jig removes each closing directive together with its
+issue reference, such as `Fixes #12`, `closes: owner/repo#3` or `Resolves` with an issue URL.
+The rest of the line stays. The line that a GitHub issue run adds is the only closing line in
+the pull request body.
 
 The description opens with the describer agent's narrative. The describer completes the
 repository's pull request template, or jig's default one, from the run's commits and diff. The

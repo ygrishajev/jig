@@ -24,7 +24,7 @@ describe('publication content', () => {
       head: runBranchFor(state.runId),
       base: state.baseBranch,
       title,
-      body: `${prose}\n\n#${issueNumber}\n#${otherIssue}\n\nCloses #${issueNumber}`,
+      body: `${prose}\n\n\n\n\nCloses #${issueNumber}`,
       draft,
     });
   });

@@ -78,12 +78,12 @@ the design and plan when the run pauses, then resume with `jig run --id <id>`.
 [`.jig/<id>/state/result.json`](operations.md#ci-outcome-handling) to distinguish them.
 Command errors, such as invalid configuration, exit nonzero.
 
-| Status    | Meaning                                                                                               | Next action                                                                          |
-| --------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `done`    | The run finished its work, merged under automatic merging or left on `jig/run/<id>`.                  | Review and merge an unmerged branch yourself. Resuming returns the saved result.     |
-| `halted`  | Paused at the design checkpoint.                                                                      | Read the design and plan, then resume.                                               |
-| `blocked` | A step could not continue, for example because of unresolved design findings or a changed repository. | Inspect the reason and fix its cause before resuming.                                |
-| `stuck`   | A slice hit a cap or the final check still failed after repair.                                       | Finish by hand on `jig/run/<id>`, or start a new run. Resuming does no further work. |
+| Status    | Meaning                                                                                                                                        | Next action                                                                          |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `done`    | The run finished its work, merged under automatic merging or left on `jig/run/<id>`.                                                           | Review and merge an unmerged branch yourself. Resuming returns the saved result.     |
+| `halted`  | Paused at the design checkpoint.                                                                                                               | Read the design and plan, then resume.                                               |
+| `blocked` | A step could not continue, for example because of unresolved design findings or a planning or design-review agent that changed the repository. | Inspect the reason and fix its cause before resuming.                                |
+| `stuck`   | A slice hit a cap or the final check still failed after repair.                                                                                | Finish by hand on `jig/run/<id>`, or start a new run. Resuming does no further work. |
 
 Before upgrading jig, finish or discard open runs. jig loads a saved run only in the
 format of the installed version. It refuses a run saved in an

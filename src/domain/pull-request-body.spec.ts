@@ -15,37 +15,34 @@ describe('pullRequestBody', () => {
     'resolve',
     'resolves',
     'resolved',
-  ])('reduces a "%s" directive to its bare reference and keeps the rest of the line', (keyword) => {
-    const { body, issue, prose } = setup({ text: (n, words) => `${keyword} #${n} ${words}` });
+  ])('removes a "%s" directive with its reference and keeps the rest of the line', (keyword) => {
+    const { body, prose } = setup({ text: (n, words) => `${keyword} #${n} ${words}` });
 
-    expect(body).toBe(`#${issue} ${prose}`);
+    expect(body).toBe(prose);
   });
 
   it.each([
-    ['a mixed-case keyword with a colon', (n: number) => `fIxEs: #${n}`, (n: number) => `#${n}`],
-    ['a spaced colon', (n: number) => `Closes : #${n}.`, (n: number) => `#${n}.`],
-    [
-      'a cross-repository reference',
-      (n: number) => `(Resolves octo-org/some.repo#${n})`,
-      (n: number) => `(octo-org/some.repo#${n})`,
-    ],
+    ['a mixed-case keyword with a colon', (n: number) => `fIxEs: #${n}`, ''],
+    ['a spaced colon', (n: number) => `Closes : #${n}.`, '.'],
+    ['a cross-repository reference', (n: number) => `(Resolves octo-org/some.repo#${n})`, '()'],
     [
       'an issue URL',
       (n: number) => `Fixed https://github.com/octo/repo/issues/${n}, thanks`,
-      (n: number) => `https://github.com/octo/repo/issues/${n}, thanks`,
+      ', thanks',
     ],
-  ])('reduces %s to its bare reference', (_case, directive, expected) => {
-    const { body, issue } = setup({ text: (n) => directive(n) });
+  ])('removes %s with its reference', (_case, directive, expected) => {
+    const { body } = setup({ text: (n) => directive(n) });
 
-    expect(body).toBe(expected(issue));
+    expect(body).toBe(expected);
   });
 
-  it('reduces every directive in the body, across lines', () => {
-    const { body, issue } = setup({
-      text: (n) => `Fixes #${n}, closes #${n + 1}\n- RESOLVED: other/repo#${n + 2}`,
+  it('removes every directive in the body, across lines', () => {
+    const { body } = setup({
+      text: (n) =>
+        `Fixes #${n}\nSee notes; closes #${n + 1} today\n- RESOLVED: other/repo#${n + 2}`,
     });
 
-    expect(body).toBe(`#${issue}, #${issue + 1}\n- other/repo#${issue + 2}`);
+    expect(body).toBe('\nSee notes; today\n- ');
   });
 
   it.each([
@@ -75,6 +72,6 @@ describe('pullRequestBody', () => {
     const issue = faker.number.int({ min: 1, max: 99_999 });
     const prose = faker.lorem.words();
     const body = pullRequestBody(aRunState({ prDescription: input.text(issue, prose) }));
-    return { body, issue, prose };
+    return { body, prose };
   }
 });

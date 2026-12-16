@@ -41,7 +41,7 @@ describe('runDocumentContents', () => {
     const description = runDocumentContents(state, metrics)['PR_DESCRIPTION.md'];
 
     expect(description).toBe(
-      `${prose}\n\n#${issueNumber}\n\n---\n<sub>jig run ${state.runId}: ${formatSummary(metrics)}</sub>\n`,
+      `${prose}\n\n\n\n---\n<sub>jig run ${state.runId}: ${formatSummary(metrics)}</sub>\n`,
     );
   });
 
