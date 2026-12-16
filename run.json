@@ -1,8 +1,8 @@
 {
   "runId": "let-the-operator-and-the-agent-read-a-2bc608ed",
-  "revision": 9,
+  "revision": 10,
   "jigVersion": "1.13.1",
-  "savedAt": "2026-12-16T08:54:30.701Z",
+  "savedAt": "2026-12-16T08:54:51.226Z",
   "baseBranch": "main",
   "request": "# Let the operator and the agent read a failed check's whole output\n\nTreat this request as self-contained. Everything that you need is below.\n\n**Order:** This request lands first. A second change keeps the exit code, the duration and the masked output of each verify attempt. That change works on top of this one. It saves the start-and-end excerpt from this request for each attempt.\n\n## What\n\nWhen a check that jig runs fails, the operator can read all of the output of the check. The agent that fixes the failure can also read all of it. Today, both see only the last 3000 characters.\n\n## Why\n\nA check that runs several tools can print the failure in the middle of its output. The output of the other tools then fills the end. jig keeps only the end.\n\nIn one case, a repository's verify command printed a coverage-threshold error. Then it printed a long integration suite that passed. Two runs became stuck after three attempts each. Each attempt saw only tests that passed. The implementer made empty commits because it did not know what to fix. The draft-PR comment for the operator showed the same tests. The full output was in the run log all the time. But it was inside one long JSON line, and nobody reads that line.\n\nAn excerpt can miss a failure in the middle of the output. Only the saved file makes sure that a person or an agent can read the failure.\n\n## Decided\n\n- **jig keeps all of the output as a readable file on the operator's machine.** It keeps one file for each failed attempt. Thus the output of a later attempt does not replace the file that an earlier comment or status names. The file is in the run's scratch directory with the other files of the run. Like the rest of that directory, git ignores it.\n- **Where each message points.**\n  - The findings comment names the file of the failure that it shows. It gives the path from the repository root (`.jig/<id>/…`). Thus a workflow that keeps `.jig/` can find the file.\n  - The stuck message names the file of the failure that stopped the run.\n  - For each slice whose last attempt failed its check, `jig status` names the file of that attempt when the file is on this machine. `jig status` also lists all saved output files with the other documents of the run.\n- **GitHub never gets all of the output.** jig runs on the repositories of other people. Their check output can contain data that must not become public. Also, a comment has a size limit. The PR comment shows an excerpt and names the local file.\n- **jig's own logs keep all of the output, with credentials masked as below.** The operator sends the console and exported logs to a location that the operator selects. The rule above applies only to what jig itself posts: PR comments, the PR body and pushed branches.\n- **The agent can read all of the output from inside the sandbox.** Its prompt continues to contain an excerpt. The prompt names the file. It also tells the agent that the excerpt can omit the failure. Thus, when the excerpt shows no failed check, the agent reads the file.\n- **The file comes to the agent from outside the repository that the agent works in.** A saved output never appears in a commit or in `git status`. The verify command and the review never see it. If they did, jig would commit an attempt that changed nothing as work. Also, the format or lint check of a repository could fail on jig's own file.\n- **A missing file does not stop the run.** For example, a run that resumes on a different machine has no file for earlier attempts. Then the excerpt is the only output that the agent gets. When a resumed run has the file, jig makes it readable in the new sandbox.\n- **jig masks each credential before the output goes anywhere.** A check runs in the sandbox, and the sandbox contains the credentials of the agents. A failed test can print its environment, or an error can contain a token. The credentials are the values that jig and `.sandcastle/.env` put in the sandbox environment, and the tokens in the Codex login copy that jig mounts, including tokens that refresh during the run. jig replaces each value with `***` in the full output before it makes the excerpt. Thus the saved file, the excerpt and the log lines that carry check output contain no credential.\n- **The excerpt contains the start and the end of the output, not only the end.** Its limit stays at 3000 characters. When the output is 3000 characters or less, jig shows all of it. jig must not depend on the format of the output. Only jig's own validate script prints `=== FAIL: <check> ===` headers. The verify commands of other repositories print what they print.\n- **This applies to each command check whose output jig shortens today.** These checks are:\n  - the verify command of each slice\n  - the final check\n  - the sandbox setup command\n  - the check of the verify command in `jig init`\n\n  The image build is not included, because it already shows the last lines of the builder. Some checks have no run to save a file into, for example in `jig init`. For those checks, the excerpt rule applies alone.\n\n## Where to start\n\nThese pointers are a starting point, not a limit. Where the code shows a different route, follow the code and give the reason in the PR.\n\n- `src/domain/diagnostics.ts` shortens the output that saved state, `jig status` and the findings comment get.\n- `src/app/init-sandbox.ts` shortens the output with a bare `slice(-3000)`, not with a named constant.\n- In the sandbox, the agent works in a private clone. jig's commit step runs `git add -A` in that clone. For this reason, jig keeps its outgoing bundle under `.git/`. jig copies the incoming bundle into the container with `docker cp` to a path outside the clone (`src/adapters/sandcastle/private-clone-policy.ts`).\n- The findings comment introduces the output with \"The end of its output:\" (`src/app/findings-comment.ts`).\n\n## Done when\n\n- [ ] A verify command prints a failure and then a long section that passes. The run leaves a file that contains all of the output. On the next attempt, the agent can read the failure. The excerpt in its prompt shows the start of the output.\n- [ ] The draft-PR findings comment shows the start-and-end excerpt and the path of the full output. Its excerpt is never longer than 3000 characters.\n- [ ] A failed final check gives the same result. The implementer of its repair slice can read all of the output. The findings comment shows its excerpt and path.\n- [ ] A failed sandbox setup command leaves a file that contains all of its output. The error that jig prints shows the start-and-end excerpt and the path of the file.\n- [ ] A failed verify command and a failed setup command each print an agent credential from the sandbox environment. The saved file, the excerpt, the findings comment, and the console and exported logs contain `***` and not the value.\n- [ ] An attempt that changes nothing commits nothing. `git status` in the sandbox shows no changes.\n- [ ] `docs/operations.md` lists the saved output files in \"Run artifacts\". It also tells where the stuck message, `jig status` and the findings comment point to them.\n- [ ] In `docs/commands.md`, the `jig status` row and the draft-PR findings comment item say that the comment shows an excerpt and the path of the full output.\n\n\n\nSource: https://github.com/ygrishajev/jig/issues/158\n",
   "merge": false,
@@ -48,42 +48,20 @@
       "title": "fix(sandbox): sanitize command output before it leaves the boundary",
       "description": "Implements plan steps 1 and 6. Treat this request as self-contained. Ensure session execution and acquisition-time setup mask credentials before command output reaches results, console observers or exported logs, while preserving complete text without trimming. Inspect applicable rules and actual environment-loading, execution, exception and Codex refresh paths. Keep credential inventory ownership in sandbox/auth adapters, respect .sandcastle/.env precedence, retain original token values and read refreshed credentials before releasing output. Cover overlapping secrets, stderr, output-bearing exceptions and credential-read failures. Done when tests demonstrate that injected environment and original/refreshed login credentials appear only as *** in returned output and captured console/exported log payloads. Run relevant specs and repository validation; update existing public references only where the delivered behavior affects their accuracy.",
       "order": 0,
-      "status": "in_review",
-      "reviewCycles": 0,
+      "status": "pending",
+      "reviewCycles": 1,
       "hookFailures": 0,
       "verificationFailures": 0,
       "emptyAttempts": 0,
       "ruleFixCycles": 0,
-      "feedbackHistory": [],
+      "feedbackHistory": [
+        "1. src/adapters/sandcastle/sandcastle-session.ts:312,322,475 — Remove output trimming from exec, failed execGit, and setup failure handling. The description explicitly requires preserving complete text without trimming. Commands returning leading or trailing whitespace currently lose it. Add focused assertions with whitespace around sanitized stdout/stderr, including a failed Git command and setup output within the tail limit; current credential assertions do not cover this loss.\n2. src/adapters/sandcastle/sandbox-secrets.ts:40 — Do not exclude known credentials shorter than eight characters from masking. A short injected credential currently leaves the boundary unchanged, including in returned failures and observer logs. Distinguish known credentials from ordinary environment switches instead of applying the same length threshold to both. Add coverage for a short injected credential in returned output and captured log payloads."
+      ],
       "commit": "41477c411427baa5b44a6242275ce45bcd119a35",
-      "verification": {
-        "command": "npm run validate",
-        "observed": {
-          "before": {
-            "host": {
-              "commit": "41477c411427baa5b44a6242275ce45bcd119a35",
-              "tree": "1f2007e2c3d432441dbf305c7ca03a9d64b0580c",
-              "clean": true
-            },
-            "sandbox": {
-              "commit": "41477c411427baa5b44a6242275ce45bcd119a35",
-              "tree": "1f2007e2c3d432441dbf305c7ca03a9d64b0580c",
-              "clean": true
-            }
-          },
-          "after": {
-            "host": {
-              "commit": "41477c411427baa5b44a6242275ce45bcd119a35",
-              "tree": "1f2007e2c3d432441dbf305c7ca03a9d64b0580c",
-              "clean": true
-            },
-            "sandbox": {
-              "commit": "41477c411427baa5b44a6242275ce45bcd119a35",
-              "tree": "1f2007e2c3d432441dbf305c7ca03a9d64b0580c",
-              "clean": true
-            }
-          }
-        }
+      "lastFeedback": "1. src/adapters/sandcastle/sandcastle-session.ts:312,322,475 — Remove output trimming from exec, failed execGit, and setup failure handling. The description explicitly requires preserving complete text without trimming. Commands returning leading or trailing whitespace currently lose it. Add focused assertions with whitespace around sanitized stdout/stderr, including a failed Git command and setup output within the tail limit; current credential assertions do not cover this loss.\n2. src/adapters/sandcastle/sandbox-secrets.ts:40 — Do not exclude known credentials shorter than eight characters from masking. A short injected credential currently leaves the boundary unchanged, including in returned failures and observer logs. Distinguish known credentials from ordinary environment switches instead of applying the same length threshold to both. Add coverage for a short injected credential in returned output and captured log payloads.",
+      "rejectedReview": {
+        "feedback": "1. src/adapters/sandcastle/sandcastle-session.ts:312,322,475 — Remove output trimming from exec, failed execGit, and setup failure handling. The description explicitly requires preserving complete text without trimming. Commands returning leading or trailing whitespace currently lose it. Add focused assertions with whitespace around sanitized stdout/stderr, including a failed Git command and setup output within the tail limit; current credential assertions do not cover this loss.\n2. src/adapters/sandcastle/sandbox-secrets.ts:40 — Do not exclude known credentials shorter than eight characters from masking. A short injected credential currently leaves the boundary unchanged, including in returned failures and observer logs. Distinguish known credentials from ordinary environment switches instead of applying the same length threshold to both. Add coverage for a short injected credential in returned output and captured log payloads.",
+        "at": 1
       }
     },
     {
@@ -113,7 +91,7 @@
       "feedbackHistory": []
     }
   ],
-  "diagnosticSequence": 0,
+  "diagnosticSequence": 1,
   "agentCalls": [
     {
       "id": "e10e2768-b33d-4c5f-9ecc-6f15712ebd19",
@@ -227,6 +205,22 @@
           "cacheRead": 5821261,
           "cacheWrite": 149605,
           "reasoning": 21284
+        }
+      }
+    },
+    {
+      "id": "62a49ed7-e4c5-4b63-b0c0-e0c1b0022f13",
+      "role": "reviewer",
+      "agent": "codex",
+      "model": "gpt-6.1-sol",
+      "startedAt": "2026-12-16T08:54:34.011Z",
+      "durationMs": 17173,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 23423,
+          "cacheRead": 54174,
+          "output": 482
         }
       }
     }
