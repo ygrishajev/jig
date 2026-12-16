@@ -16,33 +16,41 @@ import {
   featurePlanPrompt,
   slicePlanPrompt,
 } from '../prompts/planning.js';
+import { type RepositoryGuardFailure, withUnchangedRepository } from './unchanged-repository.js';
 
-type SlicePlanFailure = AgentRunFailed | AgentOutputInvalid | PlanNotCovered;
+type SlicePlanFailure =
+  AgentRunFailed | AgentOutputInvalid | PlanNotCovered | RepositoryGuardFailure;
 
 export const buildContext: RunStep = async ({ state, ports }) => {
-  const context = await ports.agent.runForOutput({
-    role: 'planner',
-    prompt: contextPrompt(state.request),
-    schema: runContextSchema,
-  });
+  const context = await withUnchangedRepository('building the context', ports.workspace, () =>
+    ports.agent.runForOutput({
+      role: 'planner',
+      prompt: contextPrompt(state.request),
+      schema: runContextSchema,
+    }),
+  );
   return context.map((built) => ({ type: 'contextBuilt', context: built }));
 };
 
 export const planFeature: RunStep<'planning'> = async ({ state, ports }) => {
-  const plan = await ports.agent.runForOutput({
-    role: 'planner',
-    prompt: featurePlanPrompt(state.request, state.context.repoSummary),
-    schema: featurePlanSchema,
-  });
+  const plan = await withUnchangedRepository('planning the feature', ports.workspace, () =>
+    ports.agent.runForOutput({
+      role: 'planner',
+      prompt: featurePlanPrompt(state.request, state.context.repoSummary),
+      schema: featurePlanSchema,
+    }),
+  );
   return plan.map((planned) => ({ type: 'featurePlanned', plan: planned }));
 };
 
 export const writeDesign: RunStep<'designing'> = async ({ state, ports }) => {
-  const docs = await ports.agent.runForOutput({
-    role: 'planner',
-    prompt: designPrompt(state.request, state.context.repoSummary, state.plan),
-    schema: designDocsSchema,
-  });
+  const docs = await withUnchangedRepository('writing the design', ports.workspace, () =>
+    ports.agent.runForOutput({
+      role: 'planner',
+      prompt: designPrompt(state.request, state.context.repoSummary, state.plan),
+      schema: designDocsSchema,
+    }),
+  );
   return docs.map((written) => ({ type: 'designWritten', docs: written }));
 };
 
@@ -73,11 +81,13 @@ function slicePlanAttempt(
 ): Promise<Result<Outcome, SlicePlanFailure>> {
   return Result.gen(async function* () {
     const slices = yield* Result.await(
-      ports.agent.runForOutput({
-        role: 'planner',
-        prompt: slicePlanPrompt(plan, correction),
-        schema: plannedSlicesSchema,
-      }),
+      withUnchangedRepository('slicing the plan', ports.workspace, () =>
+        ports.agent.runForOutput({
+          role: 'planner',
+          prompt: slicePlanPrompt(plan, correction),
+          schema: plannedSlicesSchema,
+        }),
+      ),
     );
     yield* requireUniqueIds(slices);
     yield* checkPlanCoverage(plan, slices);

@@ -29,3 +29,11 @@ export class DesignUnresolved extends TaggedError('DesignUnresolved')<{
 }> {
   readonly kind = 'block' as const;
 }
+
+/**
+ * A step that must leave the repositories alone found them dirty before it ran, or saw them change
+ * while it ran. jig keeps the changes as evidence, so only a person can settle them.
+ */
+export class RepositoryChanged extends TaggedError('RepositoryChanged')<{ message: string }> {
+  readonly kind = 'block' as const;
+}

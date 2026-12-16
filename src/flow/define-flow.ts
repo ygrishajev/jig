@@ -1,6 +1,6 @@
 import type { Result } from 'better-result';
 
-import type { DesignUnresolved, PlanNotCovered } from '../domain/errors.js';
+import type { DesignUnresolved, PlanNotCovered, RepositoryChanged } from '../domain/errors.js';
 import type { Outcome, OutcomeType } from '../domain/outcome.js';
 import type { RunPhase, RunState, RunStateIn } from '../domain/run-state.js';
 import type { RunSettings } from '../domain/settings.js';
@@ -13,7 +13,7 @@ export type FatalStepFailure = Extract<StepFailure, { kind: 'fatal' }>;
 
 /** Every failure a step can return: its ports' failures and the business conditions it checks. */
 export type StepFailure =
-  AgentSessionFailure | WorkspaceFailure | PlanNotCovered | DesignUnresolved;
+  AgentSessionFailure | WorkspaceFailure | PlanNotCovered | DesignUnresolved | RepositoryChanged;
 
 /** Each phase's node; a phase's step is typed by what that phase guarantees. */
 export type RunFlow = { [P in RunPhase]: RunFlowNode<P> };

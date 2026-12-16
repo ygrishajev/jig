@@ -1,6 +1,5 @@
 import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
-import { mock } from 'vitest-mock-extended';
 
 import {
   designApproval,
@@ -16,18 +15,19 @@ import {
   designDocs,
   runSettings,
 } from '../../tests/support/builders.js';
+import { FakeWorkspace } from '../../tests/support/fake-workspace.js';
 import { type AgentScript, FakeAgentSession } from '../../tests/support/fakes.js';
-import { DesignUnresolved } from '../domain/errors.js';
+import { tempDirectory } from '../../tests/support/temp-directory.js';
+import { DesignUnresolved, RepositoryChanged } from '../domain/errors.js';
 import type { RunPhase, RunStateIn } from '../domain/run-state.js';
 import type { RunStep } from '../flow/define-flow.js';
 import { AgentOutputInvalid, AgentRunFailed } from '../ports/agent-session.js';
-import type { Workspace } from '../ports/workspace.js';
 import { resolveDesign, reviewDesign, reviseDesign } from './design-review.js';
 
 describe('design review steps', () => {
   it('has the reviewer review the written design and returns its findings', async () => {
     const findings = [aDesignFinding(), aDesignFinding()];
-    const { run, agent } = setup({ reviewer: [designFindings(...findings)] });
+    const { run, agent } = await setup({ reviewer: [designFindings(...findings)] });
     const state = aRunStateIn('reviewingDesign');
 
     const outcome = await run(reviewDesign, state);
@@ -46,7 +46,7 @@ describe('design review steps', () => {
     const state = aRunStateIn('reviewingDesign', {
       designReview: { reviews: [progress.reviews[0]], revision },
     });
-    const { run, agent } = setup({ reviewer: [designApproval()] });
+    const { run, agent } = await setup({ reviewer: [designApproval()] });
 
     const outcome = await run(reviewDesign, state);
 
@@ -58,7 +58,7 @@ describe('design review steps', () => {
 
   it('refuses a review whose findings lack evidence or repeat an id', async () => {
     const repeated = aDesignFinding();
-    const { run } = setup({
+    const { run } = await setup({
       reviewer: [
         designFindings(aDesignFinding({ evidence: [] })),
         designFindings(repeated, aDesignFinding({ id: repeated.id })),
@@ -80,7 +80,7 @@ describe('design review steps', () => {
     const state = aRunStateIn('revisingDesign', {
       designReview: aFirstDesignReview({ findings }),
     });
-    const { run, agent } = setup({ planner: [designRevision(revised, dispositions)] });
+    const { run, agent } = await setup({ planner: [designRevision(revised, dispositions)] });
 
     const outcome = await run(reviseDesign, state);
 
@@ -100,7 +100,9 @@ describe('design review steps', () => {
     const state = aRunStateIn('revisingDesign', {
       designReview: aFirstDesignReview({ findings: [answered, skipped] }),
     });
-    const { run } = setup({ planner: [designRevision(designDocs(), [aDisposition(answered)])] });
+    const { run } = await setup({
+      planner: [designRevision(designDocs(), [aDisposition(answered)])],
+    });
 
     const outcome = await run(reviseDesign, state);
 
@@ -110,16 +112,61 @@ describe('design review steps', () => {
 
   it('propagates a failed reviewer call as it is', async () => {
     const failure = new AgentRunFailed({ message: faker.lorem.sentence() });
-    const { run } = setup({ reviewer: [{ fail: failure }] });
+    const { run } = await setup({ reviewer: [{ fail: failure }] });
 
     const outcome = await run(reviewDesign, aRunStateIn('reviewingDesign'));
 
     expect(outcome.isErr() && outcome.error).toBe(failure);
   });
 
+  it.each([
+    {
+      step: 'reviewing the design',
+      arrange: () => ({
+        script: { reviewer: [{ ...designApproval(), files: strayFile() }] },
+        stepped: (run: Run) => run(reviewDesign, aRunStateIn('reviewingDesign')),
+      }),
+    },
+    {
+      step: 're-reviewing the design',
+      arrange: () => {
+        const progress = aRevisedDesignReview();
+        const designReview = { reviews: [progress.reviews[0]], revision: progress.revision };
+        return {
+          script: { reviewer: [{ ...designApproval(), files: strayFile() }] },
+          stepped: (run: Run) =>
+            run(reviewDesign, aRunStateIn('reviewingDesign', { designReview })),
+        };
+      },
+    },
+    {
+      step: 'revising the design',
+      arrange: () => {
+        const finding = aDesignFinding();
+        const revision = designRevision(designDocs(), [aDisposition(finding)]);
+        const designReview = aFirstDesignReview({ findings: [finding] });
+        return {
+          script: { planner: [{ ...revision, files: strayFile() }] },
+          stepped: (run: Run) => run(reviseDesign, aRunStateIn('revisingDesign', { designReview })),
+        };
+      },
+    },
+  ])(
+    'blocks instead of taking the answer when the repository changes while $step',
+    async ({ step, arrange }) => {
+      const { script, stepped } = arrange();
+      const { run } = await setup(script);
+
+      const outcome = await stepped(run);
+
+      expect(outcome.isErr() && outcome.error).toBeInstanceOf(RepositoryChanged);
+      expect(outcome.isErr() && outcome.error.message).toContain(step);
+    },
+  );
+
   it('blocks on the findings the re-review still raised, without calling an agent', async () => {
     const outstanding = aDesignFinding();
-    const { run, agent } = setup({});
+    const { run, agent } = await setup({});
 
     const unresolved = await run(
       resolveDesign,
@@ -133,13 +180,19 @@ describe('design review steps', () => {
     expect(agent.calls).toHaveLength(0);
   });
 
-  function setup(input: { reviewer?: AgentScript[]; planner?: AgentScript[] }) {
-    const agent = new FakeAgentSession(faker.system.directoryPath());
+  async function setup(input: { reviewer?: AgentScript[]; planner?: AgentScript[] }) {
+    const agent = new FakeAgentSession(await tempDirectory());
     if (input.reviewer) agent.script('reviewer', ...input.reviewer);
     if (input.planner) agent.script('planner', ...input.planner);
-    const ports = { agent, workspace: mock<Workspace>() };
+    const ports = { agent, workspace: new FakeWorkspace(agent) };
     const run = <P extends RunPhase>(step: RunStep<P>, state: RunStateIn<P>) =>
       step({ state, ports, settings: runSettings() });
     return { run, agent };
+  }
+
+  type Run = Awaited<ReturnType<typeof setup>>['run'];
+
+  function strayFile() {
+    return { [`${faker.string.uuid()}.txt`]: faker.lorem.sentence() };
   }
 });

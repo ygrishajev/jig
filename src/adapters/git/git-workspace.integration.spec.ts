@@ -65,6 +65,21 @@ describe('GitWorkspace', () => {
     expect(facts.sandbox.clean).toBe(true);
   });
 
+  it('reports an edit to a committed file as not clean, in either repository', async () => {
+    const { workspace, worktreePath, writeInSandbox, save } = await setup();
+    const committed = `${faker.string.uuid()}.txt`;
+    await writeInSandbox(committed, faker.lorem.sentence());
+    (await save()).unwrap();
+
+    await writeInSandbox(committed, faker.lorem.sentence());
+    const sandboxEdited = (await workspace.collectFacts()).unwrap();
+    await writeFile(path.join(worktreePath, committed), faker.lorem.sentence());
+    const bothEdited = (await workspace.collectFacts()).unwrap();
+
+    expect(sandboxEdited).toMatchObject({ host: { clean: true }, sandbox: { clean: false } });
+    expect(bothEdited.host.clean).toBe(false);
+  });
+
   it("measures the run branch's commits since a point, by files and lines", async () => {
     const { workspace, writeInSandbox: writeInWorktree, save } = await setup();
     const since = (await workspace.forkPoint()).unwrap();

@@ -223,6 +223,40 @@ describe('runFlow', () => {
       expect(resumed).toMatchObject({ status: 'done', state: { docs: revised } });
     });
 
+    it('blocks without retrying when the planner changes the repository, naming the step', async () => {
+      const { agent, run, start, callsOf } = await setup({ settings: { maxStepRetries: 2 } });
+      agent.script('planner', { ...someWork(), output: aContext() });
+
+      const { status, state } = await run(start);
+
+      expect(status).toBe('blocked');
+      expect(state.phase).toBe('context');
+      expect(state.blockedReason).toContain('building the context');
+      expect(callsOf('planner')).toHaveLength(1);
+    });
+
+    it('stays blocked on resume, asking no agent, while the change is still in the repository', async () => {
+      const { agent, run } = await setup();
+      agent.script('planner', { ...someWork(), output: aFeaturePlan() });
+      const blocked = await run(aRunStateIn('planning', { context: aContext() }));
+
+      const resumed = await run(blocked.state);
+
+      expect(resumed).toMatchObject({ status: 'blocked', state: { phase: 'planning' } });
+      expect(resumed.state.blockedReason).toContain('planning the feature');
+      expect(agent.calls).toHaveLength(1);
+    });
+
+    it('retries a planner call that failed without changing the repository', async () => {
+      const slice = aSliceOfStepOne();
+      const { agent, run, start } = await setup({ settings: { maxStepRetries: 1 } });
+      agent.script('planner', { fail: new AgentRunFailed({ message: faker.lorem.sentence() }) });
+      scriptPlanning(agent, [slice]);
+      scriptDelivery(agent, [slice]);
+
+      expect((await run(start)).status).toBe('done');
+    });
+
     it('stops for a person after planning when the design gate is a checkpoint, then continues on resume', async () => {
       const slice = aSliceOfStepOne();
       const { agent, run, start, callsOf } = await setup({

@@ -55,7 +55,7 @@ export function designPrompt(request: string, repoSummary: string, plan: Feature
     '--- APPROACH ---',
     plan.approach,
     '',
-    'Write two markdown documents. Do not create any files — return them in your response:',
+    'Return two markdown documents in your response; leave the repository unchanged:',
     '1. "design" with sections: Goal; Context; Chosen approach; Alternatives considered (each',
     '   with why it was rejected); Assumptions; Non-goals; Affected areas.',
     '   In Context, map requested behaviour to the modules and rules that own it today.',

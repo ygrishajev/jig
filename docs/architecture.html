@@ -415,7 +415,8 @@ svg text{font-family:var(--sans)}
     ["reviseDesign → reviewDesign", "When findings need revision: one planner revision with dispositions, then one re-review.", "step"],
     ["resolveDesign", "Unresolved findings block either gate mode; resuming does not grant another revision.", "fail"],
     ["sliceThePlan", "Validates unique slice ids and coverage of the plan steps.", "domain"],
-    ["applyDesignGate", "checkpoint pauses before implementation; auto continues to slices.", "step"]
+    ["applyDesignGate", "checkpoint pauses before implementation; auto continues to slices.", "step"],
+    ["withUnchangedRepository", "Every planning and design-review agent call starts on a clean run branch and sandbox clone and must leave both as they were; otherwise the run blocks, naming the step.", "fail"]
   ], { h: 68, gap: 16 });
   var cFImpl = flowCv("si", "Implement and import", "implementSlice \u2192 Workspace.saveWork \u2192 commitInSandbox and importCommits.", [
     ["Implement the slice", "runForOutput returns a commitMessage; invalid output falls back to the slice title.", "step"],

@@ -91,10 +91,7 @@ function intentBoundaries(): string[] {
 }
 
 function noRepositoryChanges(): string[] {
-  return [
-    'Do not edit, create or delete any file in the repository, and do not commit: return your',
-    'answer only in your response.',
-  ];
+  return ['Leave the repository unchanged: jig blocks the run on any change to it.'];
 }
 
 function findingFormat(): string[] {

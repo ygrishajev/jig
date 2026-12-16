@@ -22,7 +22,7 @@ import {
 import { InMemoryRunStore, RecordingEventSink, SteppingClock } from '../../tests/support/fakes.js';
 import { unwrap } from '../../tests/support/unwrap.js';
 import { InMemoryPendingAgentCalls } from '../adapters/run-store/in-memory-pending-agent-calls.js';
-import { DesignUnresolved, PlanNotCovered } from '../domain/errors.js';
+import { DesignUnresolved, PlanNotCovered, RepositoryChanged } from '../domain/errors.js';
 import type { Outcome } from '../domain/outcome.js';
 import { type RunState } from '../domain/run-state.js';
 import type { RunSettings } from '../domain/settings.js';
@@ -816,6 +816,7 @@ const reactionTo: {
     reaction: 'blocks',
     failure: () => new DesignUnresolved({ ...aMessage(), findingIds: [faker.lorem.slug()] }),
   },
+  RepositoryChanged: { reaction: 'blocks', failure: () => new RepositoryChanged(aMessage()) },
   MergeFailed: { reaction: 'blocks', failure: () => new MergeFailed(aMessage()) },
   CommitImportRefused: { reaction: 'blocks', failure: () => new CommitImportRefused(aMessage()) },
   CommitRejected: {

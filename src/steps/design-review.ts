@@ -13,6 +13,7 @@ import {
   designReviewPrompt,
   designRevisionPrompt,
 } from '../prompts/design-review.js';
+import { withUnchangedRepository } from './unchanged-repository.js';
 
 /**
  * Has a fresh reviewer check the design and plan before slicing: the documents as written, or —
@@ -21,13 +22,18 @@ import {
 export const reviewDesign: RunStep<'reviewingDesign'> = async ({ state, ports }) => {
   const inputs = designInputs(state);
   const reReview = designReReview(state);
-  const review = await ports.agent.runForOutput({
-    role: 'reviewer',
-    prompt: reReview
-      ? designReReviewPrompt({ ...inputs, ...reReview })
-      : designReviewPrompt(inputs),
-    schema: designReviewSchema,
-  });
+  const review = await withUnchangedRepository(
+    reReview ? 're-reviewing the design' : 'reviewing the design',
+    ports.workspace,
+    () =>
+      ports.agent.runForOutput({
+        role: 'reviewer',
+        prompt: reReview
+          ? designReReviewPrompt({ ...inputs, ...reReview })
+          : designReviewPrompt(inputs),
+        schema: designReviewSchema,
+      }),
+  );
   return review.map((reviewed) => ({ type: 'designReviewed', review: reviewed }));
 };
 
@@ -43,11 +49,13 @@ function designInputs(state: RunStateIn<'reviewingDesign' | 'revisingDesign'>): 
 /** The planner's one revision: revised documents and a disposition for every finding. */
 export const reviseDesign: RunStep<'revisingDesign'> = async ({ state, ports }) => {
   const findings = findingsToRevise(state.designReview);
-  const revision = await ports.agent.runForOutput({
-    role: 'planner',
-    prompt: designRevisionPrompt({ ...designInputs(state), findings }),
-    schema: designRevisionSchemaFor(findings),
-  });
+  const revision = await withUnchangedRepository('revising the design', ports.workspace, () =>
+    ports.agent.runForOutput({
+      role: 'planner',
+      prompt: designRevisionPrompt({ ...designInputs(state), findings }),
+      schema: designRevisionSchemaFor(findings),
+    }),
+  );
   return revision.map((revised) => ({ type: 'designRevised', revision: revised }));
 };
 
