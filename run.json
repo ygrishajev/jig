@@ -1,8 +1,8 @@
 {
   "runId": "enforce-two-prompt-rules-in-code-8b1314e2",
-  "revision": 9,
+  "revision": 10,
   "jigVersion": "1.13.0",
-  "savedAt": "2026-12-16T08:09:06.113Z",
+  "savedAt": "2026-12-16T08:09:50.025Z",
   "baseBranch": "main",
   "request": "# Enforce two prompt rules in code\n\n**Treat this request as self-contained.** Everything needed is below.\n\nThis request works on top of a first request. The first request trims jig's prompts and house rules to what code cannot enforce, and it lands first. Both requests touch the failure classes and the prompts. Start from `main` after the first request merges.\n\n## What\n\nTwo things that jig asks its agents for in prose become things that jig enforces itself.\n\n**A pull request jig writes never closes an issue by accident.** When jig renders the pull-request description, it removes every closing keyword together with the issue reference after it. It removes them anywhere in the body:\n\n- the describer's text\n- the repository's template\n- the collapsed design and plan\n\nThe keywords are GitHub's nine (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`). A keyword matches in any case and with an optional colon. A reference is `#N`, `owner/repo#N` or a GitHub issue URL. The rest of the line stays. A keyword with no reference after it (\"fixes the parser\") stays too. The local description file that jig writes carries the stripped text too. jig still appends its own `Closes #N` when it publishes for an issue. This request removes the prompt line that tells the describer not to write a closing line.\n\n**The agents that plan and review the design cannot change the repository.** The steps that run before slicing compare the run's work before and after their agent call. These steps are:\n\n- building context\n- planning\n- writing the design\n- slicing the plan\n- reviewing and revising the design\n\nEach step compares commit, content and cleanliness, on the host and in the sandbox. An untracked file counts as a change. If anything differs, the run blocks with a reason that names the step. jig does not retry the step and does not reset the clone. If the clone is already dirty when one of these steps starts, the step blocks before it calls its agent. An example is the resume of a run that blocked this way. Each \"do not edit or commit\" passage in the prompts shrinks to a one-line hint.\n\nIn `docs/commands.md`, the `blocked` row of the status table names a planning or design-review agent changing the repository. In `docs/operations.md`, the section \"Pull request description\" says two things:\n\n- jig removes closing keywords with their issue reference from the description\n- jig adds only its own closing line for an issue run\n\n## Why\n\nProse is the least reliable guardrail: an agent can miss it. Closing an issue on GitHub is a side effect that jig cannot undo. A planner's stray edit lands silently in the first slice's commit, because every step before slicing shares the sandbox clone. Code catches both every time.\n\njig strips the keyword when it renders the description, not when it publishes the description. The reason is that an operator may paste the local description file into a pull request by hand. jig removes only the keyword and its reference, because removing the whole line would lose unrelated text.\n\nThe run blocks rather than retrying because the changes stay in the clone and a retry would start from them. Resetting the clone would hide an agent that ignores its instructions, and that is worse than stopping.\n\n## Done when\n\n- [ ] when a pull-request description contains `Fixes #12`, `fixes owner/repo#12` or a keyword before an issue URL, the rendered description has neither the keyword nor the reference. The rest of the line stays, and \"fixes the parser\" stays.\n- [ ] a published pull request for an issue carries exactly one closing line, jig's own `Closes #N`\n- [ ] a planning or design-review step blocks the run when its agent changes a tracked file, adds an untracked file or commits. The block reason names the step.\n- [ ] `grep -n \"closes an issue\" src/prompts` finds nothing\n- [ ] `docs/commands.md` and `docs/operations.md` describe the block and the stripping as above\n\n\nSource: https://github.com/ygrishajev/jig/issues/121\n",
   "merge": false,
@@ -47,7 +47,7 @@
       "title": "fix(pr): sanitize closing directives in rendered descriptions",
       "description": "Implements plan steps 1, 2, 4 and 5. Treat this slice as self-contained. Verify that the prerequisite request has merged and implement from the resulting main; stop at that dependency if it has not merged. Review applicable rules, current implementation, prompts, architecture and ownership, and trace rendering through local artifacts and publication. Sanitize closing directives after complete PR-body assembly across every body source, covering all nine keywords, mixed case, optional colons, all three reference forms and repeated matches. Preserve ordinary prose, bare references, punctuation and remaining line content; protect malformed references and token boundaries from partial matches. Remove the redundant describer prohibition. Regression tests must show sanitized local descriptions, exactly one closing line supplied by jig for issue publication, and no added closing line for non-issue descriptions. Read the vendored asd-ste100 skill before updating the existing PR-description guide section, and inspect affected references for contradictions. Run focused rendering and artifact/publication specs and required repository validation; confirm grep -n \"closes an issue\" src/prompts returns no matches. Review for unsanitized rendering paths and record validation results in the handoff.",
       "order": 0,
-      "status": "verifying",
+      "status": "in_review",
       "reviewCycles": 0,
       "hookFailures": 1,
       "verificationFailures": 0,
@@ -56,7 +56,35 @@
       "feedbackHistory": [
         "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nfix(pr): sanitize closing directives in rendered descriptions\n\nA pull request description gathers text from the describer, the repository's\ntemplate, the plan and reviewer feedback, and any of them can carry a closing\ndirective that would close an unrelated issue on merge. The describer prompt\nonly asked the agent not to write one, which covered neither the other sources\nnor an agent that ignored it.\n\nThe domain now owns the rule: pullRequestBody reduces every closing directive\n(close, fix and resolve in all their forms, any case, an optional colon, and\nrest of the line and leaving prose, bare references, partial words and\nmalformed references untouched. Both rendering paths use it, so the local\nPR_DESCRIPTION.md closes no issue and a GitHub issue run's body carries only\nthe closing line jig adds. The redundant describer prohibition is removed and\nthe operations guide describes the behavior.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)"
       ],
-      "lastFeedback": "The previous attempt's work is still uncommitted because a repository commit hook rejected it.\nIf the hook only rejected the message, leave the pending changes intact and return a corrected\ncommitMessage. Jig will retry the commit through the same hooks.\nIf the hook reported a problem with the pending changes, fix those changes before committing\nthem or returning a commitMessage for Jig to commit them.\nUse the hook output below to make the correction. Keep it and any instructions for correcting\nthe message out of the commit history.\n\nHook output:\n⧗   --- input ---\nfix(pr): sanitize closing directives in rendered descriptions\n\nA pull request description gathers text from the describer, the repository's\ntemplate, the plan and reviewer feedback, and any of them can carry a closing\ndirective that would close an unrelated issue on merge. The describer prompt\nonly asked the agent not to write one, which covered neither the other sources\nnor an agent that ignored it.\n\nThe domain now owns the rule: pullRequestBody reduces every closing directive\n(close, fix and resolve in all their forms, any case, an optional colon, and\nrest of the line and leaving prose, bare references, partial words and\nmalformed references untouched. Both rendering paths use it, so the local\nPR_DESCRIPTION.md closes no issue and a GitHub issue run's body carries only\nthe closing line jig adds. The redundant describer prohibition is removed and\nthe operations guide describes the behavior.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n✖   scope must be one of [domain, flow, steps, prompts, agents, sandbox, state, git, cli, config, logging, telemetry, metrics, spike, ci, docs, deps, release, dx] [scope-enum]\n\n✖   found 1 problems, 0 warnings\nⓘ   Get help: https://github.com/conventional-changelog/commitlint/#what-is-commitlint\n\nhusky - commit-msg script failed (code 1)",
+      "verification": {
+        "command": "npm run validate",
+        "observed": {
+          "before": {
+            "host": {
+              "commit": "925ab7b968be72e54970309b13297b1e6e4d3629",
+              "tree": "cd68abb4a2397ef7b08cb7898db9282056a67286",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "925ab7b968be72e54970309b13297b1e6e4d3629",
+              "tree": "cd68abb4a2397ef7b08cb7898db9282056a67286",
+              "clean": true
+            }
+          },
+          "after": {
+            "host": {
+              "commit": "925ab7b968be72e54970309b13297b1e6e4d3629",
+              "tree": "cd68abb4a2397ef7b08cb7898db9282056a67286",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "925ab7b968be72e54970309b13297b1e6e4d3629",
+              "tree": "cd68abb4a2397ef7b08cb7898db9282056a67286",
+              "clean": true
+            }
+          }
+        }
+      },
       "commit": "925ab7b968be72e54970309b13297b1e6e4d3629"
     },
     {
