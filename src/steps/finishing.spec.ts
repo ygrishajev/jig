@@ -23,18 +23,30 @@ import type { RunStep } from '../flow/define-flow.js';
 import { AgentRunFailed } from '../ports/agent-session.js';
 import { MergeFailed, RepoFileReadFailed, type Workspace } from '../ports/workspace.js';
 import { describePullRequest, mergeRunBranch } from './finishing.js';
+import { DEFAULT_PR_TEMPLATE } from './pull-request-description.js';
 
 describe('describePullRequest', () => {
-  it("fills the repository's own pull request template, found past the candidates that are not there", async () => {
+  it("fills the repository's first pull request template that is there, past the missing ones", async () => {
     const template = `## ${faker.word.noun()}\n\n<!-- ${faker.lorem.sentence()} -->`;
+    const laterTemplate = `## ${faker.lorem.words(3)}`;
     const body = faker.lorem.paragraphs();
     const { run, agent, writeRepoFile } = setup({ describer: { output: { body } } });
-    writeRepoFile('pull_request_template.md', template);
+    writeRepoFile('.github/PULL_REQUEST_TEMPLATE.md', template);
+    writeRepoFile('pull_request_template.md', laterTemplate);
 
     const outcome = (await run(describePullRequest)).unwrap();
 
     expect(agent.calls[0].prompt).toContain(template);
+    expect(agent.calls[0].prompt).not.toContain(laterTemplate);
     expect(outcome.type === 'described' && outcome.body.startsWith(body)).toBe(true);
+  });
+
+  it("gives the describer jig's own template when the repository has none", async () => {
+    const { run, agent } = setup({ describer: { output: { body: faker.lorem.paragraphs() } } });
+
+    await run(describePullRequest);
+
+    expect(agent.calls[0].prompt).toContain(DEFAULT_PR_TEMPLATE);
   });
 
   it('stops on a template it cannot read, before any later candidate or the describer', async () => {

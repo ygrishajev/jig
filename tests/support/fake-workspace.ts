@@ -41,7 +41,7 @@ export class FakeWorkspace implements Workspace {
   private readonly rejections: string[] = [];
   private mergeRefusals = 0;
   private readonly reviewDiffFailures: GitCommandFailed[] = [];
-  private readonly repoFileReadFailures: RepoFileReadFailed[] = [];
+  private readonly repoFiles = new Map<string, Result<string, RepoFileReadFailed>>();
 
   constructor(private readonly sandbox: Pick<FakeAgentSession, 'sandboxPath' | 'sandboxDown'>) {}
 
@@ -69,8 +69,13 @@ export class FakeWorkspace implements Workspace {
     this.reviewDiffFailures.push(failure);
   }
 
-  failNextRepoFileRead(failure: RepoFileReadFailed) {
-    this.repoFileReadFailures.push(failure);
+  writeRepoFile(relativePath: string, contents: string) {
+    this.repoFiles.set(relativePath, Result.ok(contents));
+  }
+
+  /** The file is there, but every read of it fails until it is written again. */
+  makeRepoFileUnreadable(relativePath: string, failure: RepoFileReadFailed) {
+    this.repoFiles.set(relativePath, Result.err(failure));
   }
 
   /** A person merges the run branch, outside jig. */
@@ -137,9 +142,10 @@ export class FakeWorkspace implements Workspace {
     });
   }
 
-  async readRepoFile(): Promise<Result<string | undefined, RepoFileReadFailed>> {
-    const failure = this.repoFileReadFailures.shift();
-    return failure ? Result.err(failure) : Result.ok(undefined);
+  async readRepoFile(
+    relativePath: string,
+  ): Promise<Result<string | undefined, RepoFileReadFailed>> {
+    return this.repoFiles.get(relativePath) ?? Result.ok(undefined);
   }
 
   async mergeRunBranch({ approved }: { approved: string | undefined }) {
