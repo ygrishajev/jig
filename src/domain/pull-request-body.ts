@@ -16,9 +16,10 @@ const ISSUE_REFERENCE = String.raw`(?:[\w.-]+\/[\w.-]+)?#\d+|https?:\/\/[^\s/]+\
 
 /**
  * A closing keyword as a whole word with its colon or spacing, matched only where a complete
- * issue reference follows, so the reference and the rest of the line stay.
+ * issue reference follows, so the reference and the rest of the line stay. A reference that runs on
+ * through a dot or hyphen into more characters (`#12.5`, `#12-abc`) is not complete.
  */
 const CLOSING_DIRECTIVE = new RegExp(
-  String.raw`(?<![\p{L}\p{N}_])(?:${CLOSING_KEYWORD})(?:[ \t]*:[ \t]*|[ \t]+)(?=(?:${ISSUE_REFERENCE})(?![\p{L}\p{N}_\/]))`,
+  String.raw`(?<![\p{L}\p{N}_])(?:${CLOSING_KEYWORD})(?:[ \t]*:[ \t]*|[ \t]+)(?=(?:${ISSUE_REFERENCE})(?![\p{L}\p{N}_\/]|[.-][\p{L}\p{N}_]))`,
   'giu',
 );

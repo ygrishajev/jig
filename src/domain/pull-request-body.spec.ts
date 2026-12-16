@@ -56,6 +56,11 @@ describe('pullRequestBody', () => {
     ['a keyword on the line before its reference', 'closes\n#12'],
     ['a reference with no number', 'Fixes # and fixes octo/repo#'],
     ['a reference that runs on into a word', 'Fixes #12abc and closes #3_x'],
+    [
+      'a reference that runs on past a hyphen or dot',
+      'Fixes #12-abc, closes #12.5, resolves a/b#3-x',
+    ],
+    ['an issue URL that runs on past a dot', 'Fixes https://github.com/octo/repo/issues/12.5'],
     ['a URL that runs on past the issue', 'Fixes https://github.com/octo/repo/issues/12/comments'],
     ['a URL that names no issue', 'Fixes https://github.com/octo/repo/pull/12'],
   ])('leaves %s as written', (_case, text) => {
