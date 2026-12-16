@@ -1,10 +1,10 @@
-## What
-
-<!-- In plain words, with no code, paths or technical terms. Problem first: the problem and who meets it. Then the result for the people the change affects: what someone running jig can do or see now, or, for an internal change, what a maintainer, reviewer or contributor can do or see now. -->
-
 ## Why
 
-<!-- In plain words. Problem first, in this order: the problem the change solves, then why solving it matters, then what a maintainer gains from it. When the change is one part of a larger effort, say what that effort is and what this part adds. Do not reference an issue here. -->
+<!-- In plain words, with no code, paths or technical terms. The problem, who meets it and why solving it matters. When the change is one part of a larger effort, say what that effort is and what this part adds. Do not reference an issue here. -->
+
+## What
+
+<!-- In plain words, with no code, paths or technical terms. Only the change: what someone running jig can do or see now, or, for an internal change, what a maintainer, reviewer or contributor can do or see now. -->
 
 ## How
 
