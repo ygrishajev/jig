@@ -99,5 +99,10 @@
     "findings:ygrishajev/jig#151:tell-the-reviewer-when-a-slice-switches-9f14fbb4:stuck:e87ee2a545000c93c3bcfb1c79dfaa5930679227": "https://github.com/ygrishajev/jig/pull/151#issuecomment-7738862646",
     "findings:ygrishajev/jig#165:one-way-to-handle-errors-c2b229e0:stuck:5caf381be340226407b574807f128a277b9b2f61": "https://github.com/ygrishajev/jig/pull/165#issuecomment-7750214708"
   },
-  "owners": {}
+  "owners": {
+    "enforce-two-prompt-rules-in-code-8b1314e2": {
+      "token": "b2a969bf-0117-4071-86ca-721c4d943191",
+      "expiresAt": 1797410924709
+    }
+  }
 }
