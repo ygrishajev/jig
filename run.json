@@ -1,8 +1,8 @@
 {
   "runId": "make-pull-request-descriptions-start-dfd2951c",
-  "revision": 32,
+  "revision": 33,
   "jigVersion": "1.13.2",
-  "savedAt": "2026-12-16T09:27:27.885Z",
+  "savedAt": "2026-12-16T09:27:31.037Z",
   "baseBranch": "main",
   "request": "# Make pull request descriptions start with the problem\n\nTreat this request as self-contained. Everything that you need is below.\n\n**Order:** The request that rewrites jig's prompts in Simplified Technical English lands after this one.\n\n## What\n\njig writes the \"What\" and \"Why\" sections of a pull request for a reader who has not read the issue or the code. They tell the problem first, in concrete words, and then what the change does about it. They end with why that matters to the reader.\n\nFor example, a change that adds tests reads like this:\n\n> Mutation testing found 89 small breaks that the tests did not catch in the logging and tracing code. A later change could break how jig logs a run, and no test would fail. Now each of these breaks fails a test. This is one part of the work that makes jig's mutation score trustworthy.\n\nThe agent that writes the description reads the request that started the run. When the change is part of a larger effort, and the request says so, the sections tell where the change fits.\n\nSome changes have no effect that a person who runs jig sees. The sections then tell the effect on maintainers, reviewers or contributors. The sections do not open with \"Nothing a person running jig sees changes\".\n\njig writes no issue reference in the description, and it does not tell the reader that an issue number is missing. jig adds the closing line for the issue when it publishes, as it does today. The prompt no longer mentions closing lines at all. The rule that tells the agent not to write \"Closes #N\" goes away.\n\nThese rules apply when the template of a repository asks for something different. jig's own pull request template follows them too. Its \"What\" and \"Why\" hints ask for the problem first, and they do not ask for `Refs #123`.\n\n## Why\n\nPull request descriptions that jig writes tell how a change works, but not which problem it solves. One description of a change that adds tests opened with \"The tests now catch changes that alter what jig records during a run\". It did not say that the old tests missed real breaks, or why that matters. The reader had to ask what the change was for.\n\nThe template of a repository can ask the description to open with the result for a person who runs jig. For a change that only adds tests, that result is \"nothing changes\". This opening tells the reader nothing.\n\nThe agent that writes the description gets the plan, the slices and the design, but not the request. Thus it cannot tell the problem that the request names, or where the change fits. It also gets no issue number. Templates can ask for a `Refs #123` line. Thus the agent writes \"No issue number was given. Add a `Refs #N` line\" in place of the reference. In this repository, 16 of 77 saved descriptions contain such a note. The note asks the reader to do work that jig already does, because jig appends `Closes #N` when it publishes for an issue.\n\nThe rule that says what the description does not know stays. For example, a description says when its figures come only from a commit message. That fact is useful to a reviewer.\n\n## Done when\n\n- [ ] The agent that writes the description gets the request text.\n- [ ] The prompt that writes the description tells the agent to open \"What\" and \"Why\" with the problem. The change and why it matters come next. When the request says where the change fits, the sections say it too.\n- [ ] The prompt tells the agent to write no issue reference and no note about a missing issue number. These rules apply even when the template asks for something different.\n- [ ] `grep -n 'Refs #' .github/pull_request_template.md src/prompts` finds nothing.\n- [ ] `grep -n -i 'closes an issue' src/prompts` finds nothing.\n\n\n\nSource: https://github.com/ygrishajev/jig/issues/168\n",
   "merge": false,
@@ -138,11 +138,11 @@
       "verificationFailures": 0,
       "emptyAttempts": 2,
       "ruleFixCycles": 0,
+      "lastFeedback": "The previous attempt at this slice left the working tree unchanged, so there was nothing to review.\nIt was meant to address this feedback:\nThe previous attempt at this slice left the working tree unchanged, so there was nothing to review.",
       "feedbackHistory": [
         "The previous attempt at this slice left the working tree unchanged, so there was nothing to review.",
         "The previous attempt at this slice left the working tree unchanged, so there was nothing to review.\nIt was meant to address this feedback:\nThe previous attempt at this slice left the working tree unchanged, so there was nothing to review."
-      ],
-      "lastFeedback": "The previous attempt at this slice left the working tree unchanged, so there was nothing to review.\nIt was meant to address this feedback:\nThe previous attempt at this slice left the working tree unchanged, so there was nothing to review."
+      ]
     }
   ],
   "finalCheck": {
@@ -474,8 +474,8 @@
       "usage": {
         "tokens": {
           "input": 11890,
-          "cacheRead": 45797,
-          "output": 301
+          "output": 301,
+          "cacheRead": 45797
         }
       }
     },
@@ -518,5 +518,5 @@
       }
     }
   ],
-  "phase": "slices"
+  "phase": "describing"
 }
