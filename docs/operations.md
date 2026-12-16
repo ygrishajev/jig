@@ -52,8 +52,7 @@ one record in the run's saved state. A record names:
 - whether it completed, went idle past `agentIdleTimeoutSeconds` or failed otherwise
 - the usage jig accepted for it
 
-A record holds no prompt or reply. The record schema is `agentCallSchema` in
-[`src/domain/agent-call.ts`](../src/domain/agent-call.ts).
+A record holds no prompt or reply.
 
 ### Codex usage
 
@@ -152,8 +151,7 @@ updating local branches.
 
 Every copy of a run carries its run ID and its agent-call records. Each save also stamps the
 copy with the save counter `revision`, the `jigVersion` that saved it and the save time `savedAt`.
-One save writes the same values to every configured store. The schema of a saved run is
-`runStateSchema` in [`src/domain/run-state.ts`](../src/domain/run-state.ts).
+One save writes the same values to every configured store.
 
 ### Custom stores
 
@@ -166,8 +164,7 @@ with this interface:
 
 `status` uses `peek`, falling back to `load` when it is absent. Returned state is
 validated as a run. `load` and `peek` return a run object, or `null`/`undefined` when
-absent. `save` receives the run object. Methods may be asynchronous. See the
-[module store adapter](../src/adapters/run-store/repository-run-stores.ts) for the module contract.
+absent. `save` receives the run object. Methods may be asynchronous.
 
 ## Logs and tracing
 

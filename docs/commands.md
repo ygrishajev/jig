@@ -86,7 +86,7 @@ Command errors, such as invalid configuration, exit nonzero.
 | `stuck`   | A slice hit a cap or the final check still failed after repair.                      | Finish by hand on `jig/run/<id>`, or start a new run. Resuming does no further work. |
 
 Before upgrading jig, finish or discard open runs. jig loads a saved run only in the
-format of [`runStateSchema`](../src/domain/run-state.ts). It refuses a run saved in an
+format of the installed version. It refuses a run saved in an
 `awaitingMerge` or `completed` phase as not valid and does not resume it. It also refuses a
 run without the agent-call records, `jigVersion` and `savedAt` that every run carries. Finish such a run by hand
 on `jig/run/<id>`, or start a new run.
