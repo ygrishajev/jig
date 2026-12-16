@@ -1,6 +1,5 @@
 import { designReviewReport } from '../domain/design-review-report.js';
 import type { MetricsSummary } from '../domain/metrics.js';
-import { pullRequestBody } from '../domain/pull-request-body.js';
 import type { RunState } from '../domain/run-state.js';
 import type { RunDocumentContents } from '../ports/run-records.js';
 import { formatSummary } from './run-summary.js';
@@ -16,8 +15,7 @@ export function runDocumentContents(state: RunState, metrics: MetricsSummary): R
 }
 
 function pullRequestDescription(state: RunState, metrics: MetricsSummary): string | undefined {
-  const body = pullRequestBody(state);
-  if (body === undefined) return undefined;
+  if (state.prDescription === undefined) return undefined;
   const footer = `<sub>jig run ${state.runId}: ${formatSummary(metrics)}</sub>`;
-  return `${body}\n\n---\n${footer}\n`;
+  return `${state.prDescription}\n\n---\n${footer}\n`;
 }

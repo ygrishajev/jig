@@ -78,12 +78,12 @@ the design and plan when the run pauses, then resume with `jig run --id <id>`.
 [`.jig/<id>/state/result.json`](operations.md#ci-outcome-handling) to distinguish them.
 Command errors, such as invalid configuration, exit nonzero.
 
-| Status    | Meaning                                                                                                                                        | Next action                                                                          |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `done`    | The run finished its work, merged under automatic merging or left on `jig/run/<id>`.                                                           | Review and merge an unmerged branch yourself. Resuming returns the saved result.     |
-| `halted`  | Paused at the design checkpoint.                                                                                                               | Read the design and plan, then resume.                                               |
-| `blocked` | A step could not continue, for example because of unresolved design findings or a planning or design-review agent that changed the repository. | Inspect the reason and fix its cause before resuming.                                |
-| `stuck`   | A slice hit a cap or the final check still failed after repair.                                                                                | Finish by hand on `jig/run/<id>`, or start a new run. Resuming does no further work. |
+| Status    | Meaning                                                                              | Next action                                                                          |
+| --------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `done`    | The run finished its work, merged under automatic merging or left on `jig/run/<id>`. | Review and merge an unmerged branch yourself. Resuming returns the saved result.     |
+| `halted`  | Paused at the design checkpoint.                                                     | Read the design and plan, then resume.                                               |
+| `blocked` | A step could not continue, including unresolved design findings.                     | Inspect the reason and fix its cause before resuming.                                |
+| `stuck`   | A slice hit a cap or the final check still failed after repair.                      | Finish by hand on `jig/run/<id>`, or start a new run. Resuming does no further work. |
 
 Before upgrading jig, finish or discard open runs. jig loads a saved run only in the
 format of the installed version. It refuses a run saved in an
@@ -91,12 +91,8 @@ format of the installed version. It refuses a run saved in an
 run without the agent-call records, `jigVersion` and `savedAt` that every run carries. Finish such a run by hand
 on `jig/run/<id>`, or start a new run.
 
-The planning and design review agents must not change the repository. Before each of their agent calls,
-jig checks that the run branch and the sandbox clone have no uncommitted changes. After the call,
-jig checks that both still have the same commit, the same content and no uncommitted changes. If
-a check fails, jig blocks the run and the reason names the step. jig keeps the changes and does
-not retry the step. Remove the changes before you resume. If uncommitted changes remain, the
-resumed run blocks again before it starts an agent.
+If a planning or design-review agent changes the repository, the run blocks and names the step.
+Remove the changes, then resume.
 
 A design blocked after re-review has spent its automatic revision allowance. Resuming
 alone does not grant another revision. Use its findings to clarify a new request.

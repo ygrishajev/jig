@@ -1,6 +1,5 @@
 import { outcomeIsResumable } from '../domain/invocation-status.js';
 import type { Refusal } from '../domain/orchestration.js';
-import { pullRequestBody } from '../domain/pull-request-body.js';
 import { runBranchFor } from '../domain/run-state.js';
 import type { OpenPullRequest } from '../ports/github.js';
 import { stuckReason } from './findings-comment.js';
@@ -45,7 +44,7 @@ export function pullRequestFor(
     head: runBranchFor(report.state.runId),
     base: report.state.baseBranch,
     title,
-    body: `${pullRequestBody(report.state) ?? ''}\n\nCloses #${issueNumber}`,
+    body: `${report.state.prDescription ?? ''}\n\nCloses #${issueNumber}`,
     draft,
   };
 }
