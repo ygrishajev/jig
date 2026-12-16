@@ -78,16 +78,23 @@ describe('MetricsLog', () => {
       'names an outcome no step reports',
       () => JSON.stringify({ ...stepRecord(runId()), outcome: faker.lorem.word() }),
     ],
-  ])('refuses a complete line in the middle that %s', async (_case, corruptLine) => {
-    const { log, id, appendRaw } = await setup();
-    log.append(stepRecord(id));
-    appendRaw(`${corruptLine()}\n`);
-    log.append(retryRecord(id));
+  ])(
+    'refuses a complete line in the middle that %s, naming that line',
+    async (_case, corruptLine) => {
+      const { log, id, appendRaw } = await setup();
+      const recordsBefore = faker.number.int({ min: 1, max: 5 });
+      for (let index = 0; index < recordsBefore; index += 1) log.append(stepRecord(id));
+      appendRaw(`${corruptLine()}\n`);
+      log.append(retryRecord(id));
 
-    const read = log.readAll();
+      const read = log.readAll();
 
-    expect(read.isErr() && read.error).toBeInstanceOf(MetricsLogCorrupt);
-  });
+      expect(read.isErr() && read.error).toBeInstanceOf(MetricsLogCorrupt);
+      expect(read.isErr() && read.error.message).toMatch(
+        new RegExp(`^Line ${recordsBefore + 1} of `),
+      );
+    },
+  );
 
   async function setup() {
     const repoRoot = await tempDirectory('jig-metrics-');
