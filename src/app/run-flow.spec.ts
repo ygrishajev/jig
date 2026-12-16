@@ -432,7 +432,8 @@ describe('runFlow', () => {
         message: faker.lorem.sentence(),
         cause: undefined,
       });
-      workspace.failNextRepoFileRead(failure);
+      const templatePath = '.github/pull_request_template.md';
+      workspace.makeRepoFileUnreadable(templatePath, failure);
       workspace.commitOnHost();
       const commit = unwrap(await workspace.headCommit());
       agent.script('describer', aDescription());
@@ -451,9 +452,12 @@ describe('runFlow', () => {
       expect(callsOf('describer')).toHaveLength(0);
       expect(workspace.mergeAttempts).toBe(0);
 
+      const repairedTemplate = `## ${faker.word.noun()}`;
+      workspace.writeRepoFile(templatePath, repairedTemplate);
       const { status } = await run(saved);
 
       expect(status).toBe('done');
+      expect(callsOf('describer')[0].prompt).toContain(repairedTemplate);
       expect(workspace.merged).toBe(true);
     });
 
