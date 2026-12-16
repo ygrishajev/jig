@@ -1,8 +1,8 @@
 {
   "runId": "one-way-to-handle-errors-c2b229e0",
-  "revision": 31,
+  "revision": 32,
   "jigVersion": "1.13.0",
-  "savedAt": "2026-12-16T08:09:59.506Z",
+  "savedAt": "2026-12-16T08:10:44.846Z",
   "baseBranch": "main",
   "request": "# One way to handle errors\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nWhere jig does the same thing in more than one place, it does it one way. An agent that copies existing code then copies the right pattern. This applies to three things:\n\n- **Reading a file from the operator's repository.** A file that is not there is \"nothing there\". A file that is there but cannot be read is a failure, not \"nothing there\". The failure names the path and the cause. Lack of permission is one example of a cause.\n- **Reading the metrics log.** The code wraps a line that is not valid JSON the house way, instead of catching it and turning it into nothing. jig still reports the log as corrupt, and the message still names the line number. The rest of the message text may change.\n- **A step or a run that crashes.** The run and each step record a crash the same way, as today:\n  1. Find the root cause.\n  2. Publish the failure event.\n  3. Stop the process as a bug.\n\n  One piece of code does this for both. The published events do not change.\n\nAn operator sees one change, for a pull request template that exists but cannot be read. In that case the run stops at the describing step and says which file and why. jig no longer quietly uses its default template in that case. The operator fixes the file and resumes the run with its id. A template that is missing keeps today's behaviour: jig tries the next location, then uses its default. A describer agent that fails keeps today's behaviour too: the run still gets a description.\n\nIn its pull request description section, `docs/operations.md` says two things:\n\n- a template that exists but cannot be read stops the run at the describing step\n- the operator fixes the file and resumes with `--id`\n\n## Why\n\nAgents treat existing code as the pattern to follow. Two adapters swallow every error and return nothing, instead of using `Result.try`. The run engine contains the crash handling twice.\n\nReading an unreadable template as \"no template\" hides the operator's broken file. jig then publishes the pull request with its default template, and nobody learns why. Stopping costs one resume. Skipping to the next template location or to the default would hide the same mistake.\n\nOne test checks the unreadable-file case by removing read permission. That test fails when the tests run as root, because root reads any file. So that test skips itself under root.\n\n## Done when\n\n- [ ] a run whose pull request template exists but cannot be read stops at the describing step. The message names the file. The run resumes with `--id` once the file is readable.\n- [ ] a run with no pull request template still gets one built from jig's default\n- [ ] a metrics log with an invalid line is still reported as corrupt, naming the line\n- [ ] `grep -nE '\\} catch' src/adapters/local-store/metrics-log.ts` finds nothing, and `grep -c 'catch (error)' src/flow/engine.ts` prints 1\n- [ ] `docs/operations.md` states that an unreadable pull request template stops the run at the describing step\n\n\nSource: https://github.com/ygrishajev/jig/issues/122\n",
   "merge": false,
@@ -215,14 +215,43 @@
       "title": "Address the final check findings",
       "description": "A final check of the whole run found problems after every slice was approved.\nRepair exactly what this description lists; change nothing else in the approved work.\nThe review of the whole run reported these unmet requirements:\n1. The planned repair-and-resume coverage is incomplete: FakeWorkspace cannot represent file contents or a persistent, repairable read failure. Its queued failure disappears after one read, and the run-flow test resumes without repairing a file.\n2. The planned template-selection coverage is incomplete: no test verifies precedence between multiple readable candidates, or verifies that missing templates cause the describer to receive jig's default template.",
       "order": 3,
-      "status": "verifying",
+      "status": "in_review",
       "reviewCycles": 0,
       "hookFailures": 0,
       "verificationFailures": 0,
       "emptyAttempts": 0,
       "ruleFixCycles": 0,
       "feedbackHistory": [],
-      "commit": "7cf0439daa6ff23011fcd927a773f84c0d672eaf"
+      "commit": "7cf0439daa6ff23011fcd927a773f84c0d672eaf",
+      "verification": {
+        "command": "npm run validate",
+        "observed": {
+          "before": {
+            "host": {
+              "commit": "7cf0439daa6ff23011fcd927a773f84c0d672eaf",
+              "tree": "21d98f756d1ece42cd847e94424b35c43ecd2cfa",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "7cf0439daa6ff23011fcd927a773f84c0d672eaf",
+              "tree": "21d98f756d1ece42cd847e94424b35c43ecd2cfa",
+              "clean": true
+            }
+          },
+          "after": {
+            "host": {
+              "commit": "7cf0439daa6ff23011fcd927a773f84c0d672eaf",
+              "tree": "21d98f756d1ece42cd847e94424b35c43ecd2cfa",
+              "clean": true
+            },
+            "sandbox": {
+              "commit": "7cf0439daa6ff23011fcd927a773f84c0d672eaf",
+              "tree": "21d98f756d1ece42cd847e94424b35c43ecd2cfa",
+              "clean": true
+            }
+          }
+        }
+      }
     }
   ],
   "finalCheck": {
