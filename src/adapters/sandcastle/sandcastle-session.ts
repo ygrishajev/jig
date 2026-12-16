@@ -67,6 +67,8 @@ export interface SandcastleSessionOptions {
   baseBranch: string;
   imageName: string;
   credentials: Record<string, string>;
+  /** The telemetry switches and endpoints jig passes beside the credentials. */
+  telemetryEnvironment: Record<string, string>;
   /** What `.sandcastle/.env` adds to the sandbox, so its values are hidden in output too. */
   sandcastleEnvironment: Record<string, string>;
   codexAuthDirectory?: string;
@@ -151,7 +153,7 @@ export class SandcastleSession implements AgentSession, SandboxGit {
       imageName: options.imageName,
       branch: runBranchFor(options.runId),
       baseBranch: options.baseBranch,
-      env: options.credentials,
+      env: { ...options.telemetryEnvironment, ...options.credentials },
       loginDirectory: cache?.directory,
     });
     const sandbox = await Result.tryPromise({
@@ -309,7 +311,7 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     const result = await execInSandbox(this.sandbox, command, this.secrets);
     return result.map(({ exitCode, stdout, stderr }) => ({
       exitCode,
-      output: `${stdout}${stderr}`.trim(),
+      output: `${stdout}${stderr}`,
     }));
   }
 
@@ -321,7 +323,7 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     );
     return result.map(({ exitCode, stdout, stderr }) => ({
       exitCode,
-      output: exitCode === 0 ? stdout : `${stdout}${stderr}`.trim(),
+      output: exitCode === 0 ? stdout : `${stdout}${stderr}`,
     }));
   }
 
@@ -474,7 +476,7 @@ async function setupFailure(
   if (ran.isErr()) return ran.error;
   const finished = ran.value;
   if (finished.exitCode === 0) return undefined;
-  const output = `${finished.stdout}${finished.stderr}`.trim().slice(-SETUP_OUTPUT_TAIL);
+  const output = `${finished.stdout}${finished.stderr}`.slice(-SETUP_OUTPUT_TAIL);
   return new SetupCommandFailed({
     message: `${name} exited with ${finished.exitCode}:\n${output}`,
     output,

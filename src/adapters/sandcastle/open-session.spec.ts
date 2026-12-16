@@ -86,8 +86,10 @@ describe('openSandcastleSession', () => {
       },
     });
 
-    expect((await options()).credentials).toEqual({
-      CLAUDE_CODE_OAUTH_TOKEN: token,
+    const { credentials, telemetryEnvironment } = await options();
+
+    expect(credentials).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: token });
+    expect(telemetryEnvironment).toEqual({
       OTEL_EXPORTER_OTLP_ENDPOINT: endpoint,
       CLAUDE_CODE_ENABLE_TELEMETRY: '1',
     });

@@ -13,31 +13,43 @@ interface LoginCredentials {
 /** What the sandbox is started with; sandcastle lets the variables jig passes win over the file. */
 interface InjectedVariables {
   sandcastleEnvironment: Record<string, string>;
+  telemetryEnvironment: Record<string, string>;
   credentials: Record<string, string>;
 }
 
 /**
  * Every credential a sandbox can print: the variables injected into it and its Codex login, read
- * again each time output leaves so a login the sandbox refreshed is hidden too.
+ * again each time output leaves so a login the sandbox refreshed is hidden too. The agents'
+ * credentials and the login are hidden whatever their length; any other variable may be a switch.
  */
 export class SandboxSecrets {
-  private readonly variables: string[];
+  private readonly credentials: string[];
+  private readonly otherVariables: string[];
 
   constructor(
-    { sandcastleEnvironment, credentials }: InjectedVariables,
+    { sandcastleEnvironment, telemetryEnvironment, credentials }: InjectedVariables,
     private readonly login?: LoginCredentials,
   ) {
-    this.variables = Object.values({ ...sandcastleEnvironment, ...credentials });
+    this.credentials = Object.values(credentials);
+    this.otherVariables = Object.entries({ ...sandcastleEnvironment, ...telemetryEnvironment })
+      .filter(([name]) => !(name in credentials))
+      .map(([, value]) => value);
   }
 
   async hider(): Promise<Result<HideSecrets, SandboxCredentialsInvalid>> {
     const login = (await this.login?.credentials()) ?? Result.ok([]);
-    return login.map((tokens) => hiding([...this.variables, ...tokens]));
+    return login.map((tokens) =>
+      hiding([
+        ...this.credentials,
+        ...tokens,
+        ...this.otherVariables.filter((value) => value.length >= SHORTEST_SECRET),
+      ]),
+    );
   }
 }
 
 function hiding(values: string[]): HideSecrets {
-  const secrets = [...new Set(values)].filter((value) => value.length >= SHORTEST_SECRET);
+  const secrets = [...new Set(values)].filter((value) => value !== '');
   return (text) => {
     let hidden = '';
     let shownFrom = 0;
@@ -48,12 +60,6 @@ function hiding(values: string[]): HideSecrets {
     return `${hidden}${text.slice(shownFrom)}`;
   };
 }
-
-/**
- * Shorter values are flags and switches such as `CLAUDE_CODE_ENABLE_TELEMETRY=1`, not credentials;
- * hiding them would garble every line that happens to contain them.
- */
-const SHORTEST_SECRET = 8;
 
 /** Overlapping or touching matches become one stretch, so no part of either secret shows. */
 function mergedRanges(ranges: [number, number][]): [number, number][] {
@@ -78,3 +84,9 @@ function occurrences(text: string, secrets: string[]): [number, number][] {
 
 /** Shown in place of each stretch of text that is, or overlaps, a credential. */
 const MASK = '***';
+
+/**
+ * A shorter variable that is not a known credential is a switch such as
+ * `CLAUDE_CODE_ENABLE_TELEMETRY=1`; hiding it would garble every line that happens to contain it.
+ */
+const SHORTEST_SECRET = 8;

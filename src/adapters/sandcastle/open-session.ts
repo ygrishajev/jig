@@ -90,10 +90,8 @@ function sandcastleSessionOptions(
     codexAuthDirectory: Object.values(steps).some((step) => step.provider === 'codex')
       ? environment.codexAuthDirectory
       : undefined,
-    credentials: {
-      ...credentials.value,
-      ...sandboxTelemetryEnvironment(environment.telemetry),
-    },
+    credentials: credentials.value,
+    telemetryEnvironment: sandboxTelemetryEnvironment(environment.telemetry),
     sandcastleEnvironment,
     agents: agents.value,
     setupCommand: setupCommand === null ? undefined : (setupCommand ?? config.setupCommand),

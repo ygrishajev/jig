@@ -578,7 +578,7 @@ describe('SandcastleSession', () => {
     ]);
   });
 
-  it("returns a command's exit code with its stdout and stderr together", async () => {
+  it("returns a command's exit code with its stdout and stderr together, whitespace included", async () => {
     const stdout = faker.lorem.sentence();
     const stderr = faker.lorem.sentence();
     const exitCode = faker.number.int({ min: 0, max: 255 });
@@ -586,27 +586,30 @@ describe('SandcastleSession', () => {
 
     expect(unwrap(await (await open()).exec(faker.lorem.word()))).toEqual({
       exitCode,
-      output: `${stdout}${stderr}`,
+      output: `  ${stdout}${stderr}\n`,
     });
   });
 
-  it("hides the injected credentials and the Codex login, as copied and as refreshed, in a command's output", async () => {
+  it("hides the injected credentials, however short, and the Codex login, as copied and as refreshed, in a failed command's whole output", async () => {
     const credential = faker.string.alphanumeric(40);
+    const shortCredential = shortSecret();
     const fromSandcastleEnv = faker.string.alphanumeric(40);
     const original = codexLoginTokens();
     const refreshed = codexLoginTokens();
     const { open, codexLoginCopy } = await setup({
       codexLogin: codexLogin(original),
-      credentials: { ANTHROPIC_API_KEY: credential },
+      credentials: { ANTHROPIC_API_KEY: credential, OPENAI_API_KEY: shortCredential },
       sandcastleEnvironment: { [faker.word.noun().toUpperCase()]: fromSandcastleEnv },
-      stdout: `${credential} ${original.access_token}\n`,
-      stderr: `${fromSandcastleEnv} ${refreshed.refresh_token}`,
+      exitCode: faker.number.int({ min: 1, max: 255 }),
+      stdout: `  ${credential} ${original.access_token}\n`,
+      stderr: `${fromSandcastleEnv} ${refreshed.refresh_token} ${shortCredential}\n\t`,
     });
     const session = await open();
     await writeFile(path.join(await codexLoginCopy(), 'auth.json'), codexLogin(refreshed));
 
-    expect(unwrap(await session.exec(faker.lorem.word())).output).toBe('*** ***\n*** ***');
-    expect(unwrap(await session.execGit([faker.lorem.word()])).output).toBe('*** ***\n');
+    const hidden = '  *** ***\n*** *** ***\n\t';
+    expect(unwrap(await session.exec(faker.lorem.word())).output).toBe(hidden);
+    expect(unwrap(await session.execGit([faker.lorem.word()])).output).toBe(hidden);
   });
 
   it("withholds a command's output when the Codex login it may have refreshed cannot be read", async () => {
@@ -776,22 +779,23 @@ describe('SandcastleSession', () => {
       setupCommand: `npm ${faker.word.verb()}`,
       credentials: { ANTHROPIC_API_KEY: credential },
       exitCode: 1,
-      stderr: `${credential}${rest}`,
+      stderr: `  ${credential}${rest}\n`,
     });
 
     const error = await failure();
 
-    expect(error).toMatchObject({ output: `***${rest}` });
+    expect(error).toMatchObject({ output: `  ***${rest}\n` });
     expect(error.message).not.toContain(credential.slice(-10));
   });
 
-  it('keeps credentials out of the console and exported logs that report a failed setup command', async () => {
+  it('keeps credentials, however short, out of the console and exported logs that report a failed setup command', async () => {
     const credential = faker.string.alphanumeric(40);
+    const shortCredential = shortSecret();
     const { failure, id } = await setup({
       setupCommand: `npm ${faker.word.verb()}`,
-      credentials: { ANTHROPIC_API_KEY: credential },
+      credentials: { ANTHROPIC_API_KEY: credential, OPENAI_API_KEY: shortCredential },
       exitCode: 1,
-      stdout: `${faker.lorem.sentence()} ${credential}`,
+      stdout: `${faker.lorem.sentence()} ${credential} ${shortCredential}`,
     });
     const printed = new CapturedLines();
     const exported = new CapturedLines();
@@ -810,6 +814,7 @@ describe('SandcastleSession', () => {
     for (const lines of [printed.text(), exported.text()]) {
       expect(lines).toContain('***');
       expect(lines).not.toContain(credential);
+      expect(lines).not.toContain(shortCredential);
     }
   });
 
@@ -934,6 +939,7 @@ describe('SandcastleSession', () => {
           baseBranch: 'main',
           imageName: `sandcastle:${faker.word.noun()}`,
           credentials: input.credentials ?? {},
+          telemetryEnvironment: {},
           sandcastleEnvironment: input.sandcastleEnvironment ?? {},
           agents,
           setupCommand: input.setupCommand,
@@ -1002,6 +1008,11 @@ async function codexLoginCopy(login: string): Promise<string> {
   const found = copies[contents.indexOf(login)];
   if (!found) panic('No copy of the Codex login found');
   return found;
+}
+
+/** A credential shorter than any variable that is hidden for its length alone. */
+function shortSecret() {
+  return faker.string.alpha({ length: 7, casing: 'upper' });
 }
 
 /** A log destination that keeps what was written to it. */

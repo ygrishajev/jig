@@ -54,11 +54,25 @@ describe('SandboxSecrets', () => {
     expect(hide(`${passed} ${overridden}`)).toBe(`*** ${overridden}`);
   });
 
-  it('leaves a value too short to be a credential, such as a switch, as it is', async () => {
-    const text = `exit 1 after ${faker.lorem.word()}`;
-    const hide = unwrap(await setup({ credentials: { [variable()]: '1' } }));
+  it('hides a credential however short, but leaves a short variable that is not one, such as a switch', async () => {
+    const credential = faker.string.alpha({ length: 7, casing: 'upper' });
+    const word = faker.lorem.word();
+    const hide = unwrap(
+      await setup({
+        credentials: { [variable()]: credential },
+        telemetryEnvironment: { [variable()]: '1' },
+        sandcastleEnvironment: { [variable()]: '2' },
+      }),
+    );
 
-    expect(hide(text)).toBe(text);
+    expect(hide(`exit 1 after ${word} 2 ${credential}`)).toBe(`exit 1 after ${word} 2 ***`);
+  });
+
+  it('hides a long telemetry variable, which may carry an exporter token', async () => {
+    const header = secret();
+    const hide = unwrap(await setup({ telemetryEnvironment: { [variable()]: header } }));
+
+    expect(hide(`${header}\n`)).toBe('***\n');
   });
 
   it('reports a login it cannot read rather than hiding output without its tokens', async () => {
@@ -72,6 +86,7 @@ describe('SandboxSecrets', () => {
   function setup(input: {
     credentials?: Record<string, string>;
     sandcastleEnvironment?: Record<string, string>;
+    telemetryEnvironment?: Record<string, string>;
     loginTokens?: string[];
     loginFails?: SandboxCredentialsInvalid;
   }) {
@@ -80,6 +95,7 @@ describe('SandboxSecrets', () => {
       {
         credentials: input.credentials ?? {},
         sandcastleEnvironment: input.sandcastleEnvironment ?? {},
+        telemetryEnvironment: input.telemetryEnvironment ?? {},
       },
       loginFails
         ? { credentials: async () => Result.err(loginFails) }
