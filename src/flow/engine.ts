@@ -92,14 +92,10 @@ class Engine {
       runId: this.initial.runId,
       phase: this.initial.phase,
     });
-    let settled: Result<EngineResult, EngineFailure>;
-    try {
-      settled = await this.settle(this.initial);
-    } catch (error) {
-      const bug = rootCause(error);
-      this.publishRunFailed(messageOf(bug));
-      panic(messageOf(bug), bug);
-    }
+    const settled = await reportingCrash(
+      () => this.settle(this.initial),
+      (reason) => this.publishRunFailed(reason),
+    );
     if (settled.isErr()) this.publishRunFailed(settled.error.message);
     return settled;
   }
@@ -266,14 +262,7 @@ class Engine {
         durationMs: elapsed(),
       });
     this.dependencies.events.publish({ type: 'stepStarted', runId, at });
-    let stepped: Result<Outcome, StepFailure>;
-    try {
-      stepped = await step();
-    } catch (error) {
-      const bug = rootCause(error);
-      publishFailed(messageOf(bug));
-      panic(messageOf(bug), bug);
-    }
+    const stepped = await reportingCrash(step, publishFailed);
     if (stepped.isErr()) {
       publishFailed(stepped.error.message);
       return stepped;
@@ -351,6 +340,24 @@ class Engine {
       phase: this.lastCheckpoint.phase,
       reason,
     });
+  }
+}
+
+/**
+ * Runs `work` and lets a bug through as a panic with its root cause, after `reportCrash` reports
+ * it, so an observer sees the work end however it ends. A bug from a `Result.gen` body arrives
+ * wrapped in a panic; the report and the panic carry the error first thrown.
+ */
+async function reportingCrash<T>(
+  work: () => Promise<T>,
+  reportCrash: (reason: string) => void,
+): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    const bug = rootCause(error);
+    reportCrash(messageOf(bug));
+    panic(messageOf(bug), bug);
   }
 }
 
