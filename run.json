@@ -1,14 +1,14 @@
 {
   "runId": "one-way-to-handle-errors-c2b229e0",
-  "revision": 24,
+  "revision": 25,
   "jigVersion": "1.13.0",
-  "savedAt": "2026-12-16T08:05:08.127Z",
+  "savedAt": "2026-12-16T08:06:45.384Z",
   "baseBranch": "main",
   "request": "# One way to handle errors\n\n**Treat this request as self-contained.** Everything needed is below.\n\n## What\n\nWhere jig does the same thing in more than one place, it does it one way. An agent that copies existing code then copies the right pattern. This applies to three things:\n\n- **Reading a file from the operator's repository.** A file that is not there is \"nothing there\". A file that is there but cannot be read is a failure, not \"nothing there\". The failure names the path and the cause. Lack of permission is one example of a cause.\n- **Reading the metrics log.** The code wraps a line that is not valid JSON the house way, instead of catching it and turning it into nothing. jig still reports the log as corrupt, and the message still names the line number. The rest of the message text may change.\n- **A step or a run that crashes.** The run and each step record a crash the same way, as today:\n  1. Find the root cause.\n  2. Publish the failure event.\n  3. Stop the process as a bug.\n\n  One piece of code does this for both. The published events do not change.\n\nAn operator sees one change, for a pull request template that exists but cannot be read. In that case the run stops at the describing step and says which file and why. jig no longer quietly uses its default template in that case. The operator fixes the file and resumes the run with its id. A template that is missing keeps today's behaviour: jig tries the next location, then uses its default. A describer agent that fails keeps today's behaviour too: the run still gets a description.\n\nIn its pull request description section, `docs/operations.md` says two things:\n\n- a template that exists but cannot be read stops the run at the describing step\n- the operator fixes the file and resumes with `--id`\n\n## Why\n\nAgents treat existing code as the pattern to follow. Two adapters swallow every error and return nothing, instead of using `Result.try`. The run engine contains the crash handling twice.\n\nReading an unreadable template as \"no template\" hides the operator's broken file. jig then publishes the pull request with its default template, and nobody learns why. Stopping costs one resume. Skipping to the next template location or to the default would hide the same mistake.\n\nOne test checks the unreadable-file case by removing read permission. That test fails when the tests run as root, because root reads any file. So that test skips itself under root.\n\n## Done when\n\n- [ ] a run whose pull request template exists but cannot be read stops at the describing step. The message names the file. The run resumes with `--id` once the file is readable.\n- [ ] a run with no pull request template still gets one built from jig's default\n- [ ] a metrics log with an invalid line is still reported as corrupt, naming the line\n- [ ] `grep -nE '\\} catch' src/adapters/local-store/metrics-log.ts` finds nothing, and `grep -c 'catch (error)' src/flow/engine.ts` prints 1\n- [ ] `docs/operations.md` states that an unreadable pull request template stops the run at the describing step\n\n\nSource: https://github.com/ygrishajev/jig/issues/122\n",
   "merge": false,
   "codePublication": "deferred",
   "startingCommit": "9a39ab12c36c70dff5332f9e923eacf00dd352a6",
-  "codeRevision": "5f681ed3e5e7bb2ff54840e9fcc508e390cfcfc9",
+  "codeRevision": "3e2d7638548e86ef93d5a5c12eda29e369478008",
   "context": {
     "classification": "bug-fix",
     "repoSummary": "jig is a TypeScript CLI using better-result, Zod, and Vitest, with steps calling ports implemented by adapters. src/ports/workspace.ts currently declares readRepoFile as Promise<string | undefined>; src/adapters/git/git-workspace.ts catches every read failure and returns undefined. src/steps/finishing.ts searches three template paths in order, then uses DEFAULT_PR_TEMPLATE; describer-agent failures independently retain a fallback description. The file-read contract must distinguish absence from a typed failure containing the path and cause, propagate through findTemplate and describePullRequest, and join the workspace/step failure types so the run stops at describing and can resume. Update tests/support/fake-workspace.ts and finishing.spec.ts doubles accordingly. src/adapters/local-store/metrics-log.ts currently catches JSON.parse failures and returns undefined before Zod validation; replace this with Result.try while preserving MetricsLogCorrupt and line numbers. src/flow/engine.ts duplicates rootCause → failure event → panic in run() and timed(); share that handling while preserving stepFailed and runFailed events, timing, and checkpoint phase. Relevant coverage is in git-workspace.integration.spec.ts, finishing.spec.ts, metrics-log.spec.ts, engine.spec.ts, and app/run-flow.spec.ts; add unreadable-template/resume coverage and skip permission-removal tests under root. docs/operations.md’s Pull request description section documents fallback behavior but lacks unreadable-template recovery with --id. House rules require adapter-boundary Result.try/tryPromise, port-owned failures, Result.gen propagation, and tests through ports rather than module mocks."
@@ -172,13 +172,14 @@
       "title": "refactor(flow): share the engine crash lifecycle",
       "description": "Implements plan steps 3 and 4. Introduce a private generic async wrapper containing the sole catch (error), unwrapping the root cause, invoking a failure-reporting callback, and panicking with that cause. Apply it to run settlement and individual step execution while preserving exception boundaries, expected Result failures, step duration and location, checkpoint-based run phase, event payloads, and ordering. Cover direct and generator-wrapped bugs, original cause preservation, one step failure followed by one run failure, measured duration, checkpoint phase, and ordinary fatal failures returning Err. This lands separately because consolidating unexpected-crash reporting is a coherent engine refactor independent of the preceding expected-failure changes. Validate the complete combined change with focused finishing, metrics, engine, and run-flow specs, Git workspace integration coverage, and required type, lint, dependency-boundary, documentation-link, STE, formatting, and applicable unit/integration checks. Record any root-only permission skip and confirm fake recovery coverage passes. Do not run mutation testing. Verify the metrics catch check has no matches and grep -c 'catch (error)' src/flow/engine.ts prints 1. Review the final diff for preserved event payloads, fallback behavior, checkpoint semantics, and accurate recovery guidance.",
       "order": 2,
-      "status": "pending",
+      "status": "verifying",
       "reviewCycles": 0,
       "hookFailures": 0,
       "verificationFailures": 0,
       "emptyAttempts": 0,
       "ruleFixCycles": 0,
-      "feedbackHistory": []
+      "feedbackHistory": [],
+      "commit": "3e2d7638548e86ef93d5a5c12eda29e369478008"
     }
   ],
   "diagnosticSequence": 4,
@@ -474,6 +475,25 @@
           "input": 18366,
           "cacheRead": 66765,
           "output": 457
+        }
+      }
+    },
+    {
+      "id": "c8a22943-a1a5-4913-b5df-e0cf05f29028",
+      "role": "implementer",
+      "agent": "claude",
+      "model": "opus",
+      "startedAt": "2026-12-16T08:05:11.346Z",
+      "durationMs": 92814,
+      "ending": "completed",
+      "usage": {
+        "costUsd": 0.5335030000000001,
+        "tokens": {
+          "input": 24,
+          "output": 5625,
+          "cacheRead": 507895,
+          "cacheWrite": 39916,
+          "reasoning": 1217
         }
       }
     }
