@@ -97,26 +97,18 @@ An interrupted run's whole-run totals are therefore lower bounds.
 
 ## Pull request description
 
-jig writes `PR_DESCRIPTION.md` when a run completes the description step, merged or not.
+`PR_DESCRIPTION.md` is written for every run that reaches the description step, merged or not.
 A GitHub issue run uses the same text as its pull request body and adds the line that closes
 the issue. See [GitHub issue implementation](#github-issue-implementation).
 
-jig looks for the repository's pull request template at these paths, in this order:
-
-1. `.github/pull_request_template.md`
-2. `.github/PULL_REQUEST_TEMPLATE.md`
-3. `pull_request_template.md`
-
-jig uses the first template it finds. When no path holds a file, jig uses its default template.
-When a template file exists but jig cannot read it, the run stops at the description step.
-jig does not try the later paths, write a description or merge the branch. The error names the
-file and the cause, for example a missing read permission. Repair or remove the file.
-Resume the run with `jig run --id <run-id>`.
+When a pull request template exists but jig cannot read it, the run stops at the description
+step. The error names the file and the cause. Repair or remove the file, then resume the run
+with `jig run --id <run-id>`.
 
 The description opens with the describer agent's narrative. The describer completes the
-template from the run's commits and diff. The narrative explains what changed, why, where to
-look, and the decisions and limits behind it. When the describer fails, the repository's template
-or a short summary of the plan takes its place. jig then appends sections it builds
+repository's pull request template, or jig's default one, from the run's commits and diff. The
+narrative explains what changed, why, where to look, and the decisions and limits behind it.
+When the describer fails, the repository's template or a short summary of the plan takes its place. jig then appends sections it builds
 from the recorded run state alone, which the narrative cannot replace:
 
 - **Verification by jig**: the verify command each slice passed in the sandbox, or why it was
