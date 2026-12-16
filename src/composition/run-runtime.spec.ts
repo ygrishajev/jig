@@ -161,9 +161,9 @@ describe('runRuntimeFactory', () => {
     expect(second.engineDependencies.ports.workspace).not.toBe(
       first.engineDependencies.ports.workspace,
     );
-    expect(await second.engineDependencies.ports.workspace.readRepoFile(repoFile.name)).toBe(
-      repoFile.content,
-    );
+    expect(
+      (await second.engineDependencies.ports.workspace.readRepoFile(repoFile.name)).unwrap(),
+    ).toBe(repoFile.content);
     expect(openSession.mock.calls.map(([context]) => context.logger)).toEqual([log, log]);
   });
 
