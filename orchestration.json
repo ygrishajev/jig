@@ -84,6 +84,10 @@
     "enforce-two-prompt-rules-in-code-8b1314e2": {
       "number": 172,
       "url": "https://github.com/ygrishajev/jig/pull/172"
+    },
+    "let-the-operator-and-the-agent-read-a-2bc608ed": {
+      "number": 173,
+      "url": "https://github.com/ygrishajev/jig/pull/173"
     }
   },
   "comments": {
