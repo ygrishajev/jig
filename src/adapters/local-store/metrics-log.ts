@@ -8,6 +8,7 @@ import { stepLocationSchema } from '../../domain/events.js';
 import { type MetricRecord, type MetricsSummary, summarizeMetrics } from '../../domain/metrics.js';
 import { outcomeTypeSchema } from '../../domain/outcome.js';
 import { type RunId, runIdSchema } from '../../domain/run-id.js';
+import { messageOf } from '../../failures/messages.js';
 import { MetricsLogCorrupt } from '../../ports/run-state-failures.js';
 import { stateDirectory } from './run-paths.js';
 
@@ -60,13 +61,21 @@ export class MetricsLog {
   }
 
   private parseLine(line: string, lineNumber: number): Result<MetricRecord, MetricsLogCorrupt> {
-    const parsed = metricRecordSchema.safeParse(parseJson(line));
-    if (parsed.success) return Result.ok(parsed.data);
-    return Result.err(
-      new MetricsLogCorrupt({
-        message: `Line ${lineNumber} of ${this.file} is not a metric record: ${parsed.error.message}`,
-      }),
-    );
+    return Result.try({
+      try: (): unknown => JSON.parse(line),
+      catch: (cause) => this.notARecord(lineNumber, messageOf(cause)),
+    }).andThen((json) => {
+      const parsed = metricRecordSchema.safeParse(json);
+      return parsed.success
+        ? Result.ok(parsed.data)
+        : Result.err(this.notARecord(lineNumber, parsed.error.message));
+    });
+  }
+
+  private notARecord(lineNumber: number, detail: string): MetricsLogCorrupt {
+    return new MetricsLogCorrupt({
+      message: `Line ${lineNumber} of ${this.file} is not a metric record: ${detail}`,
+    });
   }
 }
 
@@ -105,11 +114,3 @@ const metricRecordSchema: z.ZodType<MetricRecord, z.ZodTypeDef, unknown> = z.dis
     }),
   ],
 );
-
-function parseJson(line: string): unknown {
-  try {
-    return JSON.parse(line);
-  } catch {
-    return undefined;
-  }
-}
