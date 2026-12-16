@@ -44,7 +44,7 @@ describe('describePullRequest', () => {
   it("gives the describer jig's own template when the repository has none", async () => {
     const { run, agent } = setup({ describer: { output: { body: faker.lorem.paragraphs() } } });
 
-    await run(describePullRequest);
+    (await run(describePullRequest)).unwrap();
 
     expect(agent.calls[0].prompt).toContain(DEFAULT_PR_TEMPLATE);
   });
