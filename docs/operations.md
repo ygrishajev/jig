@@ -110,8 +110,8 @@ jig looks for the repository's pull request template at these paths, in this ord
 jig uses the first template it finds. When no path holds a file, jig uses its default template.
 When a template file exists but jig cannot read it, the run stops at the description step.
 jig does not try the later paths, write a description or merge the branch. The error names the
-file and the cause, for example a missing read permission. Repair or remove the file, then
-resume the run with `jig run --id <run-id>`.
+file and the cause, for example a missing read permission. Repair or remove the file.
+Resume the run with `jig run --id <run-id>`.
 
 The description opens with the describer agent's narrative. The describer completes the
 template from the run's commits and diff. The narrative explains what changed, why, where to
