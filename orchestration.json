@@ -109,5 +109,10 @@
     "findings:ygrishajev/jig#172:enforce-two-prompt-rules-in-code-8b1314e2:stuck:96cd1593a42f27c2647210c93e76dd53b498512d": "https://github.com/ygrishajev/jig/pull/172#issuecomment-7764252291",
     "findings:ygrishajev/jig#173:let-the-operator-and-the-agent-read-a-2bc608ed:stuck:019c503cbeddf991e9facec3bbff9ee7825874da": "https://github.com/ygrishajev/jig/pull/173#issuecomment-7764972692"
   },
-  "owners": {}
+  "owners": {
+    "make-pull-request-descriptions-start-dfd2951c": {
+      "token": "e4b2a788-3589-422a-8e4f-1741462c1ae4",
+      "expiresAt": 1797413487088
+    }
+  }
 }
