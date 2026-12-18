@@ -2,7 +2,6 @@ import { panic } from 'better-result';
 
 import type { CompletionEvidence } from './completion-reuse.js';
 import { recordDesignReview, recordDesignRevision } from './design-review.js';
-import { captureOutput } from './diagnostics.js';
 import { recordFinalCheck } from './final-check.js';
 import type { Outcome } from './outcome.js';
 import { currentSlice, enterPhase, type RunState } from './run-state.js';
@@ -69,7 +68,7 @@ function failedVerificationOf(
 ): Slice['failedVerification'] {
   if (outcome.type !== 'verificationFailed') return slice.failedVerification;
   const { command, observed, output } = outcome;
-  return { command, observed, output: captureOutput(output), at, passedSince: false };
+  return { command, observed, output, at, passedSince: false };
 }
 
 /**
@@ -139,7 +138,10 @@ function foldStepData(state: RunState, outcome: Outcome): RunState {
         commit: outcome.commit.sha,
       }));
     case 'verified':
-      return updateCurrentSlice(state, (slice) => verifiedSlice(slice, outcome));
+      return passFinalVerificationSince(
+        updateCurrentSlice(state, (slice) => verifiedSlice(slice, outcome)),
+        outcome,
+      );
     case 'approved':
       return withCompletionEvidence(
         updateCurrentSlice(state, (slice) => ({ ...slice, rejectedReview: undefined })),
@@ -152,6 +154,16 @@ function foldStepData(state: RunState, outcome: Outcome): RunState {
     default:
       return state;
   }
+}
+
+/** A slice verification runs the same command on the same branch, so it passing settles an earlier failed final check. */
+function passFinalVerificationSince(
+  state: RunState,
+  { verification }: Extract<Outcome, { type: 'verified' }>,
+): RunState {
+  const failed = state.failedFinalVerification;
+  if (!failed || !verification) return state;
+  return { ...state, failedFinalVerification: { ...failed, passedSince: true } };
 }
 
 /** What a passed verification leaves on the slice: its command, the work it ran on, and no feedback left to address. */

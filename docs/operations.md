@@ -6,7 +6,8 @@
 
 Local artifacts live in `.jig/<id>/state/`. jig writes `result.json` and the available
 documents each time `jig run` reports an outcome. `jig status <id>` lists the documents
-available on the current machine.
+available on the current machine. The full output of failed verifications is in
+`.jig/<id>/output/`. See [failed verification output](#failed-verification-output).
 
 | File                | Contents                                                                                                                                                        |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -17,6 +18,26 @@ available on the current machine.
 | `PR_DESCRIPTION.md` | Generated pull request description with a metrics summary. See [pull request description](#pull-request-description).                                           |
 | `run.log`           | Run log.                                                                                                                                                        |
 | `metrics.jsonl`     | One record per step and per step retry this machine ran, including planning and design review. It holds no agent-call records.                                  |
+
+### Failed verification output
+
+When a slice verification fails, jig shows an excerpt of its output in the slice feedback, the
+implementer prompt and the findings comment. An excerpt holds the beginning and the end of the
+output, up to 3,000 characters. A marker between them gives the number of characters that the
+excerpt leaves out. jig uses the same excerpt for a failed final check, a failed setup command
+and a failed `jig init` check.
+
+When the output is longer than its excerpt, jig saves all of it in `.jig/<id>/output/`, in a new
+file for each failure. jig never changes or removes these files. jig copies the file of the
+unresolved failure into the sandbox before each implementer attempt, a resumed run included. The
+copy is outside the repository clone, so it adds no change and no commit. The implementer prompt
+gives the path of the copy. When the file is not on this machine, or the copy fails, the prompt
+tells the implementer to use the excerpt.
+
+The saved output stays on this machine. jig does not push it, save it in the run state, or put
+it in a pull request or a comment. The findings comment gives only the file name.
+`jig status <id>` lists the saved files. It also shows the file of the current failure, or says
+that this machine does not have it. A later passed verification removes the current failure.
 
 `design-review.md` preserves the documents as first reviewed and indicates how far
 the review progressed. A pending review is never reported as approved. Unresolved

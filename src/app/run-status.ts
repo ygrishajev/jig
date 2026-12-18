@@ -1,9 +1,11 @@
 import { Result } from 'better-result';
 
+import type { OutputFileName } from '../domain/diagnostics.js';
 import type { MetricsSummary } from '../domain/metrics.js';
+import { runDiagnostics } from '../domain/run-diagnostics.js';
 import type { RunId } from '../domain/run-id.js';
 import type { RunState } from '../domain/run-state.js';
-import type { RunDocumentFile, RunRecords } from '../ports/run-records.js';
+import type { RunDocumentFile, RunOutputFile, RunRecords } from '../ports/run-records.js';
 import type { MetricsLogCorrupt } from '../ports/run-state-failures.js';
 import type { RunStoreCatalog, RunStoreFailure, RunStoreSetupInvalid } from '../ports/run-store.js';
 import { RunRequestInvalid } from './errors.js';
@@ -25,6 +27,10 @@ export interface StatusInput {
 export interface RunStatus {
   state: RunState;
   documents: RunDocumentFile[];
+  /** The whole output of the run's failed commands this machine holds. */
+  outputs: RunOutputFile[];
+  /** The saved output of the failure the run is still stopped on; `path` is absent when this machine lacks it. */
+  currentFailureOutput?: { name: OutputFileName; path: string | undefined };
   metrics: MetricsSummary;
   /** The run's totals as one line, as a PR footer shows them. */
   metricsLine: string;
@@ -67,8 +73,20 @@ export function readRunStatus(
     return Result.ok({
       state,
       documents: records.documents(runId),
+      outputs: records.outputFiles(runId),
+      currentFailureOutput: currentFailureOutput(state, records),
       metrics,
       metricsLine: formatSummary(metrics),
     });
   });
+}
+
+function currentFailureOutput(
+  state: RunState,
+  records: RunRecords,
+): RunStatus['currentFailureOutput'] {
+  const failure = runDiagnostics(state).lastVerificationFailure;
+  if (!failure?.current || !failure.output.captured || !failure.output.file) return undefined;
+  const name = failure.output.file;
+  return { name, path: records.outputFile(state.runId, name) };
 }

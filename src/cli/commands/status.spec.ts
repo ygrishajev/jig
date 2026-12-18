@@ -113,6 +113,32 @@ describe('status command', () => {
       expect(shown).toContain(path);
     });
 
+    it('lists the saved output files and where the output of the current failure is', async () => {
+      const { printedFor } = setup();
+      const outputs = [outputFile(), outputFile()];
+      const current = outputs[1];
+
+      const shown = await printedFor(
+        aStatus({ state: aRunState(), outputs, currentFailureOutput: current }),
+      );
+
+      const lines = shown.split('\n');
+      for (const output of outputs) expect(lines).toContain(`  ${output.path}`);
+      expect(lines.filter((line) => line.endsWith(current.path))).toHaveLength(2);
+    });
+
+    it('names the output of the current failure when this machine does not hold it', async () => {
+      const { printedFor } = setup();
+      const { name } = outputFile();
+
+      const shown = await printedFor(
+        aStatus({ state: aRunState(), currentFailureOutput: { name, path: undefined } }),
+      );
+
+      expect(shown).toContain(name);
+      expect(shown).not.toContain(String(undefined));
+    });
+
     it.each([
       ['a step has run here', { steps: 1 }, { calls: 0 }],
       ['the run saved an agent call elsewhere', { steps: 0 }, { calls: 1 }],
@@ -179,8 +205,15 @@ describe('status command', () => {
 function aStatus({
   state,
   documents = [],
+  outputs = [],
+  currentFailureOutput,
   metrics = aMetricsSummary(),
   metricsLine = faker.lorem.sentence(),
 }: Partial<RunStatus> & { state: RunState }): RunStatus {
-  return { state, documents, metrics, metricsLine };
+  return { state, documents, outputs, currentFailureOutput, metrics, metricsLine };
+}
+
+function outputFile() {
+  const name = `${faker.lorem.slug()}-${faker.string.uuid()}.log`;
+  return { name, path: `${faker.system.directoryPath()}/${name}` };
 }

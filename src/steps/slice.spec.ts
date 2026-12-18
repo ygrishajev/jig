@@ -1,27 +1,42 @@
 import { faker } from '@faker-js/faker';
+import { panic } from 'better-result';
 import { createHash } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { approval, rejection, ruleFindings } from '../../tests/support/agent-scripts.js';
 import {
+  aFailedVerification,
   aRunState,
   aSlice,
   aVerification,
   designDocs,
   runSettings,
+  sliceId,
 } from '../../tests/support/builders.js';
 import { FakeWorkspace } from '../../tests/support/fake-workspace.js';
-import { type AgentScript, FakeAgentSession } from '../../tests/support/fakes.js';
+import {
+  type AgentScript,
+  FakeAgentSession,
+  FakeFailedOutputs,
+  outputNotSaved,
+} from '../../tests/support/fakes.js';
 import { tempDirectory } from '../../tests/support/temp-directory.js';
 import { unwrap } from '../../tests/support/unwrap.js';
+import { captureOutput, excerptOf, type OutputFileName } from '../domain/diagnostics.js';
 import type { RunPhase, RunState } from '../domain/run-state.js';
 import type { RunSettings } from '../domain/settings.js';
-import type { Slice } from '../domain/slice.js';
+import { type Slice, unresolvedTruncatedFailure } from '../domain/slice.js';
 import type { SliceStep } from '../flow/define-flow.js';
-import { AgentRunFailed, type ExecResult, SandboxUnavailable } from '../ports/agent-session.js';
+import {
+  AgentRunFailed,
+  type ExecResult,
+  FileNotStaged,
+  SandboxUnavailable,
+} from '../ports/agent-session.js';
 import { GitCommandFailed } from '../ports/git-failures.js';
+import { implementPrompt } from '../prompts/slice.js';
 import { implementSlice, reviewSlice, verifySlice } from './slice.js';
 
 describe('slice steps', () => {
@@ -414,6 +429,91 @@ describe('slice steps', () => {
     });
   });
 
+  describe('staging the output of a failed verification', () => {
+    it('gives the implementer the whole output, staged beside the clone, on every attempt', async () => {
+      const output = faker.string.alphanumeric(10_000);
+      const command = `npm run ${faker.word.verb()}`;
+      const { run, agent, failedOutputs } = await setup({
+        settings: { verifyCommand: command },
+        implementer: [someWork(), someWork()],
+      });
+      const slice = await aSliceFailedWith(failedOutputs, output);
+
+      await run(implementSlice, slice);
+      await run(implementSlice, slice);
+
+      const prompts = agent.calls.map((call) => call.prompt);
+      const staged = stagedPathIn(prompts[0]);
+      expect(staged.startsWith(`${agent.sandboxPath}${path.sep}`)).toBe(false);
+      expect(await readFile(staged, 'utf8')).toBe(output);
+      expect(prompts[1]).toBe(prompts[0]);
+    });
+
+    it.each([
+      ['its file is gone', ({ failedOutputs, name }: LostOutput) => failedOutputs.lose(name)],
+      [
+        'it cannot be copied into the sandbox',
+        async ({ agent }: LostOutput) => {
+          agent.stagingFailure = new FileNotStaged({ message: faker.lorem.sentence() });
+        },
+      ],
+    ])('tells the implementer the whole output is unavailable when %s', async (_case, lose) => {
+      const command = `npm run ${faker.word.verb()}`;
+      const { run, agent, failedOutputs } = await setup({
+        settings: { verifyCommand: command },
+        implementer: [someWork()],
+      });
+      const slice = await aSliceFailedWith(failedOutputs, faker.string.alphanumeric(10_000));
+      const name = unresolvedTruncatedFailure(slice)?.file ?? panic('The slice saved no output');
+      await lose({ agent, failedOutputs, name });
+
+      await run(implementSlice, slice);
+
+      expect(agent.calls[0].prompt).toContain(implementPrompt(slice, command, { staged: false }));
+    });
+
+    it('tells the implementer the whole output is unavailable when verification could not save it', async () => {
+      const command = `npm run ${faker.word.verb()}`;
+      const { run, agent, failedOutputs } = await setup({
+        settings: { verifyCommand: command },
+        exec: () => ({ exitCode: 1, output: faker.string.alphanumeric(10_000) }),
+        implementer: [someWork()],
+      });
+      failedOutputs.failure = outputNotSaved();
+      const outcome = await run(verifySlice, aSlice());
+      if (outcome.type !== 'verificationFailed') panic('The verification passed');
+      const slice = aSlice({
+        status: 'pending',
+        lastFeedback: outcome.feedback,
+        failedVerification: aFailedVerification({ output: outcome.output }),
+      });
+
+      await run(implementSlice, slice);
+
+      expect(agent.calls[0].prompt).toContain(implementPrompt(slice, command, { staged: false }));
+    });
+
+    it('stages nothing once a later verification of the slice passed', async () => {
+      const command = `npm run ${faker.word.verb()}`;
+      const { run, agent, failedOutputs } = await setup({
+        settings: { verifyCommand: command },
+        implementer: [someWork()],
+      });
+      const failed = await aSliceFailedWith(failedOutputs, faker.string.alphanumeric(10_000));
+      const slice = aSlice({
+        ...failed,
+        failedVerification: failed.failedVerification && {
+          ...failed.failedVerification,
+          passedSince: true,
+        },
+      });
+
+      await run(implementSlice, slice);
+
+      expect(agent.calls[0].prompt).toContain(implementPrompt(slice, command));
+    });
+  });
+
   describe('verifySlice', () => {
     it('runs nothing when no verify command is configured', async () => {
       const { run, agent } = await setup({ settings: { verifyCommand: undefined } });
@@ -437,7 +537,7 @@ describe('slice steps', () => {
     it('sends the slice back with the output of a command that failed and the work it left', async () => {
       const command = `npm run ${faker.word.verb()}`;
       const output = faker.lorem.sentence();
-      const { run } = await setup({
+      const { run, failedOutputs } = await setup({
         settings: { verifyCommand: command },
         exec: async (agent) => {
           await writeFile(path.join(agent.sandboxPath, faker.string.uuid()), faker.lorem.word());
@@ -450,26 +550,69 @@ describe('slice steps', () => {
       expect(outcome).toMatchObject({
         type: 'verificationFailed',
         command,
-        output,
+        output: { captured: true, excerpt: output, truncated: false },
         observed: { before: { sandbox: { clean: true } }, after: { sandbox: { clean: false } } },
       });
       const feedback = outcome.type === 'verificationFailed' && outcome.feedback;
       expect(feedback).toContain(command);
       expect(feedback).toContain(output);
+      expect(await failedOutputs.contents()).toEqual([]);
     });
 
-    it("gives the implementer the tail of a failing command's output, not its head", async () => {
-      const [head, tail] = [faker.string.alpha(2000), faker.string.alpha(2000)];
-      const { run } = await setup({
+    it('saves the whole output of a failure hidden in long output, and keeps only its excerpt in the outcome', async () => {
+      const hidden = `HIDDEN-${faker.string.uuid()}`;
+      const output = `${passingLines(200)}\n${hidden}\n${passingLines(200)}`;
+      const { run, failedOutputs } = await setup({
         settings: { verifyCommand: `npm run ${faker.word.verb()}` },
-        exec: () => ({ exitCode: 1, output: `${head}${tail}` }),
+        exec: () => ({ exitCode: 1, output }),
       });
 
       const outcome = await run(verifySlice, aSlice());
 
-      const feedback = outcome.type === 'verificationFailed' && outcome.feedback;
-      expect(feedback).toContain(tail);
-      expect(feedback).not.toContain(head);
+      expect(await failedOutputs.contents()).toEqual([output]);
+      expect(outcome).toMatchObject({
+        type: 'verificationFailed',
+        output: { captured: true, excerpt: excerptOf(output), truncated: true },
+      });
+      const file =
+        outcome.type === 'verificationFailed' && outcome.output.captured && outcome.output.file;
+      expect(file && failedOutputs.locate(file)).toBeDefined();
+      expect(JSON.stringify(outcome)).not.toContain(hidden);
+    });
+
+    it('keeps the excerpt alone when the whole output cannot be saved', async () => {
+      const output = faker.string.alphanumeric(10_000);
+      const { run, failedOutputs } = await setup({
+        settings: { verifyCommand: `npm run ${faker.word.verb()}` },
+        exec: () => ({ exitCode: 1, output }),
+      });
+      failedOutputs.failure = outputNotSaved();
+
+      const outcome = await run(verifySlice, aSlice());
+
+      expect(outcome).toMatchObject({ type: 'verificationFailed' });
+      expect(outcome.type === 'verificationFailed' && outcome.output).toEqual({
+        captured: true,
+        excerpt: excerptOf(output),
+        truncated: true,
+      });
+    });
+
+    it('keeps the whole output of a failed command when the sandbox goes down before the outcome is recorded', async () => {
+      const failure = new SandboxUnavailable({ message: faker.lorem.sentence() });
+      const output = `${passingLines(200)}\nHIDDEN-${faker.string.uuid()}\n${passingLines(200)}`;
+      const { attempt, failedOutputs } = await setup({
+        settings: { verifyCommand: `npm run ${faker.word.verb()}` },
+        exec: (agent) => {
+          agent.takeSandboxDown(failure);
+          return { exitCode: 1, output };
+        },
+      });
+
+      const result = await attempt(verifySlice, aSlice());
+
+      expect(result.isErr() && result.error).toBe(failure);
+      expect(await failedOutputs.contents()).toEqual([output]);
     });
 
     it('fails when it cannot observe the work before the command, without running it', async () => {
@@ -527,6 +670,7 @@ describe('slice steps', () => {
   }) {
     const agent = new FakeAgentSession(await tempDirectory(), (_command, session) => exec(session));
     const workspace = new FakeWorkspace(agent);
+    const failedOutputs = new FakeFailedOutputs(await tempDirectory());
     agent.script('implementer', ...implementer);
     agent.script('reviewer', ...reviewer);
     const state = aRunState(stateOverrides);
@@ -535,12 +679,12 @@ describe('slice steps', () => {
       step({
         state: { ...state, slices: [...others, slice] },
         slice,
-        ports: { agent, workspace },
+        ports: { agent, workspace, failedOutputs },
         settings,
       });
     const run = async (step: SliceStep, slice: Slice, others: Slice[] = []) =>
       unwrap(await attempt(step, slice, others));
-    return { run, attempt, agent, workspace, settings, state };
+    return { run, attempt, agent, workspace, failedOutputs, settings, state };
   }
 });
 
@@ -550,4 +694,32 @@ function someWork() {
 
 function digestOf(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+/** Lines of output a check prints while it passes, long enough to push a failure out of an excerpt. */
+function passingLines(count: number): string {
+  return Array.from({ length: count }, () => `ok ${faker.lorem.sentence()}`).join('\n');
+}
+
+/** A slice sent back by a verification whose whole output `outputs` saved. */
+async function aSliceFailedWith(outputs: FakeFailedOutputs, output: string): Promise<Slice> {
+  const file = unwrap(await outputs.save(sliceId(), output));
+  return aSlice({
+    status: 'pending',
+    lastFeedback: faker.lorem.sentence(),
+    failedVerification: aFailedVerification({ output: captureOutput(output, file) }),
+  });
+}
+
+/** The path a prompt names in backticks for the staged output. */
+function stagedPathIn(prompt: string): string {
+  const staged = /`(\/[^`]+\.log)`/.exec(prompt);
+  return staged?.[1] ?? panic('The prompt names no staged output');
+}
+
+/** What a case reaches to take the staged output away. */
+interface LostOutput {
+  agent: FakeAgentSession;
+  failedOutputs: FakeFailedOutputs;
+  name: OutputFileName;
 }

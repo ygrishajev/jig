@@ -35,6 +35,7 @@ import {
   type AgentSession,
   SandboxUnavailable,
 } from '../ports/agent-session.js';
+import type { FailedOutputs } from '../ports/failed-outputs.js';
 import { GitCommandFailed, RemoteUnavailable } from '../ports/git-failures.js';
 import { LocalStateUnwritable } from '../ports/local-state.js';
 import type { EventSink } from '../ports/observability.js';
@@ -787,7 +788,11 @@ describe('runEngine', () => {
     const store = new InMemoryRunStore();
     const events = new RecordingEventSink();
     const dependencies = {
-      ports: { agent: mock<AgentSession>(), workspace: mock<Workspace>() },
+      ports: {
+        agent: mock<AgentSession>(),
+        workspace: mock<Workspace>(),
+        failedOutputs: mock<FailedOutputs>(),
+      },
       store: input.store ?? store,
       calls: input.calls ?? new InMemoryPendingAgentCalls(),
       events: input.events ?? events,

@@ -6,6 +6,7 @@ import type { RunPhase, RunState, RunStateIn } from '../domain/run-state.js';
 import type { RunSettings } from '../domain/settings.js';
 import type { Slice, SliceStatus } from '../domain/slice.js';
 import type { AgentSession, AgentSessionFailure } from '../ports/agent-session.js';
+import type { FailedOutputs } from '../ports/failed-outputs.js';
 import type { Workspace, WorkspaceFailure } from '../ports/workspace.js';
 
 /** A step failure the engine returns to its caller; every other kind it retries or blocks on. */
@@ -53,6 +54,7 @@ export interface RunStepContext<P extends RunPhase = RunPhase> {
 export interface StepPorts {
   agent: AgentSession;
   workspace: Workspace;
+  failedOutputs: FailedOutputs;
 }
 
 /** The run ends here with `final`. */

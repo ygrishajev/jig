@@ -1,8 +1,15 @@
 // Stryker disable StringLiteral: prompt wording is not under test
+import { type CapturedOutput, excerptOf } from '../domain/diagnostics.js';
 import type { ChangedFile } from '../domain/protected-paths.js';
 import type { AddedLine, ReviewEvidence } from '../domain/review-evidence.js';
 import { earlierFeedback, type Slice, type VerificationRecord } from '../domain/slice.js';
 import { jigOwnsVerification } from './verify-ownership.js';
+
+/**
+ * Where the implementer finds the whole output of the slice's last failed verification: staged in
+ * the sandbox, or missing when it could not be found or copied there.
+ */
+export type FailedOutputAccess = { staged: true; path: string } | { staged: false };
 
 export interface CombinedReviewInput {
   slice: Slice;
@@ -12,13 +19,18 @@ export interface CombinedReviewInput {
   plan: string;
 }
 
-export function implementPrompt(slice: Slice, verifyCommand?: string): string {
+export function implementPrompt(
+  slice: Slice,
+  verifyCommand?: string,
+  failedOutput?: FailedOutputAccess,
+): string {
   return [
     'You are implementing one slice of a larger, already-planned feature.',
     '',
     `Slice: ${slice.title}`,
     `Description: ${slice.description}`,
     ...previousFeedback(slice),
+    ...failedOutputSection(failedOutput),
     '',
     ...houseRulesFirst(),
     '',
@@ -70,16 +82,30 @@ function earlierRounds(slice: Slice): string[] {
   ];
 }
 
+/** An earlier round is history, not the task: an excerpt of each, so old rounds cannot drown the latest. */
 function roundSection(feedback: string, round: number): string {
-  return `Round ${round + 1}:\n${keepTail(feedback, EARLIER_FEEDBACK_LIMIT)}`;
+  return `Round ${round + 1}:\n${excerptOf(feedback)}`;
 }
 
-function keepTail(text: string, limit: number): string {
-  return text.length > limit ? `…${text.slice(-limit)}` : text;
+/** Jig shows only an excerpt of long output, so the failure to fix may be in the part it left out. */
+function failedOutputSection(failedOutput: FailedOutputAccess | undefined): string[] {
+  if (!failedOutput) return [];
+  if (!failedOutput.staged) {
+    return [
+      '',
+      'The last failed verification of this slice printed more than its excerpt shows, and its',
+      'whole output is not available in this sandbox. Work from the excerpt, and run the focused',
+      'check for the area it names to see a failure the excerpt leaves out.',
+    ];
+  }
+  return [
+    '',
+    'The last failed verification of this slice printed more than its excerpt shows. Its whole',
+    `output is in \`${failedOutput.path}\`, outside the repository. Read it there to find every`,
+    'failure, including those the excerpt leaves out. Do not copy it into the repository: it is a',
+    'record of the failure, not part of the change.',
+  ];
 }
-
-/** An earlier round is history, not the task: cap each one so old rounds cannot drown the latest. */
-const EARLIER_FEEDBACK_LIMIT = 3000;
 
 /**
  * Path-scoped rule files (`.claude/rules/`, `.cursor/rules/`…) load on their own only in the tool
@@ -154,16 +180,23 @@ export function commitRejectedFeedback(hookOutput: string): string {
   ].join('\n');
 }
 
-export function verifyFailedFeedback(command: string, output: string): string {
-  const trimmed = output.trim();
+export function verifyFailedFeedback(command: string, output: CapturedOutput): string {
   return [
     `The verify command \`${command}\` failed in the sandbox for this slice's commits.`,
-    'Fix what it reports. Its output:',
-    keepTail(trimmed, VERIFY_OUTPUT_TAIL),
+    ...verifyOutputLines(output),
   ].join('\n');
 }
 
-const VERIFY_OUTPUT_TAIL = 3000;
+function verifyOutputLines(output: CapturedOutput): string[] {
+  if (!output.captured)
+    return ['It printed no output jig could keep. Run it to see what it reports.'];
+  if (!output.truncated) return ['Fix what it reports. Its output:', output.excerpt];
+  return [
+    'Fix what it reports. Its output was too long to show whole: this is its beginning and its end,',
+    'and the marker between them counts the characters left out. A failure may be in the part left out.',
+    output.excerpt,
+  ];
+}
 
 /** `range` is a git revision range holding exactly this slice's commits, e.g. `<start>..<end>`. */
 export function reviewPrompt(slice: Slice, range: string, evidence: ReviewEvidence): string {

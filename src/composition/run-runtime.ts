@@ -1,5 +1,6 @@
 import { GitWorkspace } from '../adapters/git/git-workspace.js';
 import { runStartingPoint } from '../adapters/git/run-starting-point.js';
+import { FailedOutputFiles } from '../adapters/local-store/failed-output-files.js';
 import { LocalRunRecords } from '../adapters/local-store/local-run-records.js';
 import { MetricsLog } from '../adapters/local-store/metrics-log.js';
 import { lockRun } from '../adapters/local-store/run-lock.js';
@@ -143,6 +144,7 @@ function runScopeParts(
         signing: config.commitSigning,
         ...run,
       }),
+    failedOutputsFor: ({ runId }) => new FailedOutputFiles(repoRoot).forRun(runId, log),
   };
 }
 

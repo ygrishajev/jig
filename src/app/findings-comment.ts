@@ -41,7 +41,7 @@ function verificationFailureSection(failure: VerificationFailureDiagnostic | und
   const status = failure.current ? 'still failing' : 'passed since';
   const command = failure.command ? `\`${failure.command}\`` : 'The verify command';
   return [
-    `### Last verification failure (${status})\n\n${command} failed in ${scopeOf(failure)}.\n\n${outputOf(failure.output)}`,
+    `### Last verification failure (${status})\n\n${command} failed in ${scopeOf(failure)}.\n\n${outputOf(failure.output)}${savedOutputOf(failure.output)}`,
   ];
 }
 
@@ -53,8 +53,10 @@ function scopeOf({ scope }: VerificationFailureDiagnostic): string {
 
 function outputOf(output: CapturedOutput): string {
   if (!output.captured) return 'It kept no output.';
-  const lead = output.truncated ? 'The end of its output:' : 'Its output:';
-  return `${lead}\n\n${fenced(output.tail)}`;
+  const lead = output.truncated
+    ? 'The beginning and the end of its output, with the part between left out:'
+    : 'Its output:';
+  return `${lead}\n\n${fenced(output.excerpt)}`;
 }
 
 /** Fences `text` with more backticks than any run inside it, so the output cannot close the block. */
@@ -62,4 +64,10 @@ function fenced(text: string): string {
   const longestRun = Math.max(0, ...Array.from(text.matchAll(/`+/g), ([run]) => run.length));
   const fence = '`'.repeat(Math.max(3, longestRun + 1));
   return `${fence}text\n${text}\n${fence}`;
+}
+
+/** Only the file's name: its contents stay on the machine that ran the check. */
+function savedOutputOf(output: CapturedOutput): string {
+  if (!output.captured || !output.file) return '';
+  return `\n\nThe machine that ran it saved its whole output as \`${output.file}\`; \`jig status\` there shows where.`;
 }

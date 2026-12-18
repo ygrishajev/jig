@@ -2,14 +2,14 @@
 
 [Documentation](README.md) · [Project home](../README.md)
 
-| Command                                              | Purpose                                                         |
-| ---------------------------------------------------- | --------------------------------------------------------------- |
-| `jig init [--no-agent]`                              | Create and check sandbox and configuration files.               |
-| `jig build [--pull-agents]`                          | Prepare the sandbox image.                                      |
-| `jig run [request.md \| -] [--id <id>] [--no-merge]` | Start or resume a run.                                          |
-| `jig status <id>`                                    | Show the saved phase, branch, documents, feedback, and metrics. |
-| `jig github implement --issue <number> [--id <id>]`  | Implement an issue and publish the outcome on GitHub.           |
-| `jig presets`                                        | List available presets and their sources.                       |
+| Command                                              | Purpose                                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `jig init [--no-agent]`                              | Create and check sandbox and configuration files.                                    |
+| `jig build [--pull-agents]`                          | Prepare the sandbox image.                                                           |
+| `jig run [request.md \| -] [--id <id>] [--no-merge]` | Start or resume a run.                                                               |
+| `jig status <id>`                                    | Show the saved phase, branch, documents, failed output files, feedback, and metrics. |
+| `jig github implement --issue <number> [--id <id>]`  | Implement an issue and publish the outcome on GitHub.                                |
+| `jig presets`                                        | List available presets and their sources.                                            |
 
 | Option                  | Commands                                             | Behavior                                                                             |
 | ----------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -129,7 +129,9 @@ after an interruption.
 - A finished (`done`) run with changes opens a ready PR. Review and merge it on GitHub. The PR body is
   the run's [pull request description](operations.md#pull-request-description).
 - A stuck run with commits opens a draft PR with a conversation comment containing the
-  findings, including any outstanding verification failure.
+  findings, including any outstanding verification failure. The comment shows an excerpt of the
+  failed output. It also names the file that holds all of the output on the machine that ran the
+  run. See [failed verification output](operations.md#failed-verification-output).
 - A finished run without changes, a stuck run without commits, or a halted or blocked run
   posts its outcome on the issue. The comment for a halted or blocked run includes the
   `jig github implement --issue <number> --id <id>` command that resumes it.

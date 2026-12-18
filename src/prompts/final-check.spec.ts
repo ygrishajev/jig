@@ -1,7 +1,7 @@
 import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
-import { FINAL_CHECK_OUTPUT_TAIL } from '../domain/final-check.js';
+import { excerptOf } from '../domain/diagnostics.js';
 import { finalCheckPrompt, type FinalCheckVerification } from './final-check.js';
 
 describe('finalCheckPrompt', () => {
@@ -48,24 +48,12 @@ describe('finalCheckPrompt', () => {
     expect(prompt).toBe(finalCheckPrompt(input));
   });
 
-  it.each([FINAL_CHECK_OUTPUT_TAIL - 1, FINAL_CHECK_OUTPUT_TAIL])(
-    'keeps failed output of %i characters whole',
-    (length) => {
-      const output = faker.string.alphanumeric({ length });
-
-      const prompt = failedWith(output);
-
-      expect(prompt).toContain(output);
-      expect(prompt).not.toContain(`…${output}`);
-    },
-  );
-
-  it('cuts failed output past the limit to its marked tail', () => {
-    const output = faker.string.alphanumeric({ length: FINAL_CHECK_OUTPUT_TAIL + 1 });
+  it('shows the excerpt of failed output too long to show whole', () => {
+    const output = faker.string.alphanumeric({ length: 10_000 });
 
     const prompt = failedWith(output);
 
-    expect(prompt).toContain(`…${output.slice(-FINAL_CHECK_OUTPUT_TAIL)}`);
+    expect(prompt).toContain(excerptOf(output));
     expect(prompt).not.toContain(output);
   });
 

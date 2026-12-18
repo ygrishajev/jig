@@ -1,5 +1,5 @@
 // Stryker disable StringLiteral: prompt wording is not under test
-import { FINAL_CHECK_OUTPUT_TAIL } from '../domain/final-check.js';
+import { excerptOf } from '../domain/diagnostics.js';
 import { jigOwnsVerification } from './verify-ownership.js';
 
 export interface FinalCheckPromptInput {
@@ -66,12 +66,8 @@ function verificationSection(
   }
   return [
     `The verify command \`${verification.command}\` failed in the sandbox for \`${range}\`. Its output:`,
-    keepTail(verification.output ?? '', FINAL_CHECK_OUTPUT_TAIL),
+    excerptOf(verification.output ?? ''),
     ...jigOwnsVerification,
     'Use focused checks to investigate the recorded failure.',
   ];
-}
-
-function keepTail(text: string, limit: number): string {
-  return text.length > limit ? `…${text.slice(-limit)}` : text;
 }

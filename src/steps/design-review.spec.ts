@@ -21,6 +21,7 @@ import { DesignUnresolved } from '../domain/errors.js';
 import type { RunPhase, RunStateIn } from '../domain/run-state.js';
 import type { RunStep } from '../flow/define-flow.js';
 import { AgentOutputInvalid, AgentRunFailed } from '../ports/agent-session.js';
+import type { FailedOutputs } from '../ports/failed-outputs.js';
 import type { Workspace } from '../ports/workspace.js';
 import { resolveDesign, reviewDesign, reviseDesign } from './design-review.js';
 
@@ -137,7 +138,7 @@ describe('design review steps', () => {
     const agent = new FakeAgentSession(faker.system.directoryPath());
     if (input.reviewer) agent.script('reviewer', ...input.reviewer);
     if (input.planner) agent.script('planner', ...input.planner);
-    const ports = { agent, workspace: mock<Workspace>() };
+    const ports = { agent, workspace: mock<Workspace>(), failedOutputs: mock<FailedOutputs>() };
     const run = <P extends RunPhase>(step: RunStep<P>, state: RunStateIn<P>) =>
       step({ state, ports, settings: runSettings() });
     return { run, agent };

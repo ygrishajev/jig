@@ -5,6 +5,7 @@ import type { RunSettings } from '../domain/settings.js';
 import { retryResult } from '../failures/retry.js';
 import type { EngineDependencies } from '../flow/engine.js';
 import { transientRetryPolicy } from '../flow/retry-policy.js';
+import type { FailedOutputs } from '../ports/failed-outputs.js';
 import type { Clock, EventSink, WarningLog } from '../ports/observability.js';
 import type { PendingAgentCalls } from '../ports/pending-agent-calls.js';
 import type { RunSession } from '../ports/run-session.js';
@@ -33,6 +34,8 @@ export interface RunScopeParts {
     calls: PendingAgentCalls,
   ): Promise<Result<RunSession, SandboxOpenFailure>>;
   workspaceFor(run: RunIdentity, session: RunSession): Workspace;
+  /** Where the run's steps keep the whole output of its failed commands. */
+  failedOutputsFor(run: RunIdentity): FailedOutputs;
 }
 
 /** Where one run reports what happens in it, until it is disposed. */
@@ -124,7 +127,11 @@ function scopeOver(
   },
 ): RunScope {
   const engineDependencies: EngineDependencies = {
-    ports: { agent: session, workspace: parts.workspaceFor(run, session) },
+    ports: {
+      agent: session,
+      workspace: parts.workspaceFor(run, session),
+      failedOutputs: parts.failedOutputsFor(run),
+    },
     store,
     calls,
     events: reporting.events,

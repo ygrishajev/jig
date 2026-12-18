@@ -16,7 +16,17 @@ export function stateDirectory(repoRoot: string, runId: RunId): string {
 }
 
 export function runDirectory(repoRoot: string, runId: RunId): string {
-  return path.join(repoRoot, JIG_DIR, runId);
+  return path.join(jigDirectory(repoRoot), runId);
+}
+
+/** Where jig keeps everything it writes in a target repository. */
+export function jigDirectory(repoRoot: string): string {
+  return path.join(repoRoot, JIG_DIR);
+}
+
+/** The whole output of the run's failed commands, one file each. */
+export function outputDirectory(repoRoot: string, runId: RunId): string {
+  return path.join(runDirectory(repoRoot, runId), 'output');
 }
 
 /** What the agents printed during a run, kept apart from jig's own log. */
@@ -33,8 +43,8 @@ export async function makeRunDirectory(repoRoot: string, runId: RunId): Promise<
 }
 
 export async function ignoreJigDirectory(repoRoot: string): Promise<void> {
-  await mkdir(path.join(repoRoot, JIG_DIR), { recursive: true });
-  const gitignore = path.join(repoRoot, JIG_DIR, '.gitignore');
+  await mkdir(jigDirectory(repoRoot), { recursive: true });
+  const gitignore = path.join(jigDirectory(repoRoot), '.gitignore');
   if (!existsSync(gitignore)) await writeFile(gitignore, '*\n');
 }
 
@@ -43,10 +53,10 @@ export async function ignoreJigDirectory(repoRoot: string): Promise<void> {
  * listed, so the listing never follows a link. Worktrees below these levels may hold links freely.
  */
 export function findLinkInRunDirectory(repoRoot: string, runId: RunId): string | undefined {
-  const jigDirectory = path.join(repoRoot, JIG_DIR);
+  const scratch = jigDirectory(repoRoot);
   const directory = runDirectory(repoRoot, runId);
   return (
-    findSymlink([jigDirectory, path.join(jigDirectory, '.gitignore'), directory]) ??
+    findSymlink([scratch, path.join(scratch, '.gitignore'), directory]) ??
     findSymlink(entriesOf(directory)) ??
     findSymlink(entriesOf(stateDirectory(repoRoot, runId)))
   );

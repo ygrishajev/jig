@@ -437,7 +437,7 @@ svg text{font-family:var(--sans)}
     ["No verifyCommand", "verified straight away.", "step"],
     ["Run it in the sandbox", "AgentSession.exec, in the same warm container.", "infra"],
     ["Exit 0", "verified.", "domain"],
-    ["Anything else", "verificationFailed with the tail of the output; an independent cap of 3.", "fail"]
+    ["Anything else", "verificationFailed with an excerpt of the output, the whole output saved through FailedOutputs and staged outside the clone for the next attempt; an independent cap of 3.", "fail"]
   ]);
   var cFDescribe = flowCv("sd", "Final check and description", "src/steps/final-check.ts and src/steps/finishing.ts.", [
     ["checkWholeRun", "Run verification again, then review the full change against the request, even if verification failed.", "step"],

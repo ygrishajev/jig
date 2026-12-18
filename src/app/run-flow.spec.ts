@@ -1,6 +1,6 @@
 import { faker } from '@faker-js/faker';
 import { Panic, panic } from 'better-result';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -35,6 +35,7 @@ import {
 import { FakeWorkspace } from '../../tests/support/fake-workspace.js';
 import {
   FakeAgentSession,
+  FakeFailedOutputs,
   InMemoryRunStore,
   RecordingEventSink,
   SteppingClock,
@@ -116,6 +117,32 @@ describe('runFlow', () => {
     expect(new Set(finished.state.agentCalls.map((call) => call.id)).size).toBe(
       finished.state.agentCalls.length,
     );
+  });
+
+  it('keeps a failure hidden in long verification output within reach of every later attempt, across a resume', async () => {
+    const hidden = `HIDDEN-${faker.string.uuid()}`;
+    const output = `${faker.lorem.paragraphs(40)}\n${hidden}\n${faker.lorem.paragraphs(40)}`;
+    const { agent, run, store, failedOutputs, failNextVerification, resumeInAFreshProcess } =
+      await setup({ settings: { verifyCommand: `npm run ${faker.word.verb()}` } });
+    failNextVerification(output);
+    agent.script('implementer', someWork(), { crash: new Error(faker.lorem.sentence()) });
+
+    await expect(run(aRunStateIn('slices', { slices: [aSlice()] }))).rejects.toThrow(Panic);
+    agent.script('implementer', someWork());
+    agent.script('reviewer', approval());
+    agent.script('describer', aDescription());
+    const { status } = await resumeInAFreshProcess(store.saved.at(-1) ?? panic('Never saved'));
+
+    expect(status).toBe('done');
+    const [, interrupted, resumed] = agent.calls
+      .filter((call) => call.role === 'implementer')
+      .map((call) => call.prompt);
+    for (const prompt of [interrupted, resumed]) {
+      expect(prompt).not.toContain(hidden);
+      expect(await readFile(stagedOutputIn(prompt), 'utf8')).toBe(output);
+    }
+    expect(await failedOutputs.contents()).toEqual([output]);
+    expect(JSON.stringify(store.saved)).not.toContain(hidden);
   });
 
   describe('designing', () => {
@@ -566,8 +593,10 @@ describe('runFlow', () => {
     const events = new RecordingEventSink();
     const calls = new InMemoryPendingAgentCalls();
     agent.recordCallsTo(calls);
+    const failedOutputs = new FakeFailedOutputs(await tempDirectory());
+    const failNextVerification = (output: string) => failures.push({ exitCode: 1, output });
     const dependencies = {
-      ports: { agent, workspace },
+      ports: { agent, workspace, failedOutputs },
       store,
       calls,
       events,
@@ -634,6 +663,8 @@ describe('runFlow', () => {
       savedRun,
       reusedRunIn,
       failAttempt,
+      failedOutputs,
+      failNextVerification,
       resumeInAFreshProcess,
     };
   }
@@ -645,6 +676,11 @@ function aSliceOfStepOne() {
 
 function someWork() {
   return { files: { [`${faker.string.uuid()}.txt`]: faker.lorem.sentence() } };
+}
+
+/** The staged file an implementer prompt names, in backticks. */
+function stagedOutputIn(prompt: string): string {
+  return /`(\/[^`]+\.log)`/.exec(prompt)?.[1] ?? panic('The prompt names no staged output');
 }
 
 function aRunHavingSpent(counter: keyof Slice, spent: number) {

@@ -10,7 +10,7 @@ import {
   capturedOutput,
   failureOutput,
 } from '../../tests/support/builders.js';
-import { captureOutput } from '../domain/diagnostics.js';
+import { captureOutput, excerptOf } from '../domain/diagnostics.js';
 import type { FailedVerification } from '../domain/slice.js';
 import { findingsCommentBody, stuckReason } from './findings-comment.js';
 
@@ -39,6 +39,17 @@ describe('findingsCommentBody', () => {
     const { body } = setup({ failed: { output: capturedOutput(tail) } });
 
     expect(body).toContain(`\`\`\`\`\`text\n${tail}\n\`\`\`\`\``);
+  });
+
+  it('names the file holding the whole output of the stopping failure, but none of what the excerpt left out', () => {
+    const hidden = `HIDDEN-${faker.string.uuid()}`;
+    const output = `${faker.string.alphanumeric(5000)}${hidden}${faker.string.alphanumeric(5000)}`;
+    const file = `${faker.lorem.slug()}-${faker.string.uuid()}.log`;
+    const { body } = setup({ failed: { output: captureOutput(output, file) } });
+
+    expect(body).toContain(`\`${file}\``);
+    expect(body).toContain(excerptOf(output));
+    expect(body).not.toContain(hidden);
   });
 
   it('tells a failure that passed since apart from one still failing', () => {

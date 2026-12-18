@@ -21,6 +21,7 @@ import type { RunSettings } from '../domain/settings.js';
 import type { Slice } from '../domain/slice.js';
 import type { RunStep } from '../flow/define-flow.js';
 import { AgentRunFailed } from '../ports/agent-session.js';
+import type { FailedOutputs } from '../ports/failed-outputs.js';
 import { MergeFailed, RepoFileReadFailed, type Workspace } from '../ports/workspace.js';
 import { describePullRequest, mergeRunBranch } from './finishing.js';
 import { DEFAULT_PR_TEMPLATE } from './pull-request-description.js';
@@ -248,7 +249,7 @@ describe('describePullRequest', () => {
       run: (step: RunStep<'describing'>) =>
         step({
           state: aRunStateIn('describing', input.state),
-          ports: { agent, workspace },
+          ports: { agent, workspace, failedOutputs: mock<FailedOutputs>() },
           settings: input.settings ?? runSettings(),
         }),
     };
@@ -301,7 +302,7 @@ describe('mergeRunBranch', () => {
     const merge = (slices: Slice[]) =>
       mergeRunBranch({
         state: aRunState({ phase: 'merging', slices }),
-        ports: { agent, workspace },
+        ports: { agent, workspace, failedOutputs: mock<FailedOutputs>() },
         settings: runSettings(settings),
       });
     const commit = async () => {

@@ -15,8 +15,8 @@ import {
   aRunState,
   aSlice,
   aVerification,
+  capturedOutput,
   designDocs,
-  failureOutput,
   workObservations,
 } from '../../tests/support/builders.js';
 import { applyOutcome } from './apply-outcome.js';
@@ -121,7 +121,7 @@ describe('applyOutcome', () => {
         type: 'verificationFailed',
         feedback,
         ...aVerification(),
-        output: failureOutput(),
+        output: capturedOutput(),
       }),
     ],
   ] as const)(
@@ -231,7 +231,7 @@ describe('applyOutcome', () => {
   it('records the command, its output and the work around a verification that failed, beside its counter', () => {
     const command = `npm run ${faker.word.verb()}`;
     const observed = workObservations();
-    const output = failureOutput();
+    const output = capturedOutput();
     const feedback = faker.lorem.sentence();
     const slice = aSlice({ order: 0, verificationFailures: 1 });
     const run = aRunState({ slices: [slice] });
@@ -247,7 +247,7 @@ describe('applyOutcome', () => {
     expect(state.slices[0].failedVerification).toEqual({
       command,
       observed,
-      output: { captured: true, tail: output, truncated: false },
+      output,
       at: run.diagnosticSequence + 1,
       passedSince: false,
     });

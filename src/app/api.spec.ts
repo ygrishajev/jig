@@ -6,11 +6,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import {
+  aFailedVerification,
   aMetricsSummary,
   aRunState,
   aSaveStamping,
+  aSlice,
   presetName,
   runId,
+  sliceId,
 } from '../../tests/support/builders.js';
 import {
   InMemoryConfigSource,
@@ -28,6 +31,7 @@ import { LocalRunStore } from '../adapters/local-store/local-run-store.js';
 import { lockRun } from '../adapters/local-store/run-lock.js';
 import { RepositoryRunStores } from '../adapters/run-store/repository-run-stores.js';
 import { ConfigInvalid } from '../config/errors.js';
+import { captureOutput } from '../domain/diagnostics.js';
 import { SandboxCredentialsInvalid } from '../ports/agent-session.js';
 import { RepositoryInvalid } from '../ports/git-failures.js';
 import { LocalPreparationFailed } from '../ports/local-state.js';
@@ -65,6 +69,32 @@ describe('application API', () => {
       expect(result).toEqual({ state, metrics, documents, metricsLine: formatSummary(metrics) });
       expect(records.metricsSummary).toHaveBeenCalledWith(state);
       expect(records.documents).toHaveBeenCalledWith(state.runId);
+    });
+
+    it('names the saved output of the failure the run is stopped on, where this machine holds it', async () => {
+      const { status, saveRun, records } = await setup();
+      const file = `${sliceId()}-${faker.string.uuid()}.log`;
+      const state = await saveRun({
+        phase: 'slices',
+        slices: [
+          aSlice({
+            status: 'pending',
+            failedVerification: aFailedVerification({
+              output: captureOutput(faker.lorem.paragraph(), file),
+            }),
+          }),
+        ],
+      });
+      const outputs = [{ name: file, path: faker.system.filePath() }];
+      const located = faker.system.filePath();
+      records.outputFiles.mockReturnValue(outputs);
+      records.outputFile.mockReturnValue(located);
+
+      const result = unwrap(await status({ runId: state.runId }));
+
+      expect(result.outputs).toEqual(outputs);
+      expect(result.currentFailureOutput).toEqual({ name: file, path: located });
+      expect(records.outputFile).toHaveBeenCalledWith(state.runId, file);
     });
 
     it('reads a run without an agent credential in the environment and leaves every file under .jig as it was', async () => {

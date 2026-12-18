@@ -10,6 +10,7 @@ import { type Readable, Transform, type Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { messageOf } from '../../failures/messages.js';
+import { FileNotStaged } from '../../ports/agent-session.js';
 import { GitCommandFailed } from '../../ports/git-failures.js';
 
 export interface PrivateCloneSettings {
@@ -69,6 +70,8 @@ export interface PrivateClone {
   /** What the provider does when sandcastle asks it for a sandbox. */
   create(options: BindMountCreateOptions): Promise<BindMountSandboxHandle>;
   copyOut(sandboxPath: string, hostPath: string): Promise<Result<void, GitCommandFailed>>;
+  /** Copies a host file to the sandbox's staging directory, outside the clone; answers its sandbox path. */
+  stage(hostPath: string): Promise<Result<string, FileNotStaged>>;
 }
 
 interface CloneStart {
@@ -100,6 +103,7 @@ export function privateClone(settings: PrivateCloneSettings, host: PrivateCloneH
     }),
     create,
     copyOut: (sandboxPath, hostPath) => copyBytesOut(host, sandboxPath, hostPath, copyLimit),
+    stage: (hostPath) => stageIn(host, hostPath),
   };
 }
 
@@ -274,3 +278,28 @@ function limitedTo(limit: number): Transform {
 function isAlreadyThere(copied: Result<void, GitCommandFailed>): boolean {
   return copied.isErr() && copied.error.output.includes('EEXIST');
 }
+
+/** The same `docker cp` sandcastle's provider handle uses to copy a file in. */
+async function stageIn(
+  host: PrivateCloneHost,
+  hostPath: string,
+): Promise<Result<string, FileNotStaged>> {
+  const { docker, container } = host;
+  const sandboxPath = `${SANDBOX_STAGING}/${path.basename(hostPath)}`;
+  const failed = (reason: string): FileNotStaged =>
+    new FileNotStaged({ message: `Could not copy ${hostPath} into the sandbox: ${reason}` });
+  const made = await Result.tryPromise({
+    try: () => docker.run(inContainer(container, '/', `mkdir -p ${shellQuote(SANDBOX_STAGING)}`)),
+    catch: (cause) => failed(messageOf(cause)),
+  });
+  if (made.isErr()) return Result.err(made.error);
+  if (made.value.exitCode !== 0) return Result.err(failed(made.value.stderr.trim()));
+  const copied = await Result.tryPromise({
+    try: () => docker.copyIn(hostPath, `${container}:${sandboxPath}`),
+    catch: (cause) => failed(messageOf(cause)),
+  });
+  return copied.map(() => sandboxPath);
+}
+
+/** Beside the clone rather than in it, so a staged file never shows up in `git status`. */
+const SANDBOX_STAGING = `${SANDBOX_HOME}/jig-staged`;

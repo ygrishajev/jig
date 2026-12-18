@@ -16,6 +16,7 @@ import { z, type ZodType } from 'zod';
 
 import type { ConfigInvalid } from '../../config/errors.js';
 import type { AgentCallEnding } from '../../domain/agent-call.js';
+import { excerptOf } from '../../domain/diagnostics.js';
 import type { RunId } from '../../domain/run-id.js';
 import { runBranchFor } from '../../domain/run-state.js';
 import { messageOf } from '../../failures/messages.js';
@@ -26,6 +27,7 @@ import {
   type AgentRunInput,
   type AgentSession,
   type ExecResult,
+  type FileNotStaged,
   type SandboxCredentialsInvalid,
   SandboxPreparationInvalid,
   SandboxUnavailable,
@@ -313,6 +315,10 @@ export class SandcastleSession implements AgentSession, SandboxGit {
     return this.clone.copyOut(sandboxPath, hostPath);
   }
 
+  stageFile(hostPath: string): Promise<Result<string, FileNotStaged>> {
+    return this.clone.stage(hostPath);
+  }
+
   async close(): Promise<Result<void, SessionCloseFailure>> {
     const stopped = await stopSandbox(this.sandbox);
     const released = (await this.codexAuth?.close()) ?? Result.ok();
@@ -458,15 +464,12 @@ async function setupFailure(
     });
   }
   if (finished.exitCode === 0) return undefined;
-  const output = `${finished.stdout}${finished.stderr}`.trim().slice(-SETUP_OUTPUT_TAIL);
+  const output = excerptOf(`${finished.stdout}${finished.stderr}`.trim());
   return new SetupCommandFailed({
     message: `${name} exited with ${finished.exitCode}:\n${output}`,
     output,
   });
 }
-
-/** How much of a failed setup command's output is kept; the end is where the error is. */
-const SETUP_OUTPUT_TAIL = 3000;
 
 function stopSandbox(sandbox: Sandbox): Promise<Result<void, SandboxUnavailable>> {
   return Result.tryPromise({

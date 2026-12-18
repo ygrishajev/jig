@@ -3,21 +3,28 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { simpleGit } from 'simple-git';
 import { describe, expect, it } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import {
   aDesignFinding,
+  aFailedVerification,
   aRunBlockedByDesignReview,
   aRunState,
   aSlice,
   runId,
+  sliceId,
 } from '../../tests/support/builders.js';
 import { InMemoryConfigSource } from '../../tests/support/fakes.js';
 import { realStatusCapabilities } from '../../tests/support/repository-sources.js';
 import { createRemote } from '../../tests/support/temp-repo.js';
+import { unwrap } from '../../tests/support/unwrap.js';
+import { FailedOutputFiles } from '../adapters/local-store/failed-output-files.js';
 import { LocalRunStore } from '../adapters/local-store/local-run-store.js';
 import { GitRemoteRunStore } from '../adapters/run-store/git-remote-run-store.js';
+import { captureOutput } from '../domain/diagnostics.js';
 import type { RunId } from '../domain/run-id.js';
 import { runBranchFor } from '../domain/run-state.js';
+import type { WarningLog } from '../ports/observability.js';
 import { RunRequestInvalid } from './errors.js';
 import { readRunStatus } from './run-status.js';
 
@@ -71,6 +78,37 @@ describe('readRunStatus', () => {
     expect(status.documents).toEqual([]);
     expect(status.state).toEqual(state);
     for (const finding of outstanding) expect(status.state.blockedReason).toContain(finding.id);
+  });
+
+  it('shows the saved output of the current failure, and names one this machine does not hold', async () => {
+    const { cloneOf, statusIn } = await setup();
+    const here = await cloneOf();
+    const id = runId();
+    const outputs = new FailedOutputFiles(here).forRun(id, mock<WarningLog>());
+    const output = faker.string.alphanumeric(10_000);
+    const held = unwrap(await outputs.save(sliceId(), output));
+    const missing = `${sliceId()}-${faker.string.uuid()}.log`;
+    const failedWith = (file: string) =>
+      aRunState({
+        runId: id,
+        phase: 'slices',
+        slices: [
+          aSlice({
+            status: 'pending',
+            failedVerification: aFailedVerification({ output: captureOutput(output, file) }),
+          }),
+        ],
+      });
+    const store = new LocalRunStore(here);
+
+    await store.save(failedWith(held));
+    const shown = (await statusIn(here, ['local'], id)).unwrap();
+    await store.save({ ...failedWith(missing), revision: 99 });
+    const elsewhere = (await statusIn(here, ['local'], id)).unwrap();
+
+    expect(shown.outputs.map(({ name }) => name)).toEqual([held]);
+    expect(shown.currentFailureOutput).toEqual({ name: held, path: outputs.locate(held) });
+    expect(elsewhere.currentFailureOutput).toEqual({ name: missing, path: undefined });
   });
 
   it('refuses a run that no configured store holds', async () => {

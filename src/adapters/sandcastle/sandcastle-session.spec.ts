@@ -29,6 +29,7 @@ import { unwrap } from '../../../tests/support/unwrap.js';
 import type { AgentChoice } from '../../config/agent-policy.js';
 import { AGENT_NAMES } from '../../domain/agent-name.js';
 import { byRole } from '../../domain/agent-role.js';
+import { excerptOf } from '../../domain/diagnostics.js';
 import { checkpointWithAgentCalls } from '../../flow/checkpoint.js';
 import { TracingObserver } from '../../observers/tracing-observer.js';
 import {
@@ -695,8 +696,8 @@ describe('SandcastleSession', () => {
     expect(sandbox.close).toHaveBeenCalled();
   });
 
-  it('reports a setup command that exits non-zero with its output', async () => {
-    const output = faker.lorem.sentence();
+  it('reports a setup command that exits non-zero with the excerpt of its output', async () => {
+    const output = faker.string.alphanumeric(10_000);
     const { failure, sandbox } = await setup({
       setupCommand: `npm ${faker.word.verb()}`,
       exitCode: faker.number.int({ min: 1, max: 255 }),
@@ -706,7 +707,7 @@ describe('SandcastleSession', () => {
     const error = await failure();
 
     expect(error).toBeInstanceOf(SetupCommandFailed);
-    expect(error).toMatchObject({ output });
+    expect(error).toMatchObject({ output: excerptOf(output) });
     expect(sandbox.close).toHaveBeenCalled();
   });
 
