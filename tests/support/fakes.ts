@@ -38,7 +38,7 @@ import {
   type FileNotStaged,
   SandboxUnavailable,
 } from '../../src/ports/agent-session.js';
-import { FailedOutputNotSaved,type FailedOutputs } from '../../src/ports/failed-outputs.js';
+import { FailedOutputNotSaved, type FailedOutputs } from '../../src/ports/failed-outputs.js';
 import type { GitCommandFailed } from '../../src/ports/git-failures.js';
 import type { Clock, EventSink } from '../../src/ports/observability.js';
 import type { PendingAgentCalls } from '../../src/ports/pending-agent-calls.js';
