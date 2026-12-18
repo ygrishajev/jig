@@ -116,10 +116,5 @@
     "findings:ygrishajev/jig#174:make-pull-request-descriptions-start-dfd2951c:stuck:7a18363895f8de7e07869967345b5618ff8a7f0b": "https://github.com/ygrishajev/jig/pull/174#issuecomment-7765379031",
     "findings:ygrishajev/jig#174:make-pull-request-descriptions-start-dfd2951c:stuck:95cbdb35cdb2d78e5fce3419aa26d4bf22ce6e29": "https://github.com/ygrishajev/jig/pull/174#issuecomment-7765765553"
   },
-  "owners": {
-    "let-the-operator-and-the-agent-read-a-307fa75a": {
-      "token": "4b2041af-14ff-40ae-aec5-fa3ebf98eb67",
-      "expiresAt": 1797629544658
-    }
-  }
+  "owners": {}
 }
