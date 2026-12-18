@@ -118,7 +118,8 @@
     "findings:ygrishajev/jig#172:enforce-two-prompt-rules-in-code-8b1314e2:stuck:96cd1593a42f27c2647210c93e76dd53b498512d": "https://github.com/ygrishajev/jig/pull/172#issuecomment-7764252291",
     "findings:ygrishajev/jig#173:let-the-operator-and-the-agent-read-a-2bc608ed:stuck:019c503cbeddf991e9facec3bbff9ee7825874da": "https://github.com/ygrishajev/jig/pull/173#issuecomment-7764972692",
     "findings:ygrishajev/jig#174:make-pull-request-descriptions-start-dfd2951c:stuck:7a18363895f8de7e07869967345b5618ff8a7f0b": "https://github.com/ygrishajev/jig/pull/174#issuecomment-7765379031",
-    "findings:ygrishajev/jig#174:make-pull-request-descriptions-start-dfd2951c:stuck:95cbdb35cdb2d78e5fce3419aa26d4bf22ce6e29": "https://github.com/ygrishajev/jig/pull/174#issuecomment-7765765553"
+    "findings:ygrishajev/jig#174:make-pull-request-descriptions-start-dfd2951c:stuck:95cbdb35cdb2d78e5fce3419aa26d4bf22ce6e29": "https://github.com/ygrishajev/jig/pull/174#issuecomment-7765765553",
+    "findings:ygrishajev/jig#176:let-the-operator-and-the-agent-read-a-307fa75a:stuck:ff0c64c4f9c0bbf3ef31105fddd8fe07e207c1f1": "https://github.com/ygrishajev/jig/pull/176#issuecomment-7854345655"
   },
   "owners": {
     "let-the-operator-and-the-agent-read-a-307fa75a": {
