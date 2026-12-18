@@ -125,11 +125,12 @@ export function slicesInOrder(slices: readonly Slice[]): Slice[] {
 }
 
 /**
- * The file holding the whole output of the slice's verification failure that no later
- * verification passed, when its excerpt left part of it out and the output was saved.
+ * The slice's verification failure that no later verification passed, when its excerpt left part
+ * of its output out, with the file holding all of it when that output was saved.
  */
-export function unresolvedFailureOutput(slice: Slice): OutputFileName | undefined {
+export function unresolvedTruncatedFailure(slice: Slice): { file?: OutputFileName } | undefined {
   const failed = slice.failedVerification;
   if (!failed || failed.passedSince || !failed.output.captured) return undefined;
-  return failed.output.file;
+  if (!failed.output.truncated) return undefined;
+  return failed.output.file ? { file: failed.output.file } : {};
 }

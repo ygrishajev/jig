@@ -15,7 +15,7 @@ import {
   type Slice,
   sliceAttempt,
   slicesInOrder,
-  unresolvedFailureOutput,
+  unresolvedTruncatedFailure,
 } from '../domain/slice.js';
 import type { SliceStep, SliceStepContext, StepPorts } from '../flow/define-flow.js';
 import {
@@ -79,15 +79,16 @@ export const implementSlice: SliceStep = ({ state, slice, settings, ports }) =>
 
 /**
  * Copies the whole output of the slice's unresolved verification failure into the sandbox. Each
- * attempt stages it again, so an attempt in a sandbox opened on resume finds it too.
+ * attempt stages it again, so an attempt in a sandbox opened on resume finds it too. A failure
+ * whose excerpt left output out and whose whole output was never saved is unavailable.
  */
 async function stageFailedOutput(
   slice: Slice,
   ports: StepPorts,
 ): Promise<FailedOutputAccess | undefined> {
-  const name = unresolvedFailureOutput(slice);
-  if (!name) return undefined;
-  const hostPath = ports.failedOutputs.locate(name);
+  const failure = unresolvedTruncatedFailure(slice);
+  if (!failure) return undefined;
+  const hostPath = failure.file ? ports.failedOutputs.locate(failure.file) : undefined;
   if (!hostPath) return { staged: false };
   const staged = await ports.agent.stageFile(hostPath);
   return staged.isOk() ? { staged: true, path: staged.value } : { staged: false };

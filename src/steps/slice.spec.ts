@@ -27,7 +27,7 @@ import { unwrap } from '../../tests/support/unwrap.js';
 import { captureOutput, excerptOf, type OutputFileName } from '../domain/diagnostics.js';
 import type { RunPhase, RunState } from '../domain/run-state.js';
 import type { RunSettings } from '../domain/settings.js';
-import { type Slice, unresolvedFailureOutput } from '../domain/slice.js';
+import { type Slice, unresolvedTruncatedFailure } from '../domain/slice.js';
 import type { SliceStep } from '../flow/define-flow.js';
 import {
   AgentRunFailed,
@@ -464,8 +464,29 @@ describe('slice steps', () => {
         implementer: [someWork()],
       });
       const slice = await aSliceFailedWith(failedOutputs, faker.string.alphanumeric(10_000));
-      const name = unresolvedFailureOutput(slice) ?? panic('The slice saved no output');
+      const name = unresolvedTruncatedFailure(slice)?.file ?? panic('The slice saved no output');
       await lose({ agent, failedOutputs, name });
+
+      await run(implementSlice, slice);
+
+      expect(agent.calls[0].prompt).toContain(implementPrompt(slice, command, { staged: false }));
+    });
+
+    it('tells the implementer the whole output is unavailable when verification could not save it', async () => {
+      const command = `npm run ${faker.word.verb()}`;
+      const { run, agent, failedOutputs } = await setup({
+        settings: { verifyCommand: command },
+        exec: () => ({ exitCode: 1, output: faker.string.alphanumeric(10_000) }),
+        implementer: [someWork()],
+      });
+      failedOutputs.failure = outputNotSaved();
+      const outcome = await run(verifySlice, aSlice());
+      if (outcome.type !== 'verificationFailed') panic('The verification passed');
+      const slice = aSlice({
+        status: 'pending',
+        lastFeedback: outcome.feedback,
+        failedVerification: aFailedVerification({ output: outcome.output }),
+      });
 
       await run(implementSlice, slice);
 
