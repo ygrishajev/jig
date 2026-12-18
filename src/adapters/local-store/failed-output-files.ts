@@ -11,7 +11,7 @@ import { messageOf } from '../../failures/messages.js';
 import { FailedOutputNotSaved, type FailedOutputs } from '../../ports/failed-outputs.js';
 import type { WarningLog } from '../../ports/observability.js';
 import type { RunOutputFile } from '../../ports/run-records.js';
-import { makeRunDirectory, outputDirectory, runDirectory } from './run-paths.js';
+import { jigDirectory, makeRunDirectory, outputDirectory, runDirectory } from './run-paths.js';
 
 /**
  * The whole output of a run's failed commands, one file each in `.jig/<id>/output/`. Every file
@@ -69,11 +69,16 @@ export class FailedOutputFiles {
     });
   }
 
-  /** A symbolic link among the run's directories, which a write must not follow. */
+  /** A symbolic link on the way to the run's files, `.jig` included, which nothing may follow. */
   private linkIn(runId: RunId): string | undefined {
-    const directories = [runDirectory(this.repoRoot, runId), outputDirectory(this.repoRoot, runId)];
+    const directories = [
+      jigDirectory(this.repoRoot),
+      runDirectory(this.repoRoot, runId),
+      outputDirectory(this.repoRoot, runId),
+    ];
     return directories.find((directory) => statOf(directory)?.isSymbolicLink());
   }
+
   /** The files this machine holds for the run, oldest first; none when they cannot be read. */
   list(runId: RunId): RunOutputFile[] {
     const directory = outputDirectory(this.repoRoot, runId);

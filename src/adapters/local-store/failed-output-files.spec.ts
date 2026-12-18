@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -81,6 +81,25 @@ describe('FailedOutputFiles', () => {
       .save(sliceId(), faker.lorem.sentence());
 
     expect(saved.isErr() && saved.error._tag).toBe('FailedOutputNotSaved');
+    expect(outputs.list(id)).toEqual([]);
+  });
+
+  it('refuses to save through, or read from, a .jig directory that is a symbolic link', async () => {
+    const { outputs, id, repoRoot } = await setup();
+    const elsewhere = await tempDirectory();
+    const name = `${sliceId()}-${faker.string.uuid()}.log`;
+    await symlink(elsewhere, path.join(repoRoot, '.jig'));
+    const outside = outputDirectory(repoRoot, id);
+    await mkdir(outside, { recursive: true });
+    await writeFile(path.join(outside, name), faker.lorem.sentence());
+
+    const saved = await outputs
+      .forRun(id, mock<WarningLog>())
+      .save(sliceId(), faker.lorem.sentence());
+
+    expect(saved.isErr() && saved.error._tag).toBe('FailedOutputNotSaved');
+    expect(await readdir(outside)).toEqual([name]);
+    expect(outputs.locate(id, name)).toBeUndefined();
     expect(outputs.list(id)).toEqual([]);
   });
 

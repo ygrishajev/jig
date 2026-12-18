@@ -577,6 +577,23 @@ describe('slice steps', () => {
       });
     });
 
+    it('keeps the whole output of a failed command when the sandbox goes down before the outcome is recorded', async () => {
+      const failure = new SandboxUnavailable({ message: faker.lorem.sentence() });
+      const output = `${passingLines(200)}\nHIDDEN-${faker.string.uuid()}\n${passingLines(200)}`;
+      const { attempt, failedOutputs } = await setup({
+        settings: { verifyCommand: `npm run ${faker.word.verb()}` },
+        exec: (agent) => {
+          agent.takeSandboxDown(failure);
+          return { exitCode: 1, output };
+        },
+      });
+
+      const result = await attempt(verifySlice, aSlice());
+
+      expect(result.isErr() && result.error).toBe(failure);
+      expect(await failedOutputs.contents()).toEqual([output]);
+    });
+
     it('fails when it cannot observe the work before the command, without running it', async () => {
       const failure = new SandboxUnavailable({ message: faker.lorem.sentence() });
       const { attempt, agent } = await setup({

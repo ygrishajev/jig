@@ -219,10 +219,13 @@ export const verifySlice: SliceStep = ({ slice, settings, ports }) => {
   return Result.gen(async function* () {
     const before = yield* Result.await(ports.workspace.collectFacts());
     const { exitCode, output } = yield* Result.await(ports.agent.exec(command));
+    const kept =
+      exitCode === 0
+        ? undefined
+        : await keptOutput(output, `${slice.id}-attempt-${sliceAttempt(slice)}`, ports);
     const after = yield* Result.await(ports.workspace.collectFacts());
     const observed = { before, after };
-    if (exitCode !== 0) {
-      const kept = await keptOutput(output, `${slice.id}-attempt-${sliceAttempt(slice)}`, ports);
+    if (kept) {
       return Result.ok<Outcome>({
         type: 'verificationFailed',
         feedback: verifyFailedFeedback(command, kept),
@@ -237,8 +240,8 @@ export const verifySlice: SliceStep = ({ slice, settings, ports }) => {
 
 /**
  * The failed command's output as the run keeps it. Output longer than its excerpt is saved whole
- * first; when it cannot be saved the run keeps the excerpt alone, as a failed save must not cost
- * the attempt.
+ * before anything else can stop the step; when it cannot be saved the run keeps the excerpt
+ * alone, as a failed save must not cost the attempt.
  */
 async function keptOutput(
   output: string,
