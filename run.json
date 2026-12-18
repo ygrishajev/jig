@@ -1,8 +1,8 @@
 {
   "runId": "let-the-operator-and-the-agent-read-a-307fa75a",
-  "revision": 5,
+  "revision": 6,
   "jigVersion": "1.13.2",
-  "savedAt": "2026-12-18T17:44:52.087Z",
+  "savedAt": "2026-12-18T17:45:57.498Z",
   "baseBranch": "main",
   "request": "# Let the operator and the agent read a failed check's whole output\n\nTreat this request as self-contained. Everything that you need is below.\n\n**Order:** This request lands first. A second change keeps the exit code, the duration and the output of each verify attempt. That change works on top of this one. It saves the start-and-end excerpt from this request for each attempt.\n\n## What\n\nWhen a check that jig runs fails, the operator can read all of the output of the check. The agent that fixes the failure can also read all of it. Today, both see only the last 3000 characters.\n\n## Why\n\nA check that runs several tools can print the failure in the middle of its output. The output of the other tools then fills the end. jig keeps only the end.\n\nIn one case, a repository's verify command printed a coverage-threshold error. Then it printed a long integration suite that passed. Two runs became stuck after three attempts each. Each attempt saw only tests that passed. The implementer made empty commits because it did not know what to fix. The draft-PR comment for the operator showed the same tests. The full output was in the run log all the time. But it was inside one long JSON line, and nobody reads that line.\n\nAn excerpt can miss a failure in the middle of the output. Only the saved file makes sure that a person or an agent can read the failure.\n\n## Decided\n\n- **jig keeps all of the output as a readable file on the operator's machine.** It keeps one file for each failed attempt. Thus the output of a later attempt does not replace the file that an earlier comment or status names. The file is in the run's scratch directory with the other files of the run. Like the rest of that directory, git ignores it.\n- **Where each message points.**\n  - The findings comment names the file of the failure that it shows. It gives the path from the repository root (`.jig/<id>/…`). Thus a workflow that keeps `.jig/` can find the file.\n  - The stuck message names the file of the failure that stopped the run.\n  - For each slice whose last attempt failed its check, `jig status` names the file of that attempt when the file is on this machine. `jig status` also lists all saved output files with the other documents of the run.\n- **GitHub never gets all of the output.** jig runs on the repositories of other people. Their check output can contain data that must not become public. Also, a comment has a size limit. The PR comment shows an excerpt and names the local file.\n- **jig's own logs keep all of the output.** The operator sends the console and exported logs to a location that the operator selects. The rule above applies only to what jig itself posts: PR comments, the PR body and pushed branches.\n- **The agent can read all of the output from inside the sandbox.** Its prompt continues to contain an excerpt. The prompt names the file. It also tells the agent that the excerpt can omit the failure. Thus, when the excerpt shows no failed check, the agent reads the file.\n- **The file comes to the agent from outside the repository that the agent works in.** A saved output never appears in a commit or in `git status`. The verify command and the review never see it. If they did, jig would commit an attempt that changed nothing as work. Also, the format or lint check of a repository could fail on jig's own file.\n- **A missing file does not stop the run.** For example, a run that resumes on a different machine has no file for earlier attempts. Then the excerpt is the only output that the agent gets. When a resumed run has the file, jig makes it readable in the new sandbox.\n- **The excerpt contains the start and the end of the output, not only the end.** Its limit stays at 3000 characters. When the output is 3000 characters or less, jig shows all of it. jig must not depend on the format of the output. Only jig's own validate script prints `=== FAIL: <check> ===` headers. The verify commands of other repositories print what they print.\n- **This applies to each command check whose output jig shortens today.** These checks are:\n  - the verify command of each slice\n  - the final check\n  - the sandbox setup command\n  - the check of the verify command in `jig init`\n\n  The image build is not included, because it already shows the last lines of the builder. Some checks have no run to save a file into, for example in `jig init`. For those checks, the excerpt rule applies alone.\n\n## Where to start\n\nThese pointers are a starting point, not a limit. Where the code shows a different route, follow the code and give the reason in the PR.\n\n- `src/domain/diagnostics.ts` shortens the output that saved state, `jig status` and the findings comment get.\n- `src/app/init-sandbox.ts` shortens the output with a bare `slice(-3000)`, not with a named constant.\n- In the sandbox, the agent works in a private clone. jig's commit step runs `git add -A` in that clone. For this reason, jig keeps its outgoing bundle under `.git/`. jig copies the incoming bundle into the container with `docker cp` to a path outside the clone (`src/adapters/sandcastle/private-clone-policy.ts`).\n- The findings comment introduces the output with \"The end of its output:\" (`src/app/findings-comment.ts`).\n\n## Done when\n\n- [ ] A verify command prints a failure and then a long section that passes. The run leaves a file that contains all of the output. On the next attempt, the agent can read the failure. The excerpt in its prompt shows the start of the output.\n- [ ] The draft-PR findings comment shows the start-and-end excerpt and the path of the full output. Its excerpt is never longer than 3000 characters.\n- [ ] A failed final check gives the same result. The implementer of its repair slice can read all of the output. The findings comment shows its excerpt and path.\n- [ ] A failed sandbox setup command leaves a file that contains all of its output. The error that jig prints shows the start-and-end excerpt and the path of the file.\n- [ ] An attempt that changes nothing commits nothing. `git status` in the sandbox shows no changes.\n- [ ] `docs/operations.md` lists the saved output files in \"Run artifacts\". It also tells where the stuck message, `jig status` and the findings comment point to them.\n- [ ] In `docs/commands.md`, the `jig status` row and the draft-PR findings comment item say that the comment shows an excerpt and the path of the full output.\n\n\n\n\nSource: https://github.com/ygrishajev/jig/issues/158\n",
   "merge": false,
@@ -41,7 +41,47 @@
       }
     ]
   },
-  "slices": [],
+  "slices": [
+    {
+      "id": "preserve-slice-verification-output",
+      "title": "feat(flow): preserve failed slice output for repair agents",
+      "description": "Implements plan steps 1, 2, 5 and 6. Treat this request as self-contained. Repair agents and operators need access to failures hidden by long verification output. Deliver complete failed-slice output storage, bounded diagnostic excerpts, repair-agent access, and operator discovery end to end. Review applicable rules and architecture references before implementation. Define the canonical diagnostic with an excerpt and optional validated portable reference; normalize persisted legacy tail diagnostics at the parsing edge. Use one excerpt policy for capture, slice feedback, final repair descriptions, setup errors and init verification, leaving image builds unchanged. Cover unavailable and empty output, lengths 2999, 3000 and 3001, very long output, marker accounting, exact beginning/end preservation and repeated processing without further shortening. Save full failed-slice output before truncation through a storage port and local adapter, using unique immutable files, safe run-confined references and typed failures. Persist the diagnostic in outcomes and feedback. Resolve and stage output outside the clone through the sandbox port and existing Sandcastle copy mechanism before implementation, including after resume; apply the prompt skill to explain omitted failures and file availability. Render bounded excerpts and exact references safely in findings, select the stopping failure's reference in stuck reporting, and expose saved output and local availability through artifact discovery and status. A successful latest verification must clear current-failure reporting. Preserve every output file when invocation Markdown documents are replaced. Done when tests cover repeated attempts and resume, exact contents, staging, missing-file fallback, storage and transfer failures, unsafe references, interrupted recording and Markdown safety. A failure hidden between long passing output must be accessible in the staged file while the prompt retains the beginning; staging must leave Git clean and create no commit. Distinctive hidden output must remain in logs and local output files without entering publication comments, PR bodies, persisted branch artifacts or pushed files. Update affected operations and command guidance in this slice using the public-guide skill, replace obsolete tail-only descriptions, and run relevant specs and required validation.",
+      "order": 0,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    },
+    {
+      "id": "preserve-final-verification-output",
+      "title": "feat(flow): carry final-check output into repair slices",
+      "description": "Implements plan steps 3, 5 and 6. Treat this request as self-contained. Final-check repair agents need the complete failure even when its important lines fall outside the displayed excerpt. Land after failed-slice output preservation and build on its diagnostic, immutable storage and outside-clone staging facilities. This lands separately because generated final-check repair slices have their own state and metadata lifecycle, independently reviewable from ordinary slice retries. Capture complete failed final-verification output through the shared storage path, persist the bounded diagnostic and portable reference in final-check state, and attach structured metadata to the generated repair slice. Keep repair construction free of filesystem access and stage the linked file through the implementer path without parsing the description. Extend findings, stopping-failure reference selection and availability reporting to final failures where applicable. Persisted descriptions must contain only bounded excerpts and portable references. Done when tests demonstrate final failure, repair creation, persistence, resume with available and absent files, access to a middle-hidden failure, and subsequent successful verification without stale current-failure reporting. Verify publication paths exclude full hidden output while logs retain it. Update affected existing operator guidance in the same slice and run relevant specs and repository-required checks.",
+      "order": 1,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    },
+    {
+      "id": "preserve-acquisition-setup-output",
+      "title": "feat(sandbox): preserve setup failures before acquisition cleanup",
+      "description": "Implements plan steps 4, 5 and 6. Treat this request as self-contained. Operators need complete setup-command failures even when acquisition fails before returning a sandbox session. Land after final-check output preservation and reuse the run-scoped immutable output storage and shared excerpt policy. This lands separately because acquisition owns recording and cleanup before a session exists, a distinct failure lifecycle from verification and repair. Wire recording before setup can fail, save each failed setup command's complete output before cleanup and error rendering, and report its bounded excerpt and saved repository-relative reference. Acquisition retries must create distinct immutable files. Keep setup without a run and init verification excerpt-only, and preserve original full-output logging. Ensure saved setup output participates in local artifact discovery and survives invocation document replacement, including interrupted recording. Done when tests cover failure before session return, retries, exact saved contents, cleanup, storage-failure reporting and no-run behavior. Finish the cross-feature integration scenario covering a middle-hidden slice failure, retry access, final-check repair access, setup failure, immutable references, resume with and without files, and a no-change repair that creates no commit. Confirm hidden output remains excluded from publication and pushed repository artifacts. Complete affected Run artifacts, stuck-message, status and draft-PR findings guidance in docs/operations.md and docs/commands.md; inspect other affected references, follow the public-guide skill and current-behavior rule, and update architecture documentation only if ownership edges changed. Run relevant specs and all repository-required validation, including documentation and dependency checks. Keep per-attempt exit-code and duration history out of scope.",
+      "order": 2,
+      "status": "pending",
+      "reviewCycles": 0,
+      "hookFailures": 0,
+      "verificationFailures": 0,
+      "emptyAttempts": 0,
+      "ruleFixCycles": 0,
+      "feedbackHistory": []
+    }
+  ],
   "diagnosticSequence": 0,
   "agentCalls": [
     {
@@ -103,12 +143,44 @@
       "usage": {
         "tokens": {
           "input": 22386,
-          "cacheRead": 84985,
-          "output": 212
+          "output": 212,
+          "cacheRead": 84985
+        }
+      }
+    },
+    {
+      "id": "67df8199-1245-4d71-8b61-8442c584a9bb",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-18T17:44:55.734Z",
+      "durationMs": 35578,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 7438,
+          "cacheRead": 55859,
+          "output": 1306
+        }
+      }
+    },
+    {
+      "id": "44cdab9d-8593-4f60-a0dd-d889e432571a",
+      "role": "planner",
+      "agent": "codex",
+      "model": "gpt-6-astra",
+      "startedAt": "2026-12-18T17:45:31.314Z",
+      "durationMs": 26143,
+      "ending": "completed",
+      "usage": {
+        "tokens": {
+          "input": 1184,
+          "cacheRead": 17666,
+          "output": 1053
         }
       }
     }
   ],
-  "phase": "slicing",
+  "phase": "gate",
   "codeRevision": "b3aa3a19c960a8d42c14217d2b243e817dbb7566"
 }
