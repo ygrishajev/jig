@@ -19,6 +19,11 @@ export function runDirectory(repoRoot: string, runId: RunId): string {
   return path.join(repoRoot, JIG_DIR, runId);
 }
 
+/** The whole output of the run's failed commands, one file each. */
+export function outputDirectory(repoRoot: string, runId: RunId): string {
+  return path.join(runDirectory(repoRoot, runId), 'output');
+}
+
 /** What the agents printed during a run, kept apart from jig's own log. */
 export function agentLogFile(repoRoot: string, runId: RunId): string {
   return path.join(stateDirectory(repoRoot, runId), 'agents.log');

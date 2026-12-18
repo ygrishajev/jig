@@ -2,6 +2,7 @@ import { faker } from '@faker-js/faker';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import { aRunStateIn, aSlice, designDocs, runSettings } from '../../tests/support/builders.js';
 import { FakeWorkspace } from '../../tests/support/fake-workspace.js';
@@ -11,6 +12,7 @@ import { completionEvidenceOf } from '../domain/completion-reuse.js';
 import type { FulfillmentVerdict } from '../domain/final-check.js';
 import type { RunSettings } from '../domain/settings.js';
 import { SandboxUnavailable } from '../ports/agent-session.js';
+import type { FailedOutputs } from '../ports/failed-outputs.js';
 import { completionInvalidated, decideCompletionReuse } from './completion-reuse.js';
 
 describe('completion reuse steps', () => {
@@ -113,7 +115,7 @@ describe('completion reuse steps', () => {
       }),
       completionReuseAuthorized: input.authorized ? (true as const) : undefined,
     };
-    const ports = { agent, workspace };
+    const ports = { agent, workspace, failedOutputs: mock<FailedOutputs>() };
     const finishingSettings = input.finishingSettings ?? settings;
     const decide = () =>
       decideCompletionReuse({

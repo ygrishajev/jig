@@ -3,16 +3,21 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import {
   anInvocationRecord,
   anInvocationResult,
   aRunState,
   runId,
+  sliceId,
   someRunDocuments,
 } from '../../../tests/support/builders.js';
 import { tempDirectory } from '../../../tests/support/temp-directory.js';
+import { unwrap } from '../../../tests/support/unwrap.js';
 import type { RunId } from '../../domain/run-id.js';
+import type { WarningLog } from '../../ports/observability.js';
+import { FailedOutputFiles } from './failed-output-files.js';
 import { LocalRunStore } from './local-run-store.js';
 import { RunArtefacts } from './run-artefacts.js';
 import { stateDirectory } from './run-paths.js';
@@ -77,6 +82,21 @@ describe('RunArtefacts', () => {
       expect(existsSync(path.join(directory, name))).toBe(false);
     }
     expect(artefacts.documents(id)).toEqual([]);
+  });
+
+  it('leaves every saved output file in place when it replaces the documents', async () => {
+    const { artefacts, repoRoot } = await setup();
+    const id = runId();
+    const outputs = new FailedOutputFiles(repoRoot);
+    const save = outputs.forRun(id, mock<WarningLog>()).save;
+    unwrap(await save(sliceId(), faker.lorem.paragraph()));
+    unwrap(await save(sliceId(), faker.lorem.paragraph()));
+    const saved = outputs.list(id);
+
+    (await artefacts.write(anInvocationRecord({ runId: id }))).unwrap();
+    (await artefacts.write(anInvocationRecord({ runId: id }))).unwrap();
+
+    expect(outputs.list(id)).toEqual(saved);
   });
 
   it('saves how the invocation ended for CI', async () => {

@@ -35,7 +35,14 @@ export function registerStatusCommand(
 
 const statusInputSchema = configInputSchema.extend({ id: runIdSchema });
 
-function describeRun({ state, documents, metrics, metricsLine }: RunStatus): string {
+function describeRun({
+  state,
+  documents,
+  outputs,
+  currentFailureOutput,
+  metrics,
+  metricsLine,
+}: RunStatus): string {
   const slices = slicesInOrder(state.slices).map((slice) => {
     const line = `  [${slice.status}] ${slice.id} — ${slice.title}`;
     return slice.lastFeedback ? `${line}\n      feedback: ${slice.lastFeedback}` : line;
@@ -45,9 +52,20 @@ function describeRun({ state, documents, metrics, metricsLine }: RunStatus): str
     ...(state.blockedReason ? [`Blocked: ${state.blockedReason}`] : []),
     `${'branch'.padEnd(18)} ${runBranchFor(state.runId)}`,
     ...documents.map((document) => `${document.name.padEnd(18)} ${document.path}`),
+    ...failureOutputLines(currentFailureOutput),
+    ...(outputs.length > 0
+      ? ['Failed output:', ...outputs.map((output) => `  ${output.path}`)]
+      : []),
     ...(slices.length > 0 ? ['Slices:', ...slices] : []),
     ...(metrics.thisMachine.steps > 0 || metrics.wholeRun.calls > 0
       ? [`So far: ${metricsLine}`]
       : []),
   ].join('\n');
+}
+
+function failureOutputLines(output: RunStatus['currentFailureOutput']): string[] {
+  if (!output) return [];
+  return [
+    `${'current failure'.padEnd(18)} ${output.path ?? `${output.name} (not on this machine)`}`,
+  ];
 }

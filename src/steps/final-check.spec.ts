@@ -1,5 +1,6 @@
 import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import { aRunStateIn, aSlice, designDocs, runSettings } from '../../tests/support/builders.js';
 import { FakeWorkspace } from '../../tests/support/fake-workspace.js';
@@ -12,6 +13,7 @@ import {
   type ExecResult,
   SandboxUnavailable,
 } from '../ports/agent-session.js';
+import type { FailedOutputs } from '../ports/failed-outputs.js';
 import { checkWholeRun } from './final-check.js';
 
 describe('checkWholeRun', () => {
@@ -146,7 +148,7 @@ describe('checkWholeRun', () => {
     const attempt = () =>
       checkWholeRun({
         state,
-        ports: { agent, workspace },
+        ports: { agent, workspace, failedOutputs: mock<FailedOutputs>() },
         settings: input.settings ?? runSettings(),
       });
     return { attempt, agent, state, workspace };

@@ -18,6 +18,7 @@ import {
   SandboxPreparationInvalid,
   SandboxUnavailable,
 } from '../ports/agent-session.js';
+import type { FailedOutputs } from '../ports/failed-outputs.js';
 import { GitCommandFailed } from '../ports/git-failures.js';
 import type { InvocationRecords } from '../ports/run-records.js';
 import { MetricsLogCorrupt, RunInProgress, RunLockLost } from '../ports/run-state-failures.js';
@@ -487,7 +488,11 @@ describe('runJig over supplied capabilities', () => {
     const startedAt = faker.date.recent().getTime();
     const scopeOver = (supplied: RunStore): RunScope => ({
       engineDependencies: {
-        ports: { agent: mock<AgentSession>(), workspace: input.workspace ?? mock<Workspace>() },
+        ports: {
+          agent: mock<AgentSession>(),
+          workspace: input.workspace ?? mock<Workspace>(),
+          failedOutputs: mock<FailedOutputs>(),
+        },
         store: supplied,
         calls: new InMemoryPendingAgentCalls(),
         events: new RunEvents(),

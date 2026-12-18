@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { CompletionEvidence } from './completion-reuse.js';
 import type { DesignDocs } from './design-docs.js';
 import type { DesignReview, DesignRevision } from './design-review.js';
+import type { CapturedOutput } from './diagnostics.js';
 import type { FeaturePlan, RunContext } from './run-state.js';
 import type { PlannedSlice, VerificationRecord } from './slice.js';
 import type { CommitSummary } from './usage.js';
@@ -28,7 +29,7 @@ export type Outcome = OfKnownType<
       type: 'verificationFailed';
       feedback: string;
       command: string;
-      output: string;
+      output: CapturedOutput;
       observed: WorkObservations;
     }
   | { type: 'nothingChanged'; feedback: string }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 
+import { FileNotStaged } from '../../ports/agent-session.js';
 import { GitCommandFailed } from '../../ports/git-failures.js';
 import {
   type DockerCli,
@@ -364,6 +365,46 @@ describe('privateClone', () => {
       expect(copied.isErr() && copied.error).toBeInstanceOf(GitCommandFailed);
       expect(written.get(hostPath)).toEqual(original);
       expect(host.removeFile).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('stage', () => {
+    it('copies the file into a directory beside the clone and answers where it is', async () => {
+      const { clone, docker, host } = setup();
+      const name = `${faker.lorem.slug()}.log`;
+      const hostPath = `${faker.system.directoryPath()}/${name}`;
+
+      const staged = (await clone.stage(hostPath)).unwrap();
+
+      expect(staged.endsWith(`/${name}`)).toBe(true);
+      expect(staged.startsWith('/home/agent/workspace/')).toBe(false);
+      expect(vi.mocked(docker.run).mock.lastCall?.[0].at(-1)).toContain(
+        staged.slice(0, -name.length - 1),
+      );
+      expect(vi.mocked(docker.copyIn).mock.lastCall).toEqual([
+        hostPath,
+        `${host.container}:${staged}`,
+      ]);
+    });
+
+    it('reports a file the sandbox did not take', async () => {
+      const { clone, docker } = setup();
+      vi.mocked(docker.copyIn).mockRejectedValueOnce(new Error(faker.lorem.sentence()));
+
+      const staged = await clone.stage(faker.system.filePath());
+
+      expect(staged.isErr() && staged.error).toBeInstanceOf(FileNotStaged);
+    });
+
+    it('copies nothing when the staging directory cannot be made', async () => {
+      const { clone, docker } = setup({
+        failing: { fragment: 'mkdir', stderr: faker.lorem.word() },
+      });
+
+      const staged = await clone.stage(faker.system.filePath());
+
+      expect(staged.isErr() && staged.error).toBeInstanceOf(FileNotStaged);
+      expect(docker.copyIn).not.toHaveBeenCalled();
     });
   });
 

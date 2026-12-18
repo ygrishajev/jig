@@ -21,6 +21,7 @@ import type { RunSettings } from '../domain/settings.js';
 import type { PlannedSlice } from '../domain/slice.js';
 import type { RunStep } from '../flow/define-flow.js';
 import { AgentOutputInvalid, AgentRunFailed } from '../ports/agent-session.js';
+import type { FailedOutputs } from '../ports/failed-outputs.js';
 import type { Workspace } from '../ports/workspace.js';
 import {
   applyDesignGate,
@@ -231,7 +232,7 @@ describe('planning steps', () => {
   function setup(input: { turns?: AgentScript[]; settings?: RunSettings }) {
     const agent = new FakeAgentSession(faker.system.directoryPath());
     if (input.turns) agent.script('planner', ...input.turns);
-    const ports = { agent, workspace: mock<Workspace>() };
+    const ports = { agent, workspace: mock<Workspace>(), failedOutputs: mock<FailedOutputs>() };
     const run = <P extends RunPhase>(step: RunStep<P>, state: RunStateIn<P>) =>
       step({ state, ports, settings: input.settings ?? runSettings() });
     return { run, agent };

@@ -14,6 +14,11 @@ export interface AgentSession {
   ): Promise<Result<T, AgentRunFailed | AgentOutputInvalid>>;
   /** A command's exit code is its answer; an `Err` means the sandbox could not run it at all. */
   exec(command: string): Promise<Result<ExecResult, SandboxUnavailable>>;
+  /**
+   * Copies a host file into the sandbox, outside the clone so Git never sees it, and answers
+   * where the agents find it.
+   */
+  stageFile(hostPath: string): Promise<Result<string, FileNotStaged>>;
 }
 
 export interface AgentRunInput {
@@ -45,6 +50,9 @@ export class AgentOutputInvalid extends TaggedError('AgentOutputInvalid')<{ mess
 export class SandboxUnavailable extends TaggedError('SandboxUnavailable')<{ message: string }> {
   readonly kind = 'retry' as const;
 }
+
+/** A host file did not reach the sandbox; the agents work without it. */
+export class FileNotStaged extends TaggedError('FileNotStaged')<{ message: string }> {}
 
 /**
  * The setup command exited non-zero or outlived its timeout. It is the project's toolchain, so

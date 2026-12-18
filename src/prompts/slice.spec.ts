@@ -2,6 +2,7 @@ import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
 import { aSlice, aVerification } from '../../tests/support/builders.js';
+import { captureOutput, excerptOf } from '../domain/diagnostics.js';
 import type { AddedLine, ReviewEvidence } from '../domain/review-evidence.js';
 import {
   combinedReviewPrompt,
@@ -52,23 +53,28 @@ describe('implementPrompt', () => {
     expect(prompt).toContain(`2:\n${rounds[1]}`);
   });
 
-  it.each([TAIL_LIMIT - 1, TAIL_LIMIT])(
-    'keeps an earlier round of %i characters whole',
-    (length) => {
-      const earlier = faker.string.alphanumeric({ length });
-      const { prompt } = setup({ rounds: [earlier, faker.lorem.sentence()] });
-
-      expect(prompt).toContain(earlier);
-      expect(prompt).not.toContain(`…${earlier}`);
-    },
-  );
-
-  it('cuts an earlier round past the limit to its marked tail', () => {
-    const earlier = faker.string.alphanumeric({ length: TAIL_LIMIT + 1 });
+  it('shows an excerpt of an earlier round too long to show whole', () => {
+    const earlier = faker.string.alphanumeric({ length: 10_000 });
     const { prompt } = setup({ rounds: [earlier, faker.lorem.sentence()] });
 
-    expect(prompt).toContain(`…${earlier.slice(-TAIL_LIMIT)}`);
+    expect(prompt).toContain(excerptOf(earlier));
     expect(prompt).not.toContain(earlier);
+  });
+
+  it('tells the implementer where the whole output of the failed verification is staged', () => {
+    const stagedPath = `/${faker.system.directoryPath()}/${faker.lorem.slug()}.log`;
+
+    const prompt = implementPrompt(aSlice(), undefined, { staged: true, path: stagedPath });
+
+    expect(prompt).toContain(stagedPath);
+  });
+
+  it('tells the implementer when the whole output of the failed verification is not available', () => {
+    const slice = aSlice();
+
+    const unavailable = implementPrompt(slice, undefined, { staged: false });
+
+    expect(unavailable).not.toBe(implementPrompt(slice));
   });
 
   it('gives the implementer the supplied verify command and renders no command without one', () => {
@@ -110,39 +116,23 @@ describe('commitRejectedFeedback', () => {
 });
 
 describe('verifyFailedFeedback', () => {
-  it('names the command and ends with its trimmed output', () => {
+  it('names the command and ends with the excerpt of its output', () => {
     const command = `npm run ${faker.lorem.slug()}`;
-    const output = failure();
+    const output = captureOutput(faker.string.alphanumeric({ length: 10_000 }));
 
-    const feedback = verifyFailedFeedback(command, `\n  ${output}\n\n`);
+    const feedback = verifyFailedFeedback(command, output);
 
     expect(feedback).toContain(command);
-    expect(feedback.endsWith(`\n${output}`)).toBe(true);
+    expect(output.captured && feedback.endsWith(`\n${output.excerpt}`)).toBe(true);
   });
 
-  it.each([TAIL_LIMIT - 1, TAIL_LIMIT])('keeps output of %i characters whole', (length) => {
-    const output = faker.string.alphanumeric({ length });
+  it('says so when the command left no output to keep', () => {
+    const command = `npm run ${faker.lorem.slug()}`;
 
-    const feedback = verifyFailedFeedback(`npm run ${faker.lorem.slug()}`, output);
+    const feedback = verifyFailedFeedback(command, captureOutput(undefined));
 
-    expect(feedback.endsWith(`\n${output}`)).toBe(true);
-    expect(feedback).not.toContain(`…${output}`);
-  });
-
-  it('cuts output past the limit to its marked tail', () => {
-    const output = faker.string.alphanumeric({ length: TAIL_LIMIT + 1 });
-
-    const feedback = verifyFailedFeedback(`npm run ${faker.lorem.slug()}`, output);
-
-    expect(feedback.endsWith(`\n…${output.slice(-TAIL_LIMIT)}`)).toBe(true);
-  });
-
-  it('trims the output before measuring it against the limit', () => {
-    const output = faker.string.alphanumeric({ length: TAIL_LIMIT });
-
-    const feedback = verifyFailedFeedback(`npm run ${faker.lorem.slug()}`, `${output}\n\n\n`);
-
-    expect(feedback.endsWith(`\n${output}`)).toBe(true);
+    expect(feedback).toContain(command);
+    expect(feedback).not.toBe(verifyFailedFeedback(command, captureOutput('')));
   });
 });
 
@@ -261,6 +251,3 @@ function aDisablingLine(marker: string): AddedLine {
 function failure() {
   return faker.lorem.paragraph();
 }
-
-/** How much of an earlier round or a verify output the prompts keep, from its end. */
-const TAIL_LIMIT = 3000;

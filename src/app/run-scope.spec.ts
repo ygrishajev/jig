@@ -21,6 +21,7 @@ import {
   SandboxUnavailable,
   SetupCommandFailed,
 } from '../ports/agent-session.js';
+import type { FailedOutputs } from '../ports/failed-outputs.js';
 import { LocalPreparationFailed } from '../ports/local-state.js';
 import type { WarningLog } from '../ports/observability.js';
 import type { PendingAgentCalls } from '../ports/pending-agent-calls.js';
@@ -29,12 +30,12 @@ import type { SandboxOpenFailure } from './sandbox-runtime.js';
 
 describe('acquireRunScope', () => {
   it("hands the engine the run's sandbox, workspace, store and events, and closes the sandbox when asked", async () => {
-    const { open, session, workspace, events, recordedTo } = setup({});
+    const { open, session, workspace, failedOutputs, events, recordedTo } = setup({});
     const store = new InMemoryRunStore();
 
     const scope = unwrap(await open(store));
 
-    expect(scope.engineDependencies.ports).toEqual({ agent: session, workspace });
+    expect(scope.engineDependencies.ports).toEqual({ agent: session, workspace, failedOutputs });
     expect(scope.engineDependencies.store).toBe(store);
     expect(scope.engineDependencies.events).toBe(events);
     expect(scope.engineDependencies.calls).toBe(recordedTo());
@@ -138,6 +139,7 @@ describe('acquireRunScope', () => {
     let attempts = 0;
     const calls = new InMemoryPendingAgentCalls();
     let sessionCalls: PendingAgentCalls | undefined;
+    const failedOutputs = mock<FailedOutputs>();
     const parts = {
       settings: runSettings({ maxStepRetries: 2, retryDelayMs: 0 }),
       clock: new SteppingClock(),
@@ -164,11 +166,13 @@ describe('acquireRunScope', () => {
         if (input.workspacePanic) throw input.workspacePanic;
         return workspace;
       },
+      failedOutputsFor: () => failedOutputs,
     };
     return {
       open: (store: InMemoryRunStore) => acquireRunScope(parts, state, store),
       session,
       workspace,
+      failedOutputs,
       events,
       startLog,
       reportedFor,

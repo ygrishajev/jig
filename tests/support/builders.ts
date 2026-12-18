@@ -156,8 +156,8 @@ export function aRejectedReview({
   return { feedback, at };
 }
 
-export function capturedOutput(tail = failureOutput()): CapturedOutput {
-  return { captured: true, tail, truncated: false };
+export function capturedOutput(excerpt = failureOutput()): CapturedOutput {
+  return { captured: true, excerpt, truncated: false };
 }
 
 /** Command output the way a failing check prints it: a free-text file and line reference first. */

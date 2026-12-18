@@ -1,5 +1,6 @@
 import type { Result } from 'better-result';
 
+import type { OutputFileName } from '../domain/diagnostics.js';
 import type { InvocationStatus } from '../domain/invocation-status.js';
 import type { MetricsSummary } from '../domain/metrics.js';
 import type { RunId } from '../domain/run-id.js';
@@ -19,10 +20,19 @@ export interface RunRecords {
   metricsSummary(state: RunState): Result<MetricsSummary, MetricsLogCorrupt>;
   /** The documents this machine holds for the run; a run that has not produced one has no file. */
   documents(runId: RunId): RunDocumentFile[];
+  /** The whole output of the run's failed commands this machine holds, oldest first. */
+  outputFiles(runId: RunId): RunOutputFile[];
+  /** Where this machine holds one saved output, or undefined when it does not hold it. */
+  outputFile(runId: RunId, name: OutputFileName): string | undefined;
 }
 
 export interface RunDocumentFile {
   name: RunDocument;
+  path: string;
+}
+
+export interface RunOutputFile {
+  name: OutputFileName;
   path: string;
 }
 

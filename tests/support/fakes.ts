@@ -1,7 +1,8 @@
 import { faker } from '@faker-js/faker';
 import { panic, Result } from 'better-result';
 import { execa } from 'execa';
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ZodType } from 'zod';
 
@@ -23,6 +24,7 @@ import {
 } from '../../src/config/preset-source.js';
 import type { PresetName } from '../../src/config/presets.js';
 import type { AgentCall as RecordedAgentCall } from '../../src/domain/agent-call.js';
+import { type OutputFileName, outputFileNameSchema } from '../../src/domain/diagnostics.js';
 import type { RunEvent } from '../../src/domain/events.js';
 import type { RunId } from '../../src/domain/run-id.js';
 import type { RunState } from '../../src/domain/run-state.js';
@@ -33,8 +35,10 @@ import {
   type AgentRunInput,
   type AgentSession,
   type ExecResult,
+  type FileNotStaged,
   SandboxUnavailable,
 } from '../../src/ports/agent-session.js';
+import { FailedOutputNotSaved,type FailedOutputs } from '../../src/ports/failed-outputs.js';
 import type { GitCommandFailed } from '../../src/ports/git-failures.js';
 import type { Clock, EventSink } from '../../src/ports/observability.js';
 import type { PendingAgentCalls } from '../../src/ports/pending-agent-calls.js';
@@ -167,6 +171,19 @@ export class FakeAgentSession implements AgentSession {
     return Result.ok();
   }
 
+  /** Makes every later copy into the sandbox fail. */
+  stagingFailure?: FileNotStaged;
+
+  /** Copies beside the clone, never into it, the way the real sandbox stages a file. */
+  async stageFile(hostPath: string): Promise<Result<string, FileNotStaged>> {
+    if (this.stagingFailure) return Result.err(this.stagingFailure);
+    const directory = `${this.sandboxPath}-staged`;
+    await mkdir(directory, { recursive: true });
+    const staged = path.join(directory, path.basename(hostPath));
+    await copyFile(hostPath, staged);
+    return Result.ok(staged);
+  }
+
   closed = false;
   failCloseWith?: SandboxUnavailable;
 
@@ -207,6 +224,44 @@ export class FakeAgentSession implements AgentSession {
       await rm(path.join(this.sandboxPath, relativePath));
     }
   }
+}
+
+/** Keeps each saved output as a file in `directory`, the way the run's own output directory does. */
+export class FakeFailedOutputs implements FailedOutputs {
+  /** Makes every later save fail, as a full disk does. */
+  failure?: FailedOutputNotSaved;
+
+  constructor(readonly directory: string) {}
+
+  async save(label: string, output: string): Promise<Result<OutputFileName, FailedOutputNotSaved>> {
+    if (this.failure) return Result.err(this.failure);
+    const name = outputFileNameSchema.parse(`${label}-${faker.string.uuid()}.log`);
+    await mkdir(this.directory, { recursive: true });
+    await writeFile(path.join(this.directory, name), output, { flag: 'wx' });
+    return Result.ok(name);
+  }
+
+  locate(name: OutputFileName): string | undefined {
+    const file = path.join(this.directory, name);
+    return existsSync(file) ? file : undefined;
+  }
+
+  /** The output of every file saved so far. */
+  async contents(): Promise<string[]> {
+    if (!existsSync(this.directory)) return [];
+    const names = await readdir(this.directory);
+    return Promise.all(names.map((name) => readFile(path.join(this.directory, name), 'utf8')));
+  }
+
+  /** Removes a saved file, as an operator cleaning up, or a run resumed on another machine, does. */
+  async lose(name: OutputFileName): Promise<void> {
+    await rm(path.join(this.directory, name));
+  }
+}
+
+/** A save that fails the way a full disk does. */
+export function outputNotSaved(): FailedOutputNotSaved {
+  return new FailedOutputNotSaved({ message: faker.lorem.sentence() });
 }
 
 export class InMemoryRunStore implements RunStore {

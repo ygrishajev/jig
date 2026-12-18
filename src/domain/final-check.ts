@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { captureOutput, type FailedFinalVerification } from './diagnostics.js';
+import { captureOutput, excerptOf, type FailedFinalVerification } from './diagnostics.js';
 import type { Outcome } from './outcome.js';
 import type { FinalCheckResult, RunState } from './run-state.js';
 import { type PlannedSlice, type Slice, sliceFromPlan } from './slice.js';
@@ -83,10 +83,7 @@ function repairDescription(checked: FinalCheckCompletion): string {
 
 function failedVerification(checked: FinalCheckCompletion): string[] {
   if (checked.verified || checked.output === undefined) return [];
-  return [
-    `${failedVerificationLine(checked.command)} Its output:`,
-    keepTail(checked.output, FINAL_CHECK_OUTPUT_TAIL),
-  ];
+  return [`${failedVerificationLine(checked.command)} Its output:`, excerptOf(checked.output)];
 }
 
 /** How jig words a whole-run verification failure, in a repair description and in the PR body. */
@@ -94,16 +91,6 @@ function failedVerificationLine(command: string | undefined): string {
   const named = command === undefined ? '' : ` \`${command}\``;
   return `The verify command${named} failed in the sandbox for the run branch.`;
 }
-
-function keepTail(text: string, limit: number): string {
-  return text.length > limit ? `…${text.slice(-limit)}` : text;
-}
-
-/**
- * How much of a failed verification's output the run keeps showing: in the reviewer's prompt and
- * in the repair's description.
- */
-export const FINAL_CHECK_OUTPUT_TAIL = 3000;
 
 /** How jig lists the whole-run review's unmet requirements, wherever it reports them. */
 export function unmetRequirements(gaps: string[]): string[] {

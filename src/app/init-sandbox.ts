@@ -14,6 +14,7 @@ import {
 } from '../config/load-config.js';
 import { updateConfig } from '../config/update-config.js';
 import type { AgentRole } from '../domain/agent-role.js';
+import { excerptOf } from '../domain/diagnostics.js';
 import {
   type AgentOutputInvalid,
   type AgentRunFailed,
@@ -225,7 +226,7 @@ async function checkInSandbox(
     return verify.map(({ exitCode, output }) =>
       exitCode === 0
         ? undefined
-        : `verifyCommand "${verifyCommand}" exited with ${exitCode}:\n${output.slice(-3000)}`,
+        : `verifyCommand "${verifyCommand}" exited with ${exitCode}:\n${excerptOf(output)}`,
     );
   });
   if (checked.isErr() && checked.error instanceof SetupCommandFailed) {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   capturedOutputSchema,
   diagnosticOrderSchema,
+  type OutputFileName,
   rejectedReviewSchema,
 } from './diagnostics.js';
 import { workObservationsSchema } from './work-facts.js';
@@ -121,4 +122,14 @@ export function earlierFeedback(slice: Slice): string[] {
 
 export function slicesInOrder(slices: readonly Slice[]): Slice[] {
   return [...slices].sort((a, b) => a.order - b.order);
+}
+
+/**
+ * The file holding the whole output of the slice's verification failure that no later
+ * verification passed, when its excerpt left part of it out and the output was saved.
+ */
+export function unresolvedFailureOutput(slice: Slice): OutputFileName | undefined {
+  const failed = slice.failedVerification;
+  if (!failed || failed.passedSince || !failed.output.captured) return undefined;
+  return failed.output.file;
 }

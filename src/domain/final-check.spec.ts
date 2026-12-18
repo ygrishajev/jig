@@ -2,8 +2,8 @@ import { faker } from '@faker-js/faker';
 import { describe, expect, it } from 'vitest';
 
 import { aRunState, aSlice } from '../../tests/support/builders.js';
+import { excerptOf } from './diagnostics.js';
 import {
-  FINAL_CHECK_OUTPUT_TAIL,
   type FinalCheckCompletion,
   finalCheckFailed,
   finalCheckNeedsRepair,
@@ -110,21 +110,17 @@ describe('recordFinalCheck', () => {
     expect(title.length).toBeLessThanOrEqual(72);
   });
 
-  it('carries the failed verification into the repair description as its tail, not its head', () => {
+  it('carries the excerpt of the failed verification into the repair description', () => {
     const command = `npm run ${faker.word.verb()}`;
-    const head = faker.string.alpha(2000);
-    const tail = faker.string.alpha(2000);
+    const output = faker.string.alpha(10_000);
     const state = aRunState({ phase: 'finalCheck', slices: [aSlice({ status: 'approved' })] });
 
-    const recorded = recordFinalCheck(
-      state,
-      checkedWith({ verified: false, command, output: `${head}${tail}` }),
-    );
+    const recorded = recordFinalCheck(state, checkedWith({ verified: false, command, output }));
 
     const description = repairOf(recorded)?.description ?? '';
-    expect(description).toContain(`…${`${head}${tail}`.slice(-FINAL_CHECK_OUTPUT_TAIL)}`);
+    expect(description).toContain(excerptOf(output));
     expect(description).toContain(command);
-    expect(description).not.toContain(head.slice(0, 500));
+    expect(description).not.toContain(output);
   });
 
   it('lists both the failed verification and the reviewer gaps in one repair', () => {

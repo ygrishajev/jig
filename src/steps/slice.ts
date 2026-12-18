@@ -6,11 +6,17 @@ import {
   type WholeRequest,
   wholeRequestOf,
 } from '../domain/completion-reuse.js';
+import { type CapturedOutput, captureOutput, excerptOf } from '../domain/diagnostics.js';
 import { fulfillmentVerdictSchema } from '../domain/final-check.js';
 import type { Outcome } from '../domain/outcome.js';
 import { type ReviewEvidence, reviewEvidenceOf } from '../domain/review-evidence.js';
 import type { RunState } from '../domain/run-state.js';
-import { type Slice, slicesInOrder } from '../domain/slice.js';
+import {
+  type Slice,
+  sliceAttempt,
+  slicesInOrder,
+  unresolvedFailureOutput,
+} from '../domain/slice.js';
 import type { SliceStep, SliceStepContext, StepPorts } from '../flow/define-flow.js';
 import {
   AgentOutputInvalid,
@@ -22,6 +28,7 @@ import { CommitRejected } from '../ports/workspace.js';
 import {
   combinedReviewPrompt,
   commitRejectedFeedback,
+  type FailedOutputAccess,
   implementPrompt,
   nothingChangedFeedback,
   reviewPrompt,
@@ -43,9 +50,10 @@ export const implementSlice: SliceStep = ({ state, slice, settings, ports }) =>
   Result.gen(async function* () {
     const { workspace } = ports;
     const attemptStart = yield* Result.await(workspace.headCommit());
+    const failedOutput = await stageFailedOutput(slice, ports);
     const reply = await ports.agent.runForOutput({
       role: 'implementer',
-      prompt: implementPrompt(slice, settings.verifyCommand),
+      prompt: implementPrompt(slice, settings.verifyCommand, failedOutput),
       schema: implementerReplySchema,
     });
     const message = yield* commitMessageOf(reply, slice);
@@ -68,6 +76,22 @@ export const implementSlice: SliceStep = ({ state, slice, settings, ports }) =>
     const commit = yield* Result.await(workspace.summariseCommitsSince(attemptStart));
     return Result.ok<Outcome>({ type: 'implemented', commit });
   });
+
+/**
+ * Copies the whole output of the slice's unresolved verification failure into the sandbox. Each
+ * attempt stages it again, so an attempt in a sandbox opened on resume finds it too.
+ */
+async function stageFailedOutput(
+  slice: Slice,
+  ports: StepPorts,
+): Promise<FailedOutputAccess | undefined> {
+  const name = unresolvedFailureOutput(slice);
+  if (!name) return undefined;
+  const hostPath = ports.failedOutputs.locate(name);
+  if (!hostPath) return { staged: false };
+  const staged = await ports.agent.stageFile(hostPath);
+  return staged.isOk() ? { staged: true, path: staged.value } : { staged: false };
+}
 
 const implementerReplySchema = z.object({ commitMessage: z.string().trim().min(1) });
 
@@ -189,7 +213,7 @@ async function reviewTheSlice(
   return verdict.map(outcomeOfReview);
 }
 
-export const verifySlice: SliceStep = ({ settings, ports }) => {
+export const verifySlice: SliceStep = ({ slice, settings, ports }) => {
   const command = settings.verifyCommand;
   if (!command) return Promise.resolve(Result.ok<Outcome>({ type: 'verified' }));
   return Result.gen(async function* () {
@@ -198,14 +222,30 @@ export const verifySlice: SliceStep = ({ settings, ports }) => {
     const after = yield* Result.await(ports.workspace.collectFacts());
     const observed = { before, after };
     if (exitCode !== 0) {
+      const kept = await keptOutput(output, `${slice.id}-attempt-${sliceAttempt(slice)}`, ports);
       return Result.ok<Outcome>({
         type: 'verificationFailed',
-        feedback: verifyFailedFeedback(command, output),
+        feedback: verifyFailedFeedback(command, kept),
         command,
-        output,
+        output: kept,
         observed,
       });
     }
     return Result.ok<Outcome>({ type: 'verified', verification: { command, observed } });
   });
 };
+
+/**
+ * The failed command's output as the run keeps it. Output longer than its excerpt is saved whole
+ * first; when it cannot be saved the run keeps the excerpt alone, as a failed save must not cost
+ * the attempt.
+ */
+async function keptOutput(
+  output: string,
+  label: string,
+  { failedOutputs }: StepPorts,
+): Promise<CapturedOutput> {
+  if (excerptOf(output) === output) return captureOutput(output);
+  const saved = await failedOutputs.save(label, output);
+  return captureOutput(output, saved.isOk() ? saved.value : undefined);
+}

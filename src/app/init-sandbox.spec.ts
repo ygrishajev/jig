@@ -22,6 +22,7 @@ import type { AgentChoice, EnteredCredential } from '../config/agent-policy.js';
 import { ConfigUnwritable } from '../config/config-source.js';
 import { ConfigInvalid } from '../config/errors.js';
 import type { AgentRole } from '../domain/agent-role.js';
+import { excerptOf } from '../domain/diagnostics.js';
 import { runBranchFor, type RunIdentity } from '../domain/run-state.js';
 import {
   type ExecResult,
@@ -241,8 +242,8 @@ describe('initRepository', () => {
     expect(agent.commands).toEqual([proposal.verifyCommand]);
   });
 
-  it('hands a failing check back to the planner and accepts the corrected toolchain', async () => {
-    const failure = faker.lorem.sentence();
+  it('hands the excerpt of a failing check back to the planner and accepts the corrected toolchain', async () => {
+    const failure = faker.string.alphanumeric(10_000);
     const results: ExecResult[] = [{ exitCode: 1, output: failure }];
     const { init, agent } = await setup({
       configured: true,
@@ -251,7 +252,8 @@ describe('initRepository', () => {
     });
 
     expect(await init({ useAgent: true })).toEqual({ status: 'verified', attempts: 2 });
-    expect(agent.calls[1].prompt).toContain(failure);
+    expect(agent.calls[1].prompt).toContain(excerptOf(failure));
+    expect(agent.calls[1].prompt).not.toContain(failure);
   });
 
   it('gives up after three attempts and reports the last failure', async () => {

@@ -1,4 +1,5 @@
 import { faker } from '@faker-js/faker';
+import { panic } from 'better-result';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -10,7 +11,7 @@ import {
   workObservations,
 } from '../../tests/support/builders.js';
 import { applyOutcome } from './apply-outcome.js';
-import { captureOutput } from './diagnostics.js';
+import { captureOutput, excerptOf } from './diagnostics.js';
 import type { Outcome } from './outcome.js';
 import { runDiagnostics } from './run-diagnostics.js';
 import { type RunState, runStateSchema } from './run-state.js';
@@ -33,7 +34,7 @@ describe('run diagnostics', () => {
     expect(diagnostics.lastVerificationFailure).toEqual({
       scope: { kind: 'slice', sliceId },
       command,
-      output: { captured: true, tail: output, truncated: false },
+      output: { captured: true, excerpt: output, truncated: false },
       at: 4,
       current: true,
     });
@@ -74,7 +75,7 @@ describe('run diagnostics', () => {
 
     expect(runDiagnostics(state).lastVerificationFailure).toMatchObject({
       scope: { kind: 'slice', sliceId },
-      output: { captured: true, tail: output },
+      output: { captured: true, excerpt: output },
       current: false,
     });
   });
@@ -91,7 +92,7 @@ describe('run diagnostics', () => {
     expect(diagnostics.lastVerificationFailure).toEqual({
       scope: { kind: 'finalCheck', round: 1 },
       command,
-      output: { captured: true, tail: output, truncated: false },
+      output: { captured: true, excerpt: output, truncated: false },
       at: 1,
       current: true,
     });
@@ -110,7 +111,7 @@ describe('run diagnostics', () => {
     const diagnostics = runDiagnostics(state);
     expect(diagnostics.lastVerificationFailure).toMatchObject({
       scope: { kind: 'slice', sliceId: repair?.id },
-      output: { tail: repairOutput },
+      output: { excerpt: repairOutput },
       at: 2,
       current: true,
     });
@@ -131,7 +132,7 @@ describe('run diagnostics', () => {
     expect(diagnostics.lastVerificationFailure).toEqual({
       scope: { kind: 'finalCheck', round: 1 },
       command,
-      output: { captured: true, tail: output, truncated: false },
+      output: { captured: true, excerpt: output, truncated: false },
       at: 1,
       current: false,
     });
@@ -148,24 +149,53 @@ describe('run diagnostics', () => {
 
     expect(runDiagnostics(state).lastVerificationFailure).toMatchObject({
       scope: { kind: 'finalCheck', round: 2 },
-      output: { tail: output },
+      output: { excerpt: output },
       at: 2,
       current: true,
     });
   });
 
-  it('keeps only the tail of long output, with the reference it ends on', () => {
-    const reference = failureOutput();
-    const output = `${faker.string.alpha(KEPT_OUTPUT_TAIL)}\n${reference}`;
+  it('clears the current final verification failure once a later slice verification passes', () => {
+    const { apply, command } = setup({ approved: true });
 
-    const captured = captureOutput(output);
+    const state = apply(finalCheck({ command, output: failureOutput(), gaps: [] }), {
+      type: 'verified',
+      verification: aVerification({ command }),
+    });
 
-    expect(captured).toEqual({
+    expect(runDiagnostics(state).lastVerificationFailure).toMatchObject({
+      scope: { kind: 'finalCheck', round: 1 },
+      current: false,
+    });
+  });
+
+  it('loads a saved tail as the excerpt of its output', () => {
+    const { apply, command } = setup();
+    const tail = failureOutput();
+    const state = apply(verificationFailure(command, failureOutput()));
+    const saved = JSON.parse(JSON.stringify(state)) as { slices: { failedVerification: object }[] };
+    Object.assign(saved.slices[0].failedVerification, {
+      output: { captured: true, tail, truncated: true },
+    });
+
+    const reloaded = runStateSchema.parse(saved);
+
+    expect(runDiagnostics(reloaded).lastVerificationFailure?.output).toEqual({
       captured: true,
-      tail: output.slice(-KEPT_OUTPUT_TAIL),
+      excerpt: tail,
       truncated: true,
     });
-    expect(captured.captured && captured.tail.endsWith(reference)).toBe(true);
+  });
+
+  it('refuses a saved output file that names a path outside the run', () => {
+    const { apply, command } = setup();
+    const state = apply(verificationFailure(command, failureOutput()));
+    const saved = JSON.parse(JSON.stringify(state)) as { slices: { failedVerification: object }[] };
+    Object.assign(saved.slices[0].failedVerification, {
+      output: { captured: true, excerpt: '', truncated: true, file: '../../state/run.log' },
+    });
+
+    expect(runStateSchema.safeParse(saved).success).toBe(false);
   });
 
   it('loads back every diagnostic a run saved', () => {
@@ -196,14 +226,49 @@ describe('run diagnostics', () => {
     expect(captureOutput(undefined)).toEqual({ captured: false });
   });
 
-  it.each([0, KEPT_OUTPUT_TAIL])(
+  it.each([0, EXCERPT_LIMIT - 1, EXCERPT_LIMIT])(
     'keeps all %i characters without marking output truncated',
     (length) => {
       const output = faker.string.alpha(length);
 
-      expect(captureOutput(output)).toEqual({ captured: true, tail: output, truncated: false });
+      expect(captureOutput(output)).toEqual({ captured: true, excerpt: output, truncated: false });
     },
   );
+
+  it.each([EXCERPT_LIMIT + 1, EXCERPT_LIMIT * 400])(
+    'keeps the exact beginning and end of %i characters within the limit, counting the rest',
+    (length) => {
+      const output = faker.string.alphanumeric(length);
+
+      const excerpt = excerptOf(output);
+
+      const { beginning, omitted, end } = partsOf(excerpt);
+      expect(excerpt).toHaveLength(EXCERPT_LIMIT);
+      expect(output.startsWith(beginning)).toBe(true);
+      expect(output.endsWith(end)).toBe(true);
+      expect(beginning.length + omitted + end.length).toBe(length);
+      expect(Math.abs(beginning.length - end.length)).toBeLessThanOrEqual(1);
+    },
+  );
+
+  it('leaves an excerpt as it is when it is processed again', () => {
+    const excerpt = excerptOf(faker.string.alphanumeric(EXCERPT_LIMIT * 3));
+
+    expect(excerptOf(excerpt)).toBe(excerpt);
+    expect(captureOutput(excerpt)).toEqual({ captured: true, excerpt, truncated: false });
+  });
+
+  it('keeps the file the whole output was saved in beside its excerpt', () => {
+    const output = faker.string.alphanumeric(EXCERPT_LIMIT + 1);
+    const file = `${faker.string.alpha({ length: 8, casing: 'lower' })}.log`;
+
+    expect(captureOutput(output, file)).toEqual({
+      captured: true,
+      excerpt: excerptOf(output),
+      truncated: true,
+      file,
+    });
+  });
 
   function setup({ approved = false }: { approved?: boolean } = {}) {
     const slice = aSlice({ order: 0, status: approved ? 'approved' : 'pending' });
@@ -218,7 +283,7 @@ function verificationFailure(command: string, output: string): Outcome {
     type: 'verificationFailed',
     feedback: faker.lorem.sentence(),
     command,
-    output,
+    output: captureOutput(output),
     observed: workObservations(),
   };
 }
@@ -242,5 +307,16 @@ function finalCheck({
   };
 }
 
-/** How much of a failed command's output a run keeps, from its end. */
-const KEPT_OUTPUT_TAIL = 3000;
+/** How long an excerpt of a failed command's output is at most. */
+const EXCERPT_LIMIT = 3000;
+
+/** An excerpt's beginning and end, and the count its marker gives for what lies between. */
+function partsOf(excerpt: string): { beginning: string; omitted: number; end: string } {
+  const marker = /\n\n\[… (\d+) characters omitted …\]\n\n/.exec(excerpt);
+  if (!marker) panic('The excerpt has no omission marker');
+  return {
+    beginning: excerpt.slice(0, marker.index),
+    omitted: Number(marker[1]),
+    end: excerpt.slice(marker.index + marker[0].length),
+  };
+}
